@@ -1176,6 +1176,10 @@ impl HorizonApp {
     }
 
     fn spawn_update_check(&mut self, manual: bool) {
+        self.spawn_update_check_ex(manual, false);
+    }
+
+    fn spawn_update_check_ex(&mut self, manual: bool, ignore_version: bool) {
         if self.modals.update_checker.checking {
             return;
         }
@@ -1187,7 +1191,8 @@ impl HorizonApp {
         let tx = self.bg_tx.clone();
         let ctx = self.egui_ctx.clone();
         self.rt.spawn(async move {
-            let res = crate::updater::check_latest_github_release().await;
+            let res =
+                crate::updater::check_latest_github_release_with_options(ignore_version).await;
             let _ = tx.send(BgResult::UpdateCheckDone {
                 manual,
                 result: res,
@@ -2617,11 +2622,28 @@ impl eframe::App for HorizonApp {
                         }
                     }
                 }
-                self.dev_tools.refresh_if_due(false, || self.images.memory_stats());
-                match self.dev_tools.show(ctx, &summary, &palette) {
+                self.dev_tools.refresh_if_due(
+                    false,
+                    self.settings_store.data_dir(),
+                    || self.images.memory_stats(),
+                );
+                match self.dev_tools.show(
+                    ctx,
+                    &summary,
+                    self.modals.update_checker.checking,
+                    self.modals.update_checker.manual_status.as_ref(),
+                    &palette,
+                ) {
                     crate::dev_tools::DevToolsAction::ClearImageCache => {
                         self.images.clear_all_textures();
-                        self.dev_tools.refresh_if_due(true, || self.images.memory_stats());
+                        self.dev_tools.refresh_if_due(
+                            true,
+                            self.settings_store.data_dir(),
+                            || self.images.memory_stats(),
+                        );
+                    }
+                    crate::dev_tools::DevToolsAction::ForceUpdateCheck => {
+                        self.spawn_update_check_ex(true, true);
                     }
                     crate::dev_tools::DevToolsAction::None => {}
                 }

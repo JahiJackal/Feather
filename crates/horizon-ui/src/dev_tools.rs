@@ -5,8 +5,19 @@
 use crate::fonts::bold_font_family;
 use crate::media::ImageCacheStats;
 use crate::theme::ThemePalette;
+use crate::updater::install::{load_update_receipt, UpdateReceipt};
 use egui::{Color32, RichText, Stroke};
+use sha2::{Digest, Sha256};
+use std::path::Path;
 use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Default)]
+pub struct BinaryFingerprint {
+    pub pid: u32,
+    pub path: String,
+    pub sha256: Option<String>,
+    pub mtime: Option<String>,
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct ProcMemSnapshot {
@@ -37,6 +48,8 @@ pub struct DevToolsState {
     last_sample_at: Option<Instant>,
     proc_mem: ProcMemSnapshot,
     image_stats: ImageCacheStats,
+    fingerprint: Option<BinaryFingerprint>,
+    last_receipt: Option<UpdateReceipt>,
 }
 
 impl Default for DevToolsState {
@@ -46,6 +59,8 @@ impl Default for DevToolsState {
             last_sample_at: None,
             proc_mem: ProcMemSnapshot::default(),
             image_stats: ImageCacheStats::default(),
+            fingerprint: None,
+            last_receipt: None,
         }
     }
 }
@@ -54,10 +69,19 @@ impl Default for DevToolsState {
 pub enum DevToolsAction {
     None,
     ClearImageCache,
+    ForceUpdateCheck,
 }
 
 impl DevToolsState {
-    pub fn refresh_if_due(&mut self, force: bool, image_stats_fn: impl FnOnce() -> ImageCacheStats) {
+    pub fn refresh_if_due(
+        &mut self,
+        force: bool,
+        data_dir: &Path,
+        image_stats_fn: impl FnOnce() -> ImageCacheStats,
+    ) {
+        if self.fingerprint.is_none() {
+            self.fingerprint = Some(compute_binary_fingerprint());
+        }
         let due = force
             || self
                 .last_sample_at
@@ -66,6 +90,7 @@ impl DevToolsState {
         if due {
             self.proc_mem = sample_proc_memory();
             self.image_stats = image_stats_fn();
+            self.last_receipt = load_update_receipt(data_dir);
             self.last_sample_at = Some(Instant::now());
         }
     }
@@ -74,6 +99,8 @@ impl DevToolsState {
         &mut self,
         ctx: &egui::Context,
         summary: &AppMemSummary,
+        update_checking: bool,
+        update_status: Option<&(String, bool)>,
         palette: &ThemePalette,
     ) -> DevToolsAction {
         if !self.open {
@@ -285,6 +312,149 @@ impl DevToolsState {
                                     palette,
                                 );
                             });
+
+                        ui.add_space(10.0);
+                        ui.separator();
+                        ui.add_space(6.0);
+
+                        // ── Updater & Build Verification ─────────────────────
+                        section_header(ui, "Updater & Build Verification", palette);
+                        if let Some(fp) = &self.fingerprint {
+                            let short_sha = fp
+                                .sha256
+                                .as_deref()
+                                .map(|s| &s[..s.len().min(16)])
+                                .unwrap_or("unavailable");
+                            egui::Grid::new("dev_updater_fp_grid")
+                                .num_columns(2)
+                                .spacing([16.0, 4.0])
+                                .show(ui, |ui| {
+                                    metric_row(
+                                        ui,
+                                        "Running Version / PID",
+                                        &format!("v{}  (PID {})", fchat_protocol::CLIENT_VERSION, fp.pid),
+                                        palette.accent_hover,
+                                        palette,
+                                    );
+                                    ui.label(RichText::new("Binary SHA-256").small().color(palette.text_muted));
+                                    let sha_lbl = ui.label(
+                                        RichText::new(short_sha)
+                                            .small()
+                                            .monospace()
+                                            .color(palette.text_primary),
+                                    );
+                                    if let Some(full) = &fp.sha256 {
+                                        sha_lbl.on_hover_text(full);
+                                    }
+                                    ui.end_row();
+                                    if let Some(mt) = &fp.mtime {
+                                        metric_row(ui, "Binary Modified", mt, palette.text_muted, palette);
+                                    }
+                                    let short_path = if fp.path.len() > 42 {
+                                        format!("…{}", &fp.path[fp.path.len() - 41..])
+                                    } else {
+                                        fp.path.clone()
+                                    };
+                                    ui.label(RichText::new("Binary Path").small().color(palette.text_muted));
+                                    ui.label(RichText::new(short_path).small().monospace().color(palette.text_muted))
+                                        .on_hover_text(&fp.path);
+                                    ui.end_row();
+                                });
+                        }
+
+                        ui.add_space(6.0);
+                        if let Some(rcpt) = &self.last_receipt {
+                            let cur_pid = std::process::id();
+                            let relaunched = rcpt.from_pid != cur_pid;
+                            let sha_matches = self
+                                .fingerprint
+                                .as_ref()
+                                .and_then(|fp| fp.sha256.as_deref())
+                                .is_some_and(|s| s.eq_ignore_ascii_case(&rcpt.asset_sha256));
+                            let status_txt = if sha_matches && relaunched {
+                                "Verified: relaunched & binary SHA-256 matches"
+                            } else if relaunched {
+                                "Applied & relaunched (new PID)"
+                            } else {
+                                "Applied on disk (restart pending)"
+                            };
+                            egui::Frame::new()
+                                .fill(palette.sidebar_bg)
+                                .stroke(Stroke::new(1.0_f32, palette.border))
+                                .corner_radius(5.0)
+                                .inner_margin(egui::Margin::same(8))
+                                .show(ui, |ui| {
+                                    ui.label(
+                                        RichText::new(format!("Last Applied Update: {}", rcpt.tag))
+                                            .small()
+                                            .family(bold_font_family())
+                                            .color(palette.success),
+                                    );
+                                    ui.label(
+                                        RichText::new(status_txt)
+                                            .small()
+                                            .color(if relaunched {
+                                                palette.success
+                                            } else {
+                                                palette.warning
+                                            }),
+                                    );
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Asset: {}  •  At: {}",
+                                            rcpt.asset_name, rcpt.installed_at
+                                        ))
+                                        .small()
+                                        .color(palette.text_muted),
+                                    );
+                                    let rsha = &rcpt.asset_sha256[..rcpt.asset_sha256.len().min(16)];
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "Asset SHA-256: {rsha}  •  From: v{} (PID {})",
+                                            rcpt.from_version, rcpt.from_pid
+                                        ))
+                                        .small()
+                                        .monospace()
+                                        .color(palette.text_muted),
+                                    )
+                                    .on_hover_text(&rcpt.asset_sha256);
+                                });
+                        } else {
+                            ui.label(
+                                RichText::new("No self-update receipt recorded yet.")
+                                    .small()
+                                    .color(palette.text_muted),
+                            );
+                        }
+
+                        ui.add_space(6.0);
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(
+                                    !update_checking,
+                                    egui::Button::new(if update_checking {
+                                        "Checking GitHub..."
+                                    } else {
+                                        "Force Update Check (Ignore Version)"
+                                    }),
+                                )
+                                .on_hover_text(
+                                    "Fetches the latest GitHub release and opens the Update modal even if you are already on the same version.",
+                                )
+                                .clicked()
+                            {
+                                action = DevToolsAction::ForceUpdateCheck;
+                            }
+                            if let Some((msg, is_err)) = update_status {
+                                ui.label(
+                                    RichText::new(msg).small().color(if *is_err {
+                                        palette.danger
+                                    } else {
+                                        palette.success
+                                    }),
+                                );
+                            }
+                        });
                     });
             });
 
@@ -361,4 +531,40 @@ fn sample_proc_memory() -> ProcMemSnapshot {
 fn parse_kb_field(line: &str, prefix: &str) -> Option<u64> {
     let rest = line.strip_prefix(prefix)?;
     rest.split_whitespace().next()?.parse().ok()
+}
+
+fn compute_binary_fingerprint() -> BinaryFingerprint {
+    let pid = std::process::id();
+    let target_path = std::env::var_os("APPIMAGE")
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.is_file())
+        .or_else(|| std::env::current_exe().ok());
+
+    let Some(path) = target_path else {
+        return BinaryFingerprint {
+            pid,
+            path: "unknown".to_string(),
+            sha256: None,
+            mtime: None,
+        };
+    };
+
+    let mtime = std::fs::metadata(&path)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .map(|t| {
+            let dt: chrono::DateTime<chrono::Local> = t.into();
+            dt.format("%Y-%m-%d %H:%M:%S").to_string()
+        });
+
+    let sha256 = std::fs::read(&path)
+        .ok()
+        .map(|bytes| hex::encode(Sha256::digest(&bytes)));
+
+    BinaryFingerprint {
+        pid,
+        path: path.display().to_string(),
+        sha256,
+        mtime,
+    }
 }

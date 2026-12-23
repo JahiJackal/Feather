@@ -140,8 +140,11 @@ pub fn extract_changelog_section(changelog_md: &str, tag_name: &str) -> Option<S
 }
 
 /// Query GitHub Releases for the latest release of `JahiJackal/Feather`.
-/// Returns `Ok(Some(ReleaseInfo))` if a newer version exists, or `Ok(None)` if already up to date.
-pub async fn check_latest_github_release() -> Result<Option<ReleaseInfo>, String> {
+/// When `ignore_version` is `true`, returns the latest release even if it matches or is older than
+/// the currently running version (used by Dev Tools to test in-app self-updates end-to-end).
+pub async fn check_latest_github_release_with_options(
+    ignore_version: bool,
+) -> Result<Option<ReleaseInfo>, String> {
     let client = reqwest::Client::builder()
         .user_agent(format!("Feather/{CLIENT_VERSION}"))
         .timeout(std::time::Duration::from_secs(12))
@@ -165,7 +168,7 @@ pub async fn check_latest_github_release() -> Result<Option<ReleaseInfo>, String
         .await
         .map_err(|e| format!("Failed to parse GitHub release: {e}"))?;
 
-    if !is_newer_version(CLIENT_VERSION, &gh.tag_name) {
+    if !ignore_version && !is_newer_version(CLIENT_VERSION, &gh.tag_name) {
         return Ok(None);
     }
 

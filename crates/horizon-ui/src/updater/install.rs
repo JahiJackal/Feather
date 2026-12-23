@@ -14,6 +14,34 @@ use std::fs;
 use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct UpdateReceipt {
+    pub tag: String,
+    pub asset_name: String,
+    pub asset_sha256: String,
+    pub installed_at: String,
+    pub from_version: String,
+    pub from_pid: u32,
+    pub target_path: String,
+}
+
+pub fn update_receipt_path(data_dir: &Path) -> PathBuf {
+    data_dir.join("last_update_receipt.json")
+}
+
+pub fn save_update_receipt(data_dir: &Path, receipt: &UpdateReceipt) {
+    let _ = fs::create_dir_all(data_dir);
+    if let Ok(json) = serde_json::to_string_pretty(receipt) {
+        let _ = fs::write(update_receipt_path(data_dir), json);
+    }
+}
+
+#[cfg(any(debug_assertions, feature = "dev-tools"))]
+pub fn load_update_receipt(data_dir: &Path) -> Option<UpdateReceipt> {
+    let text = fs::read_to_string(update_receipt_path(data_dir)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
 #[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallTarget {
@@ -279,14 +307,27 @@ pub async fn run_self_update<F>(
 
     // 4. Atomically install the new binary
     report(UpdateInstallPhase::Installing);
+    let asset_sha256 = hex::encode(Sha256::digest(&bytes));
     let relaunch_path = target.relaunch_path();
+    let receipt = UpdateReceipt {
+        tag: rel.tag_name.clone(),
+        asset_name: asset.name.clone(),
+        asset_sha256,
+        installed_at: chrono::Local::now().format("%Y-%m-%d %H:%M:%S %:z").to_string(),
+        from_version: CLIENT_VERSION.to_string(),
+        from_pid: std::process::id(),
+        target_path: relaunch_path.display().to_string(),
+    };
     let install_res = tokio::task::spawn_blocking(move || apply_binary_swap(&target, &bytes))
         .await
         .map_err(|e| format!("Install task failed: {e}"))
         .and_then(|r| r);
 
     match install_res {
-        Ok(()) => report(UpdateInstallPhase::ReadyToRestart { relaunch_path }),
+        Ok(()) => {
+            save_update_receipt(&data_dir, &receipt);
+            report(UpdateInstallPhase::ReadyToRestart { relaunch_path });
+        }
         Err(err) => report(UpdateInstallPhase::Failed(err)),
     }
 }
