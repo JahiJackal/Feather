@@ -388,11 +388,11 @@ fn render_appearance_tab(
     );
     ui.checkbox(&mut general.show_avatars, "Show character avatars");
     ui.checkbox(
-        &mut general.show_horizon_portraits,
+        &mut general.show_custom_portraits,
         "Show Horizon / Rising custom portraits (images & videos)",
     );
     ui.checkbox(
-        &mut general.show_horizon_name_colors,
+        &mut general.show_custom_name_colors,
         "Show Horizon custom name colors ([color=...]Horizon Color[/color])",
     );
     ui.checkbox(&mut general.animated_eicons, "Animate [eicon] GIFs");

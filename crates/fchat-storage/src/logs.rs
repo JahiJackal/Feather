@@ -495,7 +495,7 @@ mod tests {
 
     #[test]
     fn test_binary_log_roundtrip_and_backlog() {
-        let dir = env::temp_dir().join(format!("horizon_rs_log_test_{}", uuid::Uuid::new_v4()));
+        let dir = env::temp_dir().join(format!("feather_log_test_{}", uuid::Uuid::new_v4()));
         let store = LogStore::new(&dir);
 
         let now = Utc::now();

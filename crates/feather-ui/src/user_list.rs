@@ -233,7 +233,7 @@ pub fn render_featured_friend_card(
             ch.effective_gender(),
             images.effective_name_color_override(&ch.name),
             general.colorblind_mode,
-            general.show_horizon_name_colors,
+            general.show_custom_name_colors,
         )
     };
 
@@ -373,7 +373,7 @@ pub fn render_user_list_row(
             ch.effective_gender(),
             images.effective_name_color_override(&ch.name),
             general.colorblind_mode,
-            general.show_horizon_name_colors,
+            general.show_custom_name_colors,
         )
     };
 

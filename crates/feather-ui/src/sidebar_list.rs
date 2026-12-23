@@ -684,7 +684,7 @@ pub fn render_pm_card(
             Gender::None,
             Some(cc),
             general.colorblind_mode,
-            general.show_horizon_name_colors,
+            general.show_custom_name_colors,
         )
     } else if let Some(ch) = ch_opt {
         palette.gender_color(ch.effective_gender(), general.colorblind_mode)

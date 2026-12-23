@@ -35,7 +35,7 @@ use fchat_core::{
     UnreadState, CONSOLE_KEY,
 };
 use fchat_protocol::{
-    extract_horizon_name_color, extract_safe_horizon_portrait_url, ApiClient, ChannelMode,
+    extract_custom_name_color, extract_safe_custom_portrait_url, ApiClient, ChannelMode,
     CharacterProfile, ClientCommand, EIconIndexData, Gender, MappingList, Status, DEFAULT_WS_URL,
 };
 use fchat_storage::{
@@ -188,7 +188,7 @@ impl AppTab {
     }
 }
 
-pub struct HorizonApp {
+pub struct FeatherApp {
     rt: tokio::runtime::Runtime,
     api: ApiClient,
     settings_store: SettingsStore,
@@ -257,7 +257,7 @@ pub struct HorizonApp {
     last_window_title: String,
 }
 
-impl HorizonApp {
+impl FeatherApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         let data_dir = default_data_dir();
@@ -750,9 +750,9 @@ impl HorizonApp {
                 BgResult::ProfileOk(prof) => {
                     let low = prof.name.to_lowercase();
                     self.loading_profiles.remove(&low);
-                    let portrait = extract_safe_horizon_portrait_url(&prof.description);
+                    let portrait = extract_safe_custom_portrait_url(&prof.description);
                     self.images.set_portrait_override(&prof.name, portrait);
-                    let custom_color = extract_horizon_name_color(&prof.description);
+                    let custom_color = extract_custom_name_color(&prof.description);
                     self.images.set_name_color_override(&prof.name, custom_color);
                     if prof.id > 0 {
                         self.memos.insert(
@@ -1944,7 +1944,7 @@ impl HorizonApp {
     }
 }
 
-impl eframe::App for HorizonApp {
+impl eframe::App for FeatherApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         // Expose custom global character name prefixes and emoji cache/style to UI renderers.
         crate::emoji::cache::install_emoji_context(
@@ -2025,9 +2025,9 @@ impl eframe::App for HorizonApp {
 
         // Poll async media, background API tasks, periodic eicon refresh, and all active character sessions
         self.images
-            .set_show_horizon_portraits(self.general.show_horizon_portraits);
+            .set_show_custom_portraits(self.general.show_custom_portraits);
         self.images
-            .set_show_horizon_name_colors(self.general.show_horizon_name_colors);
+            .set_show_custom_name_colors(self.general.show_custom_name_colors);
         self.images.poll(ctx);
         self.poll_background(ctx);
         // Poll active image uploads and insert completed links into target conversations
@@ -2162,7 +2162,7 @@ impl eframe::App for HorizonApp {
         let mut open_import_req = false;
         let mut add_tab_req = false;
 
-        let tab_bar_bottom = egui::TopBottomPanel::top("horizon_tab_bar")
+        let tab_bar_bottom = egui::TopBottomPanel::top("feather_tab_bar")
             .exact_height(38.0)
             .frame(
                 egui::Frame::new()
@@ -2872,7 +2872,7 @@ fn render_chat_view(
     clear_hovered_character(ctx);
 
     // ─── LEFT SIDEBAR ───────────────────────────────────────────────
-    egui::SidePanel::left("horizon_left_sidebar")
+    egui::SidePanel::left("feather_left_sidebar")
         .resizable(true)
         .default_width(230.0)
         .width_range(190.0..=360.0)
@@ -3906,7 +3906,7 @@ fn render_chat_view(
     let active_kind = sess.active_conversation().kind;
     let active_chan_id = sess.active_conversation().channel_id.clone();
 
-    egui::SidePanel::right("horizon_right_sidebar")
+    egui::SidePanel::right("feather_right_sidebar")
         .resizable(true)
         .default_width(240.0)
         .width_range(190.0..=380.0)
@@ -4296,7 +4296,7 @@ fn render_chat_view(
                                                     gender,
                                                     images.effective_name_color_override(partner),
                                                     general.colorblind_mode,
-                                                    general.show_horizon_name_colors,
+                                                    general.show_custom_name_colors,
                                                 )
                                             };
                                             let heading_sz = (general.font_size + 4.0).max(17.0);
@@ -6214,7 +6214,7 @@ fn render_chat_message_group(
             Gender::None,
             Some(cc),
             general.colorblind_mode,
-            general.show_horizon_name_colors,
+            general.show_custom_name_colors,
         )
     } else {
         chars

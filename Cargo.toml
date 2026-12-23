@@ -5,7 +5,7 @@ members = [
     "crates/fchat-bbcode",
     "crates/fchat-storage",
     "crates/fchat-core",
-    "crates/horizon-ui",
+    "crates/feather-ui",
 ]
 
 [workspace.package]

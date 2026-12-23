@@ -34,7 +34,7 @@ impl ThemeKind {
 
     pub fn label(&self) -> &'static str {
         match self {
-            ThemeKind::DefaultNavy => "Horizon Default (Navy)",
+            ThemeKind::DefaultNavy => "Default (Navy)",
             ThemeKind::Dark => "Pure Dark",
             ThemeKind::TruePureDark => "True Pure Dark",
             ThemeKind::Light => "Light",
@@ -481,8 +481,10 @@ pub struct GeneralSettings {
     pub message_grouping: bool,
     pub show_user_message_dividers: bool,
     pub show_avatars: bool,
-    pub show_horizon_portraits: bool,
-    pub show_horizon_name_colors: bool,
+    #[serde(alias = "show_horizon_portraits")]
+    pub show_custom_portraits: bool,
+    #[serde(alias = "show_horizon_name_colors")]
+    pub show_custom_name_colors: bool,
     pub animated_eicons: bool,
     pub media_embed_policy: MediaEmbedPolicy,
     pub use_12_hour_time: bool,
@@ -544,8 +546,8 @@ impl Default for GeneralSettings {
             message_grouping: true,
             show_user_message_dividers: false,
             show_avatars: true,
-            show_horizon_portraits: true,
-            show_horizon_name_colors: true,
+            show_custom_portraits: true,
+            show_custom_name_colors: true,
             animated_eicons: true,
             media_embed_policy: MediaEmbedPolicy::default(),
             use_12_hour_time: false,

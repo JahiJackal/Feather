@@ -226,7 +226,7 @@ impl Default for ActiveModal {
     }
 }
 
-/// Actions emitted by modals to be executed by `HorizonApp`.
+/// Actions emitted by modals to be executed by `FeatherApp`.
 #[derive(Debug, Clone)]
 pub enum ModalAction {
     FetchProfile(String),
@@ -388,7 +388,7 @@ pub fn render_modals(
                 }
                 ctx.move_to_top(egui::LayerId::new(
                     egui::Order::Middle,
-                    egui::Id::new("horizon_profile_modal_layer"),
+                    egui::Id::new("feather_profile_modal_layer"),
                 ));
             }
             show_profile_viewer(
@@ -632,7 +632,7 @@ pub(crate) fn show_centered_modal(
         .round_ui();
     let title_str = title.into();
 
-    egui::Area::new(egui::Id::new(("horizon_centered_modal", id_salt)))
+    egui::Area::new(egui::Id::new(("feather_centered_modal", id_salt)))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
@@ -842,7 +842,7 @@ fn show_profile_viewer(
     let modal_h = (screen.height() * 0.92).min(screen.height() - 32.0).max(260.0);
     let modal_rect = egui::Rect::from_center_size(screen.center(), Vec2::new(modal_w, modal_h));
 
-    egui::Area::new(egui::Id::new("horizon_profile_modal_layer"))
+    egui::Area::new(egui::Id::new("feather_profile_modal_layer"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
@@ -936,7 +936,7 @@ fn show_profile_viewer(
                                 header_gender,
                                 Some(cc),
                                 general.colorblind_mode,
-                                general.show_horizon_name_colors,
+                                general.show_custom_name_colors,
                             )
                         } else if header_gender != Gender::None {
                             palette.gender_color(header_gender, general.colorblind_mode)
@@ -1265,7 +1265,7 @@ fn show_profile_viewer(
                                                         Gender::None,
                                                         Some(cc),
                                                         general.colorblind_mode,
-                                                        general.show_horizon_name_colors,
+                                                        general.show_custom_name_colors,
                                                     )
                                                 } else {
                                                     session
@@ -2288,7 +2288,7 @@ fn show_user_menu(
         raw_pos.y.min((screen.max.y - est_h - 12.0).max(screen.min.y + 6.0)),
     );
 
-    let area_resp = egui::Area::new(egui::Id::new("horizon_user_context_menu"))
+    let area_resp = egui::Area::new(egui::Id::new("feather_user_context_menu"))
         .order(egui::Order::Foreground)
         .fixed_pos(clamped_pos)
         .show(ctx, |ui| {
@@ -2324,7 +2324,7 @@ fn show_user_menu(
                                         gender,
                                         images.effective_name_color_override(&target),
                                         general.colorblind_mode,
-                                        general.show_horizon_name_colors,
+                                        general.show_custom_name_colors,
                                     )),
                             );
                             ui.label(
@@ -3365,7 +3365,7 @@ fn show_recent_conversations(
                                         Gender::None,
                                         Some(cc),
                                         general.colorblind_mode,
-                                        general.show_horizon_name_colors,
+                                        general.show_custom_name_colors,
                                     )
                                 } else {
                                     ch_opt

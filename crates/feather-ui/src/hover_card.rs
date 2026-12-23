@@ -271,7 +271,7 @@ pub fn render_character_hover_card(
             gender,
             images.effective_name_color_override(display_name),
             general.colorblind_mode,
-            general.show_horizon_name_colors,
+            general.show_custom_name_colors,
         )
     };
     let status_col = palette.status_color(status);

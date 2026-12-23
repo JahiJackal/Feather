@@ -325,7 +325,7 @@ pub fn render_media_lightbox(
     let status = images.get_or_load_media(ctx, url);
     let screen = ctx.screen_rect();
 
-    egui::Area::new(egui::Id::new("horizon_embed_lightbox"))
+    egui::Area::new(egui::Id::new("feather_embed_lightbox"))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
@@ -860,7 +860,7 @@ pub fn render_gallery_hover_preview(
     let pos_y = (card_rect.center().y - box_h * 0.5)
         .clamp(screen.min.y + pad, (screen.max.y - box_h - pad).max(screen.min.y + pad));
 
-    egui::Area::new(egui::Id::new("horizon_gallery_hover_preview"))
+    egui::Area::new(egui::Id::new("feather_gallery_hover_preview"))
         .order(egui::Order::Tooltip)
         .interactable(false)
         .fixed_pos(egui::pos2(pos_x, pos_y))
@@ -951,7 +951,7 @@ pub fn render_gallery_lightbox(
     let mut close_lightbox = false;
     let mut next_idx: Option<usize> = None;
 
-    egui::Area::new(egui::Id::new("horizon_gallery_lightbox"))
+    egui::Area::new(egui::Id::new("feather_gallery_lightbox"))
         .order(egui::Order::Foreground)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {

@@ -56,7 +56,7 @@ pub fn show_log_viewer_modal(
     show_centered_modal(
         ctx,
         "log_viewer",
-        "Log Viewer (Horizon-Compatible Binary Logs)",
+        "Log Viewer",
         [920.0, 640.0],
         palette,
         &mut open,
@@ -263,7 +263,7 @@ pub fn show_log_viewer_modal(
                                 Gender::None,
                                 Some(cc),
                                 general.colorblind_mode,
-                                general.show_horizon_name_colors,
+                                general.show_custom_name_colors,
                             )
                         } else {
                             chars_ref

@@ -199,8 +199,8 @@ pub struct ImageCache {
     failed_until: HashMap<String, Instant>,
     portrait_overrides: HashMap<String, String>,
     name_color_overrides: HashMap<String, CharacterColor>,
-    show_horizon_portraits: bool,
-    show_horizon_name_colors: bool,
+    show_custom_portraits: bool,
+    show_custom_name_colors: bool,
     current_frame: u64,
     last_sweep_at: Instant,
 }
@@ -242,19 +242,19 @@ impl ImageCache {
             failed_until: HashMap::new(),
             portrait_overrides,
             name_color_overrides,
-            show_horizon_portraits: true,
-            show_horizon_name_colors: true,
+            show_custom_portraits: true,
+            show_custom_name_colors: true,
             current_frame: 1,
             last_sweep_at: Instant::now(),
         }
     }
 
-    pub fn set_show_horizon_portraits(&mut self, enabled: bool) {
-        self.show_horizon_portraits = enabled;
+    pub fn set_show_custom_portraits(&mut self, enabled: bool) {
+        self.show_custom_portraits = enabled;
     }
 
-    pub fn set_show_horizon_name_colors(&mut self, enabled: bool) {
-        self.show_horizon_name_colors = enabled;
+    pub fn set_show_custom_name_colors(&mut self, enabled: bool) {
+        self.show_custom_name_colors = enabled;
     }
 
     /// Set the fetch priority for subsequent `get_or_load*` calls during this frame.
@@ -304,7 +304,7 @@ impl ImageCache {
 
     /// Look up a cached Horizon custom name color for a character (returns `None` if disabled).
     pub fn effective_name_color_override(&self, character_name: &str) -> Option<CharacterColor> {
-        if !self.show_horizon_name_colors {
+        if !self.show_custom_name_colors {
             return None;
         }
         self.name_color_overrides
@@ -321,7 +321,7 @@ impl ImageCache {
         ctx: &egui::Context,
         character_name: &str,
     ) -> Option<(TextureHandle, [u32; 2])> {
-        if self.show_horizon_portraits {
+        if self.show_custom_portraits {
             let custom_url = self
                 .portrait_overrides
                 .get(&character_name.to_lowercase())
@@ -1246,7 +1246,7 @@ async fn decode_video_with_ffmpeg(
     video_bytes: &[u8],
 ) -> Result<(Vec<DecodedFrame>, [u32; 2]), Box<dyn std::error::Error + Send + Sync>> {
     // Write to a temp file because MP4 moov atoms often live at EOF and require seeking
-    let tmp_path = std::env::temp_dir().join(format!("horizon_rs_vid_{}.bin", uuid::Uuid::new_v4()));
+    let tmp_path = std::env::temp_dir().join(format!("feather_vid_{}.bin", uuid::Uuid::new_v4()));
     {
         let mut f = tokio::fs::File::create(&tmp_path).await?;
         f.write_all(video_bytes).await?;
@@ -1335,7 +1335,7 @@ mod tests {
 
     #[test]
     fn test_disk_cache_routing_and_sanitization() {
-        let root = Path::new("/tmp/horizon_cache_test");
+        let root = Path::new("/tmp/feather_cache_test");
         let av = disk_cache_target(root, "https://static.f-list.net/images/avatar/test%20user.png")
             .expect("avatar cached");
         assert!(av.file_path.starts_with(root.join("avatars")));
@@ -1354,7 +1354,7 @@ mod tests {
 
     #[test]
     fn test_cache_meta_roundtrip_and_prune() {
-        let dir = std::env::temp_dir().join(format!("horizon_rs_cache_ut_{}", uuid::Uuid::new_v4()));
+        let dir = std::env::temp_dir().join(format!("feather_cache_ut_{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
 
         let meta_path = dir.join("a.png.meta");

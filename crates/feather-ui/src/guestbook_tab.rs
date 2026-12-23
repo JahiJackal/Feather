@@ -229,7 +229,7 @@ pub fn render_guestbook_tab(
                 Gender::None,
                 Some(cc),
                 general.colorblind_mode,
-                general.show_horizon_name_colors,
+                general.show_custom_name_colors,
             )
         } else {
             chars_ref

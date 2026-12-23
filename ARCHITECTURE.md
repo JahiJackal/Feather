@@ -7,7 +7,7 @@ Feather is a native Rust F-Chat 2.0 desktop client built with `egui`/`eframe` an
 Dependencies flow strictly downward:
 
 ```text
-horizon-ui        (binary: `feather` — egui/eframe UI, rendering, media cache, modals)
+feather-ui        (binary: `feather` — egui/eframe UI, rendering, media cache, modals)
    └── fchat-core      (WebSocket sessions, shared server state, conversations, commands, ad coordinator)
         ├── fchat-storage   (JSON settings, Horizon-compatible binary logs, v2 zip backups, credentials)
         ├── fchat-bbcode    (BBCode AST parser, sanitization, notification stripping)
@@ -22,8 +22,8 @@ horizon-ui        (binary: `feather` — egui/eframe UI, rendering, media cache,
   - `shared_state.rs`: `SharedServerState` — cross-tab shared online `characters` table and bounded `user_ads` cache (deduplicated across channels, max 4 distinct ads/sender, 600 senders, 4h TTL).
   - `conversation.rs`: `Conversation` ring buffers (`MAX_RING_MESSAGES = 500`), highlight matching, unread tracking.
   - `ads.rs`: `ChannelAdRunner` and cross-tab `GlobalAdCoordinator` (7.5s minimum spacing).
-- **`crates/horizon-ui`**:
-  - `app.rs`: `HorizonApp` (main `eframe::App::update` loop, tabs, top bar, sidebars, chat feed, input bar, background task dispatcher).
+- **`crates/feather-ui`**:
+  - `app.rs`: `FeatherApp` (main `eframe::App::update` loop, tabs, top bar, sidebars, chat feed, input bar, background task dispatcher).
   - `chat/`: Modular chat UI (`widgets.rs`, `eicon_picker.rs`).
   - `bbcode/` & `bbcode_render.rs` & `bbcode_select.rs`: Inline `LayoutJob` batching, drag-selection with exact BBCode + eicon reconstruction, measurement hover conversions.
   - `cache/evict.rs` & `media.rs`: Two-tier (RAM + disk) media/avatar/eicon/video cache with priority fetch queue (newest visible message first) and hybrid tiered idle-TTL + 180 MB byte-budget LRU eviction.
@@ -35,7 +35,7 @@ horizon-ui        (binary: `feather` — egui/eframe UI, rendering, media cache,
 ## Shared vs. Per-Character State
 
 When multiple character tabs are open (up to 3):
-- **Shared once on `HorizonApp`**:
+- **Shared once on `FeatherApp`**:
   - `shared_servers: HashMap<String, SharedServerState>` (keyed by server host): online `characters` map and `user_ads` cache. Only marks characters offline when the *last* connected tab on that host disconnects.
   - `images: ImageCache` (decoded GPU textures + disk cache metadata).
   - `profiles`, `memos`, `mappings`, `eicon_index`, `ad_coordinator`, `general` settings.
@@ -46,8 +46,8 @@ When multiple character tabs are open (up to 3):
 ## UI & Event Loop Flow
 
 1. Background Tokio tasks send results via `mpsc::UnboundedSender<BgResult>` (REST API, backups, updates, site counts) or `WsEvent` (per-tab WebSocket).
-2. `HorizonApp::update()` drains `bg_rx`, ticks each connected `ChatSession` (`sess.tick(&self.general, tab_focused)`), dispatches sounds/desktop notifications + `ViewportCommand::RequestUserAttention`, and updates the window title unread badge.
-3. Sub-views and modals emit `ModalAction` / `BBCodeAction` values rather than mutating `HorizonApp` directly; `app.rs` processes those actions centrally.
+2. `FeatherApp::update()` drains `bg_rx`, ticks each connected `ChatSession` (`sess.tick(&self.general, tab_focused)`), dispatches sounds/desktop notifications + `ViewportCommand::RequestUserAttention`, and updates the window title unread badge.
+3. Sub-views and modals emit `ModalAction` / `BBCodeAction` values rather than mutating `FeatherApp` directly; `app.rs` processes those actions centrally.
 
 ## Key Invariants & Gotchas
 

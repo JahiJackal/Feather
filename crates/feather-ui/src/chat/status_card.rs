@@ -174,7 +174,7 @@ pub fn render_status_event_card(
                         gender,
                         images.effective_name_color_override(char_name),
                         general.colorblind_mode,
-                        general.show_horizon_name_colors,
+                        general.show_custom_name_colors,
                     )
                 };
 

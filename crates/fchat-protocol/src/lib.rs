@@ -205,7 +205,7 @@ pub fn is_safe_horizon_portrait_url(raw: &str) -> bool {
 }
 
 /// Extract and validate a safe Horizon/Rising custom portrait URL from a profile description.
-pub fn extract_safe_horizon_portrait_url(description: &str) -> Option<String> {
+pub fn extract_safe_custom_portrait_url(description: &str) -> Option<String> {
     let url = extract_horizon_portrait_url(description)?;
     if is_safe_horizon_portrait_url(&url) {
         Some(url)
@@ -216,7 +216,7 @@ pub fn extract_safe_horizon_portrait_url(description: &str) -> Option<String> {
 
 /// Extract a Horizon custom character name color from a profile description:
 /// `[color=<name>]Horizon Color[/color]` (case-insensitive, matching Horizon's `ProfileCache.extractCharacterNameColor`).
-pub fn extract_horizon_name_color(description: &str) -> Option<CharacterColor> {
+pub fn extract_custom_name_color(description: &str) -> Option<CharacterColor> {
     let lower = description.to_ascii_lowercase();
     let mut search_from = 0usize;
     while let Some(rel_open) = lower[search_from..].find("[color=") {
@@ -277,45 +277,45 @@ mod tests {
     fn test_horizon_portrait_extraction_and_validation() {
         let desc1 = "Hello! [url=https://iili.io/abc123.png]Horizon Portrait[/url] bye";
         assert_eq!(
-            extract_safe_horizon_portrait_url(desc1).as_deref(),
+            extract_safe_custom_portrait_url(desc1).as_deref(),
             Some("https://iili.io/abc123.png")
         );
 
         let desc2 = "[url=https://www.redgifs.com/watch/coolclip]  Rising  Portrait [/url]";
         assert_eq!(
-            extract_safe_horizon_portrait_url(desc2).as_deref(),
+            extract_safe_custom_portrait_url(desc2).as_deref(),
             Some("https://www.redgifs.com/watch/coolclip")
         );
 
         let desc3 = "[url=https://static1.e621.net/data/ab/cd/test.webm]horizonportrait[/url]";
         assert_eq!(
-            extract_safe_horizon_portrait_url(desc3).as_deref(),
+            extract_safe_custom_portrait_url(desc3).as_deref(),
             Some("https://static1.e621.net/data/ab/cd/test.webm")
         );
 
         let desc_unsafe = "[url=https://evil.example.com/pic.png]Horizon Portrait[/url]";
-        assert_eq!(extract_safe_horizon_portrait_url(desc_unsafe), None);
+        assert_eq!(extract_safe_custom_portrait_url(desc_unsafe), None);
 
         let desc_imgur = "[url=https://i.imgur.com/abc.png]Rising Portrait[/url]";
-        assert_eq!(extract_safe_horizon_portrait_url(desc_imgur), None);
+        assert_eq!(extract_safe_custom_portrait_url(desc_imgur), None);
     }
 
     #[test]
     fn test_horizon_name_color_extraction() {
         assert_eq!(
-            extract_horizon_name_color("Welcome! [color=purple]Horizon Color[/color]"),
+            extract_custom_name_color("Welcome! [color=purple]Horizon Color[/color]"),
             Some(CharacterColor::Purple)
         );
         assert_eq!(
-            extract_horizon_name_color("[color=CYAN]  horizon   color [/color]"),
+            extract_custom_name_color("[color=CYAN]  horizon   color [/color]"),
             Some(CharacterColor::Cyan)
         );
         assert_eq!(
-            extract_horizon_name_color("[color=magenta]Horizon Color[/color]"),
+            extract_custom_name_color("[color=magenta]Horizon Color[/color]"),
             None
         );
         assert_eq!(
-            extract_horizon_name_color("[color=red]Not a horizon color[/color]"),
+            extract_custom_name_color("[color=red]Not a horizon color[/color]"),
             None
         );
     }

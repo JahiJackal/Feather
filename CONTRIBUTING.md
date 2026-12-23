@@ -44,7 +44,7 @@ cargo check --target x86_64-pc-windows-gnu
 ## Coding Conventions
 
 - Read [AGENTS.md](AGENTS.md) and [ARCHITECTURE.md](ARCHITECTURE.md) before making changes.
-- **Modularity**: Keep new or edited modules under ~500 lines and place feature code in domain subfolders under `crates/horizon-ui/src/` (e.g. `chat/`, `visualiser/`, `bbcode/`, `cache/`).
+- **Modularity**: Keep new or edited modules under ~500 lines and place feature code in domain subfolders under `crates/feather-ui/src/` (e.g. `chat/`, `visualiser/`, `bbcode/`, `cache/`).
 - **Zero warnings**: Both Linux and Windows builds must compile cleanly with zero warnings.
 - **Tests**: Add unit tests for new parsing, state, caching, or UI-logic behavior.
 - **Horizon compatibility**: Do not break two-way compatibility with Horizon binary logs or v2 `.zip` backups.

@@ -43,7 +43,7 @@ mod visualize_modal;
 mod visualize_presets;
 mod visualiser;
 
-use app::HorizonApp;
+use app::FeatherApp;
 
 fn load_app_icon() -> Option<egui::IconData> {
     let bytes = include_bytes!("../../../assets/icon.png");
@@ -104,6 +104,6 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Feather",
         options,
-        Box::new(|cc| Ok(Box::new(HorizonApp::new(cc)))),
+        Box::new(|cc| Ok(Box::new(FeatherApp::new(cc)))),
     )
 }

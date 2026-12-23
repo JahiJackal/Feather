@@ -549,7 +549,7 @@ fn render_search_results_view(
                         gender,
                         images.effective_name_color_override(name),
                         general.colorblind_mode,
-                        general.show_horizon_name_colors,
+                        general.show_custom_name_colors,
                     );
                     let card_id = ui.make_persistent_id(("search_looking_card", name));
                     let was_hov = ui
@@ -778,7 +778,7 @@ fn render_search_results_view(
                         gender,
                         images.effective_name_color_override(name),
                         general.colorblind_mode,
-                        general.show_horizon_name_colors,
+                        general.show_custom_name_colors,
                     );
                     let row_id = ui.make_persistent_id(("search_compact_row", name));
                     let was_hov = ui

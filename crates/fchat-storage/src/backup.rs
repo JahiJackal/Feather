@@ -1161,8 +1161,8 @@ pub fn export_backup(
                 "animatedEicons": general.animated_eicons,
                 "fontSize": general.font_size,
                 "idleTimer": general.idle_timer_minutes,
-                "horizonShowCustomCharacterColors": general.show_horizon_name_colors,
-                "horizonShowCustomAvatars": general.show_horizon_portraits,
+                "horizonShowCustomCharacterColors": general.show_custom_name_colors,
+                "horizonShowCustomAvatars": general.show_custom_portraits,
             });
             if let Ok(json) = serde_json::to_vec_pretty(&horizon_general) {
                 zw.start_file("settings", zip_opts)?;
