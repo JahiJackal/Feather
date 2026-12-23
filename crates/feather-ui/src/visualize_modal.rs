@@ -154,6 +154,8 @@ pub struct VisualizeState {
     /// Ad-hoc comparison inputs added via the collapsible "Add Input" sidebar menu.
     pub custom_inputs: Vec<CustomStageInput>,
     pub new_input_draft: NewInputDraft,
+    /// When opened from a character profile's Compare flow, allows switching between Height & Penis.
+    pub profile_compare: Option<crate::profile::measurements::ProfileCompareContext>,
     pub pending_share_capture: bool,
     pub last_stage_rect: Option<Rect>,
     /// `(message, is_error, expiry_time_secs)`
@@ -179,6 +181,7 @@ impl Default for VisualizeState {
             selected_custom_refs: HashSet::new(),
             custom_inputs: Vec::new(),
             new_input_draft: NewInputDraft::default(),
+            profile_compare: None,
             pending_share_capture: false,
             last_stage_rect: None,
             share_status: None,
@@ -212,12 +215,67 @@ impl VisualizeState {
             .clone()
             .unwrap_or_else(|| format!("Visualiser ({})", self.label));
         self.save_preset_status = None;
+        self.profile_compare = None;
         self.pending_share_capture = false;
         self.share_status = None;
         self.apply_smart_defaults();
         if let Some(sh) = preferred_shape {
             self.target_shape = sh;
         }
+    }
+
+    /// Open the Visualiser with a character's full profile comparison context (Height &/or Penis)
+    /// and the user's own character data ready for live dropdown switching.
+    pub fn open_profile_compare(
+        &mut self,
+        ctx: crate::profile::measurements::ProfileCompareContext,
+    ) {
+        let mode = ctx.active_mode;
+        self.profile_compare = Some(ctx);
+        self.apply_profile_compare_mode(mode);
+    }
+
+    /// Switch the active profile comparison mode (`Height` vs `Penis`) in-place, updating both
+    /// the target character's measurement/image and the automatic `"You"` comparison entry.
+    pub fn apply_profile_compare_mode(
+        &mut self,
+        mode: crate::profile::measurements::ProfileCompareMode,
+    ) {
+        let Some(mut pc) = self.profile_compare.take() else {
+            return;
+        };
+        let (target_opt, own_opt, prop_name) = match mode {
+            crate::profile::measurements::ProfileCompareMode::Height => {
+                (pc.target_height.clone(), pc.own_height.clone(), "Height")
+            }
+            crate::profile::measurements::ProfileCompareMode::Penis => {
+                (pc.target_penis.clone(), pc.own_penis.clone(), "Penis")
+            }
+        };
+        if let Some(entry) = target_opt {
+            pc.active_mode = mode;
+            self.open_for(
+                entry.label,
+                entry.cm,
+                entry.width_cm,
+                Some(format!("{}'s {prop_name}", pc.character_name)),
+                Some(entry.shape),
+                entry.image_url,
+            );
+            if let Some(you) = own_opt {
+                self.custom_inputs.push(CustomStageInput {
+                    label: "You".to_string(),
+                    height_cm: you.cm,
+                    width_cm: you.width_cm,
+                    shape: you.shape,
+                    custom_preset_id: None,
+                    image_url: you.image_url,
+                    remote_rx: None,
+                    remote_state: RemoteImageState::None,
+                });
+            }
+        }
+        self.profile_compare = Some(pc);
     }
 
     pub fn release_loaded_media(&mut self) {

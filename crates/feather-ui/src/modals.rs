@@ -291,6 +291,10 @@ pub enum ModalAction {
         preferred_shape: Option<crate::visualize_modal::TargetShape>,
         image_url: Option<String>,
     },
+    OpenProfileCompare {
+        character_name: String,
+        initial_mode: Option<crate::profile::measurements::ProfileCompareMode>,
+    },
     PickBackupFile,
     InspectBackup(PathBuf),
     RunBackupImport {
@@ -1138,6 +1142,62 @@ fn show_profile_viewer(
                                             }
                                         }
 
+                                        // Special blue "Compare" button below PM when this character
+                                        // has FPM custom Visualiser images and detectable measurements.
+                                        {
+                                            let prof_gender = session
+                                                .as_deref()
+                                                .and_then(|s| {
+                                                    s.with_character(&prof.name, |c| {
+                                                        c.effective_gender()
+                                                    })
+                                                })
+                                                .unwrap_or(Gender::None);
+                                            let (h_opt, p_opt, has_fpm_imgs) =
+                                                crate::profile::measurements::extract_profile_compare_entries(
+                                                    prof,
+                                                    mappings,
+                                                    prof_gender,
+                                                );
+                                            if has_fpm_imgs && (h_opt.is_some() || p_opt.is_some()) {
+                                                ui.add_space(4.0);
+                                                let mut avail = Vec::new();
+                                                if h_opt.is_some() {
+                                                    avail.push("Height");
+                                                }
+                                                if p_opt.is_some() {
+                                                    avail.push("Penis");
+                                                }
+                                                if ui
+                                                    .add(
+                                                        egui::Button::new(
+                                                            RichText::new("📏 Compare")
+                                                                .family(bold_font_family())
+                                                                .color(Color32::WHITE),
+                                                        )
+                                                        .fill(Color32::from_rgb(0x25, 0x63, 0xeb))
+                                                        .stroke(egui::Stroke::NONE)
+                                                        .corner_radius(5.0)
+                                                        .min_size(Vec2::new(
+                                                            ui.available_width(),
+                                                            26.0,
+                                                        )),
+                                                    )
+                                                    .on_hover_text(format!(
+                                                        "Open Visualiser with {}'s custom profile images ({})",
+                                                        prof.name,
+                                                        avail.join(" & ")
+                                                    ))
+                                                    .clicked()
+                                                {
+                                                    actions.push(ModalAction::OpenProfileCompare {
+                                                        character_name: prof.name.clone(),
+                                                        initial_mode: None,
+                                                    });
+                                                }
+                                            }
+                                        }
+
                                         if let Some((ref st_target, ref st_msg, is_err)) =
                                             modals.profile_friend_status
                                         {
@@ -1835,25 +1895,12 @@ fn show_profile_viewer(
                                                                 ))
                                                                 .clicked()
                                                             {
-                                                                let preferred_shape =
-                                                                    crate::visualize_modal::infer_profile_shape(
-                                                                        Some(label),
-                                                                        prof_gender,
-                                                                        cm,
-                                                                    );
                                                                 actions.push(
-                                                                    ModalAction::VisualizeMeasurement {
-                                                                        label: m.original,
-                                                                        cm,
-                                                                        width_cm: None,
-                                                                        subject: Some(
-                                                                            crate::profile::measurements::format_profile_subject(
-                                                                                &prof.name,
-                                                                                label,
-                                                                            ),
+                                                                    ModalAction::OpenProfileCompare {
+                                                                        character_name: prof.name.clone(),
+                                                                        initial_mode: Some(
+                                                                            crate::profile::measurements::ProfileCompareMode::Height,
                                                                         ),
-                                                                        preferred_shape,
-                                                                        image_url: prof_fpm.feather_height_img.clone(),
                                                                     },
                                                                 );
                                                             }
@@ -1890,22 +1937,11 @@ fn show_profile_viewer(
                                                             .clicked()
                                                         {
                                                             actions.push(
-                                                                ModalAction::VisualizeMeasurement {
-                                                                    label: format!(
-                                                                        "{} × {}",
-                                                                        comb.length_label,
-                                                                        comb.girth_or_dia_label
+                                                                ModalAction::OpenProfileCompare {
+                                                                    character_name: prof.name.clone(),
+                                                                    initial_mode: Some(
+                                                                        crate::profile::measurements::ProfileCompareMode::Penis,
                                                                     ),
-                                                                    cm: comb.length_cm,
-                                                                    width_cm: Some(comb.diameter_cm),
-                                                                    subject: Some(format!(
-                                                                        "{}'s Penis",
-                                                                        prof.name
-                                                                    )),
-                                                                    preferred_shape: Some(
-                                                                        crate::visualize_modal::TargetShape::Phallic,
-                                                                    ),
-                                                                    image_url: prof_fpm.feather_penis_img.clone(),
                                                                 },
                                                             );
                                                         }

@@ -1375,6 +1375,103 @@ impl FeatherApp {
                     }
                     self.modals.active = ActiveModal::VisualizeMeasurement;
                 }
+                ModalAction::OpenProfileCompare {
+                    character_name,
+                    initial_mode,
+                } => {
+                    if let Some(target_prof) = self.profiles.get(&character_name.to_lowercase()) {
+                        let (target_gender, own_info) =
+                            if let Some(TabMode::Connected(sess)) =
+                                self.tabs.get(self.active_tab_idx).map(|t| &t.mode)
+                            {
+                                let tg = sess
+                                    .with_character(&character_name, |c| c.effective_gender())
+                                    .unwrap_or(Gender::None);
+                                let own_name = sess.own_character.clone();
+                                let own_g = sess
+                                    .with_character(&own_name, |c| c.effective_gender())
+                                    .unwrap_or(Gender::None);
+                                (tg, Some((own_name, own_g)))
+                            } else {
+                                (Gender::None, None)
+                            };
+                        let (target_height, target_penis, _) =
+                            crate::profile::measurements::extract_profile_compare_entries(
+                                target_prof,
+                                self.mappings.as_ref(),
+                                target_gender,
+                            );
+                        let (own_height, own_penis) = if let Some((own_name, own_g)) = own_info {
+                            if own_name.eq_ignore_ascii_case(&character_name) {
+                                (None, None)
+                            } else if let Some(own_prof) =
+                                self.profiles.get(&own_name.to_lowercase())
+                            {
+                                let (oh, op, _) =
+                                    crate::profile::measurements::extract_profile_compare_entries(
+                                        own_prof,
+                                        self.mappings.as_ref(),
+                                        own_g,
+                                    );
+                                (oh, op)
+                            } else {
+                                (None, None)
+                            }
+                        } else {
+                            (None, None)
+                        };
+
+                        let chosen_mode = initial_mode
+                            .filter(|m| match m {
+                                crate::profile::measurements::ProfileCompareMode::Height => {
+                                    target_height.is_some()
+                                }
+                                crate::profile::measurements::ProfileCompareMode::Penis => {
+                                    target_penis.is_some()
+                                }
+                            })
+                            .or_else(|| {
+                                // Prefer whichever mode has an FPM custom image + measurement,
+                                // otherwise Height, then Penis.
+                                if target_height
+                                    .as_ref()
+                                    .is_some_and(|e| e.image_url.is_some())
+                                {
+                                    Some(crate::profile::measurements::ProfileCompareMode::Height)
+                                } else if target_penis
+                                    .as_ref()
+                                    .is_some_and(|e| e.image_url.is_some())
+                                {
+                                    Some(crate::profile::measurements::ProfileCompareMode::Penis)
+                                } else if target_height.is_some() {
+                                    Some(crate::profile::measurements::ProfileCompareMode::Height)
+                                } else if target_penis.is_some() {
+                                    Some(crate::profile::measurements::ProfileCompareMode::Penis)
+                                } else {
+                                    None
+                                }
+                            });
+
+                        if let Some(active_mode) = chosen_mode {
+                            if self.modals.active != ActiveModal::None
+                                && self.modals.active != ActiveModal::VisualizeMeasurement
+                            {
+                                self.modals.return_to_modal = Some(self.modals.active);
+                            }
+                            self.modals.visualize.open_profile_compare(
+                                crate::profile::measurements::ProfileCompareContext {
+                                    character_name,
+                                    active_mode,
+                                    target_height,
+                                    target_penis,
+                                    own_height,
+                                    own_penis,
+                                },
+                            );
+                            self.modals.active = ActiveModal::VisualizeMeasurement;
+                        }
+                    }
+                }
                 ModalAction::SaveGeneralSettings => {
                     self.settings_store.save_general(&self.general);
                     let new_log_root = self

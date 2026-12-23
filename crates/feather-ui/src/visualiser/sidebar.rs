@@ -87,6 +87,53 @@ pub fn render_visualiser_sidebar(
                         .id_salt("vis_controls_scroll")
                         .max_height((total_h - 20.0).max(200.0))
                         .show(ui, |ui| {
+                            if let Some((char_name, active_mode, has_h, has_p)) = vis
+                                .profile_compare
+                                .as_ref()
+                                .map(|pc| {
+                                    (
+                                        pc.character_name.clone(),
+                                        pc.active_mode,
+                                        pc.target_height.is_some(),
+                                        pc.target_penis.is_some(),
+                                    )
+                                })
+                                .filter(|(_, _, h, p)| *h || *p)
+                            {
+                                ui.label(
+                                    RichText::new(format!("Compare ({char_name})"))
+                                        .family(bold_font_family())
+                                        .color(palette.accent_hover),
+                                );
+                                ui.add_space(4.0);
+                                let mut next_mode = active_mode;
+                                egui::ComboBox::from_id_salt("vis_profile_compare_mode_cb")
+                                    .selected_text(active_mode.label())
+                                    .width(ui.available_width())
+                                    .show_ui(ui, |ui| {
+                                        if has_h {
+                                            ui.selectable_value(
+                                                &mut next_mode,
+                                                crate::profile::measurements::ProfileCompareMode::Height,
+                                                crate::profile::measurements::ProfileCompareMode::Height.label(),
+                                            );
+                                        }
+                                        if has_p {
+                                            ui.selectable_value(
+                                                &mut next_mode,
+                                                crate::profile::measurements::ProfileCompareMode::Penis,
+                                                crate::profile::measurements::ProfileCompareMode::Penis.label(),
+                                            );
+                                        }
+                                    });
+                                if next_mode != active_mode {
+                                    vis.apply_profile_compare_mode(next_mode);
+                                }
+                                ui.add_space(6.0);
+                                ui.separator();
+                                ui.add_space(6.0);
+                            }
+
                             ui.label(
                                 RichText::new("Your Measurement Shape")
                                     .family(bold_font_family())
