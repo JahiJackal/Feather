@@ -1,10 +1,12 @@
 pub mod api;
 pub mod commands;
+pub mod fpm;
 pub mod site_session;
 pub mod types;
 
 pub use api::*;
 pub use commands::*;
+pub use fpm::*;
 pub use site_session::*;
 pub use types::*;
 
@@ -204,8 +206,12 @@ pub fn is_safe_horizon_portrait_url(raw: &str) -> bool {
         .any(|d| host == *d || host.ends_with(&format!(".{d}")))
 }
 
-/// Extract and validate a safe Horizon/Rising custom portrait URL from a profile description.
+/// Extract and validate a safe custom portrait URL from a profile description.
+/// FPM (`[i=fpm1://avatar=...][/i]`) takes priority over legacy `[url=...]Horizon/Rising Portrait[/url]`.
 pub fn extract_safe_custom_portrait_url(description: &str) -> Option<String> {
+    if let Some(fpm_avatar) = crate::fpm::parse_fpm_metadata(description).avatar {
+        return Some(fpm_avatar);
+    }
     let url = extract_horizon_portrait_url(description)?;
     if is_safe_horizon_portrait_url(&url) {
         Some(url)
@@ -214,9 +220,12 @@ pub fn extract_safe_custom_portrait_url(description: &str) -> Option<String> {
     }
 }
 
-/// Extract a Horizon custom character name color from a profile description:
-/// `[color=<name>]Horizon Color[/color]` (case-insensitive, matching Horizon's `ProfileCache.extractCharacterNameColor`).
+/// Extract a custom character name color from a profile description.
+/// FPM (`[i=fpm1://namecolor=...][/i]`) takes priority over legacy `[color=...]Horizon Color[/color]`.
 pub fn extract_custom_name_color(description: &str) -> Option<CharacterColor> {
+    if let Some(fpm_col) = crate::fpm::parse_fpm_metadata(description).namecolor {
+        return Some(fpm_col);
+    }
     let lower = description.to_ascii_lowercase();
     let mut search_from = 0usize;
     while let Some(rel_open) = lower[search_from..].find("[color=") {

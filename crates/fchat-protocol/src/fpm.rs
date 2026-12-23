@@ -1,0 +1,602 @@
+//! F-List Profile Metadata (FPM) v0.4.0 parser, validator, and generator.
+//!
+//! Carrier: `[i=fpm1://<payload>][/i]` inside a character's profile description.
+//! Implements sections 3.1–3.5 and 4.1–4.4 of the FPM draft standard, plus Feather's
+//! Visualiser extension keys (`featherheightimg`, `featherpenisimg`).
+
+use crate::types::CharacterColor;
+
+/// Maximum Unicode code points allowed in a single FPM payload (Section 3.1).
+pub const FPM_MAX_PAYLOAD_CHARS: usize = 2048;
+/// Maximum candidate records examined in a single description scan (Section 3.1).
+pub const FPM_MAX_RECORDS: usize = 16;
+/// Maximum Unicode code points allowed in an `avatar` / image URL value (Section 3.5).
+pub const FPM_MAX_URL_CHARS: usize = 500;
+
+/// Trusted image hosts allowed for FPM URL keys (`avatar`, `featherheightimg`, `featherpenisimg`).
+const FPM_ALLOWED_HOSTS: &[&str] = &[
+    "static.f-list.net",
+    "freeimage.host",
+    "iili.io",
+    "redgifs.com",
+    "e621.net",
+    "imgchest.com",
+    "toyhou.se",
+    "catbox.moe",
+    "b-cdn.net",
+];
+
+/// Diagnostic status for a single candidate key=value pair encountered during FPM parsing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FpmCandidateDiagnostic {
+    pub format: u32,
+    pub key: String,
+    pub raw_value: String,
+    pub accepted: bool,
+    pub reason: String,
+}
+
+/// Resolved FPM metadata extracted from a character's profile description after the cascade (3.4).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FpmMetadata {
+    /// Resolved `https://...` custom portrait URL (`avatar`).
+    pub avatar: Option<String>,
+    /// Resolved character name color (`namecolor`).
+    pub namecolor: Option<CharacterColor>,
+    /// Resolved IANA timezone name (`timezone`, e.g. `America/New_York`).
+    pub timezone: Option<String>,
+    /// Feather Visualiser extension: custom `https://...` image URL for Height comparisons.
+    pub feather_height_img: Option<String>,
+    /// Feather Visualiser extension: custom `https://...` image URL for Penis comparisons.
+    pub feather_penis_img: Option<String>,
+    /// Total valid/candidate FPM records examined.
+    pub records_found: usize,
+    /// Per-pair trace (accepted and rejected pairs) for Settings self-check diagnostics.
+    pub diagnostics: Vec<FpmCandidateDiagnostic>,
+}
+
+/// Input fields for generating a conforming `[i=fpm1://...][/i]` record.
+#[derive(Debug, Clone, Default)]
+pub struct FpmGeneratorInput {
+    pub avatar_url: String,
+    pub namecolor: Option<CharacterColor>,
+    pub include_timezone: bool,
+    pub timezone: String,
+    pub feather_height_img: String,
+    pub feather_penis_img: String,
+}
+
+fn is_fpm_ws(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\x0B' | '\x0C' | '\r' | ' ')
+}
+
+fn trim_fpm_ws(s: &str) -> &str {
+    s.trim_matches(is_fpm_ws)
+}
+
+fn is_valid_fpm_key(key: &str) -> bool {
+    !key.is_empty() && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+/// Decode ONLY the 4 FPM reserved escapes (`%25`, `%3B`, `%5D`, `%5B`, case-insensitive, single pass).
+/// Every other `%` sequence (like `%20`) passes through untouched (Section 3.3).
+pub fn decode_fpm_value(raw: &str) -> String {
+    if !raw.contains('%') {
+        return raw.to_string();
+    }
+    let bytes = raw.as_bytes();
+    let mut out = String::with_capacity(raw.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let b1 = bytes[i + 1].to_ascii_uppercase();
+            let b2 = bytes[i + 2].to_ascii_uppercase();
+            let decoded = match (b1, b2) {
+                (b'2', b'5') => Some('%'),
+                (b'3', b'B') => Some(';'),
+                (b'5', b'D') => Some(']'),
+                (b'5', b'B') => Some('['),
+                _ => None,
+            };
+            if let Some(ch) = decoded {
+                out.push(ch);
+                i += 3;
+                continue;
+            }
+        }
+        let ch = raw[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// Encode a value per Section 3.3: escape `;`, `]`, `[`, and conditional `%` when followed by
+/// `25`, `3B`, `5D`, or `5B` (any case).
+pub fn encode_fpm_value(val: &str) -> String {
+    let bytes = val.as_bytes();
+    let mut out = String::with_capacity(val.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b';' => {
+                out.push_str("%3B");
+                i += 1;
+            }
+            b']' => {
+                out.push_str("%5D");
+                i += 1;
+            }
+            b'[' => {
+                out.push_str("%5B");
+                i += 1;
+            }
+            b'%' => {
+                let needs_escape = i + 2 < bytes.len()
+                    && matches!(
+                        (
+                            bytes[i + 1].to_ascii_uppercase(),
+                            bytes[i + 2].to_ascii_uppercase()
+                        ),
+                        (b'2', b'5') | (b'3', b'B') | (b'5', b'D') | (b'5', b'B')
+                    );
+                if needs_escape {
+                    out.push_str("%25");
+                } else {
+                    out.push('%');
+                }
+                i += 1;
+            }
+            _ => {
+                let ch = val[i..].chars().next().unwrap();
+                out.push(ch);
+                i += ch.len_utf8();
+            }
+        }
+    }
+    out
+}
+
+/// Validate a schemeless FPM URL value per Section 3.5 & 4.4, returning `Ok("https://...")`
+/// or `Err(reason)`.
+pub fn validate_fpm_url_value(decoded: &str) -> Result<String, String> {
+    if decoded.chars().count() > FPM_MAX_URL_CHARS {
+        return Err(format!("Exceeds {FPM_MAX_URL_CHARS} characters"));
+    }
+    if decoded.chars().any(is_fpm_ws) || decoded.contains('\\') {
+        return Err("Contains whitespace or backslash".into());
+    }
+    let Some(slash_idx) = decoded.find('/') else {
+        return Err("Must contain a '/' path separator (schemeless URL)".into());
+    };
+    let host_part = &decoded[..slash_idx];
+    if host_part.is_empty() {
+        return Err("Empty host before '/'".into());
+    }
+    if host_part.contains(':') || host_part.contains('@') || host_part.contains('%') {
+        return Err("Host cannot contain ':', '@', or '%'".into());
+    }
+
+    let full_url = format!("https://{decoded}");
+    let parsed = url::Url::parse(&full_url).map_err(|_| "Invalid URL syntax".to_string())?;
+    if parsed.scheme() != "https" || !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("Must be a plain HTTPS URL without userinfo".into());
+    }
+    let Some(host) = parsed.host_str().map(|h| h.to_ascii_lowercase()) else {
+        return Err("Missing hostname".into());
+    };
+    let host_allowed = FPM_ALLOWED_HOSTS
+        .iter()
+        .any(|d| host == *d || host.ends_with(&format!(".{d}")));
+    if !host_allowed {
+        return Err(format!("Host '{host}' is not on Feather's allowlist"));
+    }
+    Ok(parsed.to_string())
+}
+
+/// Basic syntactic validation of an IANA timezone name (e.g. `America/New_York`, `UTC`, `Etc/GMT+5`).
+pub fn is_valid_iana_timezone(tz: &str) -> bool {
+    if tz.is_empty() || tz.len() > 64 {
+        return false;
+    }
+    if tz == "UTC" || tz == "GMT" {
+        return true;
+    }
+    let parts: Vec<&str> = tz.split('/').collect();
+    if parts.len() < 2 || parts.len() > 3 {
+        return false;
+    }
+    parts.iter().all(|seg| {
+        !seg.is_empty()
+            && seg
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'+'))
+    })
+}
+
+/// Parse all FPM records in a character's profile description in a single linear left-to-right pass
+/// (Sections 3.1–3.4 & 4.2).
+pub fn parse_fpm_metadata(description: &str) -> FpmMetadata {
+    let mut meta = FpmMetadata::default();
+    let bytes = description.as_bytes();
+    let len = bytes.len();
+    let mut pos = 0usize;
+
+    while pos < len && meta.records_found < FPM_MAX_RECORDS {
+        // Linearly scan for case-insensitive "[i=fpm"
+        let Some(rel) = find_fpm_opener(&bytes[pos..]) else {
+            break;
+        };
+        let opener_start = pos + rel;
+        let fmt_start = opener_start + 6; // after "[i=fpm"
+
+        // Parse format number: [1-9][0-9]* followed immediately by "://"
+        let mut i = fmt_start;
+        if i >= len || !matches!(bytes[i], b'1'..=b'9') {
+            pos = fmt_start;
+            continue;
+        }
+        while i < len && bytes[i].is_ascii_digit() {
+            i += 1;
+        }
+        let fmt_str = &description[fmt_start..i];
+        if i + 3 > len || &bytes[i..i + 3] != b"://" {
+            pos = i;
+            continue;
+        }
+        let payload_start = i + 3;
+
+        // Scan up to FPM_MAX_PAYLOAD_CHARS + 1 code points for terminating ']' (linear, no backtracking)
+        let mut char_count = 0usize;
+        let mut payload_end: Option<usize> = None;
+        let mut over_cap = false;
+        let mut scan_idx = payload_start;
+        for (off, ch) in description[payload_start..].char_indices() {
+            if ch == ']' {
+                payload_end = Some(payload_start + off);
+                break;
+            }
+            char_count += 1;
+            scan_idx = payload_start + off + ch.len_utf8();
+            if char_count > FPM_MAX_PAYLOAD_CHARS {
+                over_cap = true;
+                break;
+            }
+        }
+
+        let Some(end_idx) = payload_end else {
+            // No closing ']' within cap — advance past examined prefix and count as candidate
+            meta.records_found += 1;
+            if over_cap {
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format: fmt_str.parse().unwrap_or(0),
+                    key: "<record>".into(),
+                    raw_value: String::new(),
+                    accepted: false,
+                    reason: format!("Payload exceeds {FPM_MAX_PAYLOAD_CHARS} characters"),
+                });
+            }
+            pos = scan_idx.max(payload_start);
+            continue;
+        };
+
+        meta.records_found += 1;
+        pos = end_idx + 1;
+
+        let Ok(format_num) = fmt_str.parse::<u32>() else {
+            continue;
+        };
+        if format_num != 1 {
+            meta.diagnostics.push(FpmCandidateDiagnostic {
+                format: format_num,
+                key: "<record>".into(),
+                raw_value: String::new(),
+                accepted: false,
+                reason: format!("Unsupported FPM format {format_num} (skipped whole)"),
+            });
+            continue;
+        }
+
+        let payload = &description[payload_start..end_idx];
+        for raw_pair in payload.split(';') {
+            let Some(eq_idx) = raw_pair.find('=') else {
+                continue;
+            };
+            let key = trim_fpm_ws(&raw_pair[..eq_idx]);
+            if !is_valid_fpm_key(key) {
+                continue;
+            }
+            let val_trimmed = trim_fpm_ws(&raw_pair[eq_idx + 1..]);
+            if val_trimmed.is_empty() {
+                continue;
+            }
+            let decoded = decode_fpm_value(val_trimmed);
+            apply_fpm_pair(&mut meta, format_num, key, &decoded);
+        }
+    }
+
+    meta
+}
+
+fn find_fpm_opener(haystack: &[u8]) -> Option<usize> {
+    if haystack.len() < 6 {
+        return None;
+    }
+    for i in 0..=haystack.len() - 6 {
+        if haystack[i] == b'['
+            && haystack[i + 1].eq_ignore_ascii_case(&b'i')
+            && haystack[i + 2] == b'='
+            && haystack[i + 3].eq_ignore_ascii_case(&b'f')
+            && haystack[i + 4].eq_ignore_ascii_case(&b'p')
+            && haystack[i + 5].eq_ignore_ascii_case(&b'm')
+        {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn apply_fpm_pair(meta: &mut FpmMetadata, format: u32, key: &str, decoded: &str) {
+    match key {
+        "avatar" => match validate_fpm_url_value(decoded) {
+            Ok(url) => {
+                meta.avatar = Some(url.clone());
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: url,
+                    accepted: true,
+                    reason: "Accepted custom portrait".into(),
+                });
+            }
+            Err(reason) => {
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: decoded.to_string(),
+                    accepted: false,
+                    reason,
+                });
+            }
+        },
+        "namecolor" => {
+            if let Some(col) = CharacterColor::from_str_opt(decoded) {
+                meta.namecolor = Some(col);
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: col.as_str().to_string(),
+                    accepted: true,
+                    reason: "Accepted name color".into(),
+                });
+            } else {
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: decoded.to_string(),
+                    accepted: false,
+                    reason: "Not one of the 12 registered FPM color names".into(),
+                });
+            }
+        }
+        "timezone" => {
+            if is_valid_iana_timezone(decoded) {
+                meta.timezone = Some(decoded.to_string());
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: decoded.to_string(),
+                    accepted: true,
+                    reason: "Accepted IANA timezone".into(),
+                });
+            } else {
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: decoded.to_string(),
+                    accepted: false,
+                    reason: "Invalid IANA timezone format (e.g. America/New_York)".into(),
+                });
+            }
+        }
+        "featherheightimg" => match validate_fpm_url_value(decoded) {
+            Ok(url) => {
+                meta.feather_height_img = Some(url.clone());
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: url,
+                    accepted: true,
+                    reason: "Accepted Feather Height Visualiser image".into(),
+                });
+            }
+            Err(reason) => {
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: decoded.to_string(),
+                    accepted: false,
+                    reason,
+                });
+            }
+        },
+        "featherpenisimg" => match validate_fpm_url_value(decoded) {
+            Ok(url) => {
+                meta.feather_penis_img = Some(url.clone());
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: url,
+                    accepted: true,
+                    reason: "Accepted Feather Penis Visualiser image".into(),
+                });
+            }
+            Err(reason) => {
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: decoded.to_string(),
+                    accepted: false,
+                    reason,
+                });
+            }
+        },
+        _ => {
+            meta.diagnostics.push(FpmCandidateDiagnostic {
+                format,
+                key: key.to_string(),
+                raw_value: decoded.to_string(),
+                accepted: false,
+                reason: "Unknown key (ignored)".into(),
+            });
+        }
+    }
+}
+
+fn strip_scheme(raw: &str) -> &str {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("https://") {
+        rest
+    } else if let Some(rest) = trimmed.strip_prefix("HTTPS://") {
+        rest
+    } else if let Some(rest) = trimmed.strip_prefix("http://") {
+        rest
+    } else {
+        trimmed
+    }
+}
+
+/// Generate a conforming `[i=fpm1://...][/i]` record from the user's inputs.
+/// Returns `Ok(bbcode)` or `Err(validation_message)` if no fields are filled or payload exceeds cap.
+pub fn generate_fpm1_record(input: &FpmGeneratorInput) -> Result<String, String> {
+    let mut pairs: Vec<String> = Vec::new();
+
+    let av = strip_scheme(&input.avatar_url);
+    if !av.is_empty() {
+        validate_fpm_url_value(av).map_err(|e| format!("Portrait URL: {e}"))?;
+        pairs.push(format!("avatar={}", encode_fpm_value(av)));
+    }
+
+    if let Some(col) = input.namecolor {
+        pairs.push(format!("namecolor={}", col.as_str()));
+    }
+
+    if input.include_timezone {
+        let tz = input.timezone.trim();
+        if !tz.is_empty() {
+            if !is_valid_iana_timezone(tz) {
+                return Err("Timezone must be a valid IANA name (e.g. America/New_York).".into());
+            }
+            pairs.push(format!("timezone={}", encode_fpm_value(tz)));
+        }
+    }
+
+    let hi = strip_scheme(&input.feather_height_img);
+    if !hi.is_empty() {
+        validate_fpm_url_value(hi).map_err(|e| format!("Height Visualiser URL: {e}"))?;
+        pairs.push(format!("featherheightimg={}", encode_fpm_value(hi)));
+    }
+
+    let pi = strip_scheme(&input.feather_penis_img);
+    if !pi.is_empty() {
+        validate_fpm_url_value(pi).map_err(|e| format!("Penis Visualiser URL: {e}"))?;
+        pairs.push(format!("featherpenisimg={}", encode_fpm_value(pi)));
+    }
+
+    if pairs.is_empty() {
+        return Err("Fill in at least one field to generate FPM BBCode.".into());
+    }
+
+    let payload = pairs.join(";");
+    if payload.chars().count() > FPM_MAX_PAYLOAD_CHARS {
+        return Err(format!(
+            "Generated payload exceeds {FPM_MAX_PAYLOAD_CHARS} characters."
+        ));
+    }
+
+    Ok(format!("[i=fpm1://{payload}][/i]"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_spec_examples_and_feather_extensions() {
+        let desc = "Hello!\n[i=fpm1://avatar=static.f-list.net/images/charimage/44262665.png;namecolor=cyan;timezone=America/New_York;featherheightimg=iili.io/height.png;featherpenisimg=jahi.b-cdn.net/pic.png][/i]";
+        let m = parse_fpm_metadata(desc);
+        assert_eq!(
+            m.avatar.as_deref(),
+            Some("https://static.f-list.net/images/charimage/44262665.png")
+        );
+        assert_eq!(m.namecolor, Some(CharacterColor::Cyan));
+        assert_eq!(m.timezone.as_deref(), Some("America/New_York"));
+        assert_eq!(
+            m.feather_height_img.as_deref(),
+            Some("https://iili.io/height.png")
+        );
+        assert_eq!(
+            m.feather_penis_img.as_deref(),
+            Some("https://jahi.b-cdn.net/pic.png")
+        );
+    }
+
+    #[test]
+    fn escaping_roundtrip_preserves_percent20_and_decodes_four_reserved() {
+        let orig = "iili.io/weird;path%20name[1].png?size=full&x=%3B";
+        let enc = encode_fpm_value(orig);
+        assert_eq!(enc, "iili.io/weird%3Bpath%20name%5B1%5D.png?size=full&x=%253B");
+        assert_eq!(decode_fpm_value(&enc), orig);
+    }
+
+    #[test]
+    fn cascade_fallback_chain_and_security_rejections() {
+        // Fallback chain: red accepted, hue(345) rejected -> red survives
+        // Avatar chain: imgchest accepted, evil.example rejected -> imgchest survives
+        // Userinfo spoofing attack rejected
+        let desc = concat!(
+            "[i=fpm1://namecolor=red;namecolor=hue(345);",
+            "avatar=imgchest.com/abc/fallback.png;",
+            "avatar=static.f-list.net@evil.example/x.png;",
+            "avatar=evil.example/preferred.png][/i]",
+            "[i=fpm2://namecolor=blue][/i]",
+            "[i=fpm://namecolor=green][/i]"
+        );
+        let m = parse_fpm_metadata(desc);
+        assert_eq!(m.namecolor, Some(CharacterColor::Red));
+        assert_eq!(
+            m.avatar.as_deref(),
+            Some("https://imgchest.com/abc/fallback.png")
+        );
+    }
+
+    #[test]
+    fn generator_roundtrips_cleanly() {
+        let bbcode = generate_fpm1_record(&FpmGeneratorInput {
+            avatar_url: "https://static.f-list.net/images/charimage/123.png".into(),
+            namecolor: Some(CharacterColor::Purple),
+            include_timezone: true,
+            timezone: "Europe/Berlin".into(),
+            feather_height_img: "https://iili.io/tall.png".into(),
+            feather_penis_img: "https://iili.io/ref.png".into(),
+        })
+        .unwrap();
+        assert!(bbcode.starts_with("[i=fpm1://"));
+        assert!(bbcode.ends_with("][/i]"));
+        let parsed = parse_fpm_metadata(&bbcode);
+        assert_eq!(
+            parsed.avatar.as_deref(),
+            Some("https://static.f-list.net/images/charimage/123.png")
+        );
+        assert_eq!(parsed.namecolor, Some(CharacterColor::Purple));
+        assert_eq!(parsed.timezone.as_deref(), Some("Europe/Berlin"));
+        assert_eq!(
+            parsed.feather_height_img.as_deref(),
+            Some("https://iili.io/tall.png")
+        );
+        assert_eq!(
+            parsed.feather_penis_img.as_deref(),
+            Some("https://iili.io/ref.png")
+        );
+    }
+}

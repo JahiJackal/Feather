@@ -135,6 +135,7 @@ pub struct ModalStates {
 
     // Settings
     pub settings_tab: usize,
+    pub fpm_ui: crate::settings::fpm_tab::FpmSettingsUiState,
     pub hl_words_buf: String,
     pub hl_users_buf: String,
     pub disallowed_tags_buf: String,
@@ -462,7 +463,17 @@ pub fn render_modals(
             }
         }
         ActiveModal::Settings => {
-            crate::settings_modal::show_settings(ctx, modals, general, palette, &mut actions);
+            let own_char = session.as_deref().map(|s| s.own_character.as_str());
+            let own_prof = own_char.and_then(|n| profiles.get(&n.to_lowercase()));
+            crate::settings_modal::show_settings(
+                ctx,
+                modals,
+                general,
+                own_char,
+                own_prof,
+                palette,
+                &mut actions,
+            );
         }
         ActiveModal::QuickJump => {
             if let Some(sess) = session {
@@ -1681,6 +1692,8 @@ fn show_profile_viewer(
                         };
 
                         // Check across all infotags for combined Penis Length + Girth/Diameter
+                        // and parse FPM metadata for custom Feather Visualiser images.
+                        let prof_fpm = fchat_protocol::parse_fpm_metadata(&prof.description);
                         let all_info_items: Vec<(String, String)> = groups
                             .iter()
                             .flat_map(|(_, items)| items.iter().cloned())
@@ -1767,6 +1780,15 @@ fn show_profile_viewer(
                                                             prof_gender,
                                                             cm,
                                                         );
+                                                    let fpm_img = if crate::profile::measurements::is_height_field(label) {
+                                                        prof_fpm.feather_height_img.clone()
+                                                    } else if crate::profile::measurements::classify_penis_field(label)
+                                                        == Some(crate::profile::measurements::PenisFieldKind::Length)
+                                                    {
+                                                        prof_fpm.feather_penis_img.clone()
+                                                    } else {
+                                                        None
+                                                    };
                                                     actions.push(
                                                         ModalAction::VisualizeMeasurement {
                                                             label: lbl,
@@ -1779,7 +1801,7 @@ fn show_profile_viewer(
                                                                 ),
                                                             ),
                                                             preferred_shape,
-                                                            image_url: None,
+                                                            image_url: fpm_img,
                                                         },
                                                     );
                                                 }
@@ -1831,7 +1853,7 @@ fn show_profile_viewer(
                                                                             ),
                                                                         ),
                                                                         preferred_shape,
-                                                                        image_url: None,
+                                                                        image_url: prof_fpm.feather_height_img.clone(),
                                                                     },
                                                                 );
                                                             }
@@ -1883,7 +1905,7 @@ fn show_profile_viewer(
                                                                     preferred_shape: Some(
                                                                         crate::visualize_modal::TargetShape::Phallic,
                                                                     ),
-                                                                    image_url: None,
+                                                                    image_url: prof_fpm.feather_penis_img.clone(),
                                                                 },
                                                             );
                                                         }

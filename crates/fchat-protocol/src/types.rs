@@ -209,6 +209,24 @@ impl CharacterColor {
         }
     }
 
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Red => "red",
+            Self::Orange => "orange",
+            Self::Yellow => "yellow",
+            Self::Green => "green",
+            Self::Cyan => "cyan",
+            Self::Purple => "purple",
+            Self::Blue => "blue",
+            Self::Pink => "pink",
+            Self::Black => "black",
+            Self::Brown => "brown",
+            Self::White => "white",
+            Self::Gray => "gray",
+        }
+    }
+
     /// Theme-aware RGB color matching Horizon's `.{color}NameText` palette.
     pub fn rgb(self, dark: bool) -> Option<(u8, u8, u8)> {
         if dark {

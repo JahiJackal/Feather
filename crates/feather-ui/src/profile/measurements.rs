@@ -165,6 +165,89 @@ pub fn format_profile_subject(character_name: &str, field_label: &str) -> String
     format!("{character_name}'s {prop}")
 }
 
+/// Build an automatic `"You"` comparison input from the logged-in user's own character profile
+/// (using their FPM `featherheightimg` / `featherpenisimg` if configured, or a scaled silhouette).
+pub fn build_own_you_stage_input(
+    own_prof: &fchat_protocol::CharacterProfile,
+    mappings: Option<&fchat_protocol::MappingList>,
+    own_gender: fchat_protocol::Gender,
+    is_penis: bool,
+) -> Option<crate::visualiser::sidebar::CustomStageInput> {
+    let mut resolved_items: Vec<(String, String)> = Vec::new();
+    for (k, raw_val) in &own_prof.infotags {
+        let id = k.parse::<u64>().ok();
+        let label = id
+            .and_then(|id| mappings.and_then(|m| m.infotags.get(&id)))
+            .map(|it| it.name.clone())
+            .unwrap_or_else(|| k.clone());
+        let val = raw_val
+            .parse::<u64>()
+            .ok()
+            .and_then(|lid| mappings.and_then(|m| m.listitems.get(&lid)))
+            .map(|li| li.value.clone())
+            .unwrap_or_else(|| raw_val.clone());
+        if !val.trim().is_empty() {
+            resolved_items.push((label, val));
+        }
+    }
+
+    let fpm = fchat_protocol::parse_fpm_metadata(&own_prof.description);
+
+    if is_penis {
+        let (len_cm, dia_cm) =
+            if let Some(comb) = extract_combined_penis_measurement(&resolved_items) {
+                (comb.length_cm, Some(comb.diameter_cm))
+            } else {
+                let len = resolved_items.iter().find_map(|(l, v)| {
+                    if classify_penis_field(l) == Some(PenisFieldKind::Length) {
+                        extract_cm_or_bare_inches(v).map(|(_, cm)| cm)
+                    } else {
+                        None
+                    }
+                })?;
+                (len, None)
+            };
+        return Some(crate::visualiser::sidebar::CustomStageInput {
+            label: "You".to_string(),
+            height_cm: len_cm,
+            width_cm: dia_cm,
+            shape: crate::visualize_modal::TargetShape::Phallic,
+            custom_preset_id: None,
+            image_url: fpm.feather_penis_img,
+            remote_rx: None,
+            remote_state: crate::visualize_modal::RemoteImageState::None,
+        });
+    }
+
+    let height_cm = resolved_items.iter().find_map(|(l, v)| {
+        if is_height_field(l) {
+            find_measurements(v)
+                .into_iter()
+                .find_map(|m| m.length_cm.filter(|c| *c > 0.0))
+        } else {
+            None
+        }
+    })?;
+
+    let human_shape = match own_gender {
+        fchat_protocol::Gender::Female
+        | fchat_protocol::Gender::Shemale
+        | fchat_protocol::Gender::Herm => crate::visualize_modal::TargetShape::Female,
+        _ => crate::visualize_modal::TargetShape::Male,
+    };
+
+    Some(crate::visualiser::sidebar::CustomStageInput {
+        label: "You".to_string(),
+        height_cm,
+        width_cm: None,
+        shape: human_shape,
+        custom_preset_id: None,
+        image_url: fpm.feather_height_img,
+        remote_rx: None,
+        remote_state: crate::visualize_modal::RemoteImageState::None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

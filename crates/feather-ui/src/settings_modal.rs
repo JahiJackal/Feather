@@ -12,19 +12,22 @@ use fchat_storage::{
 };
 use std::path::PathBuf;
 
-const SETTINGS_CATEGORIES: [(usize, &str); 6] = [
+const SETTINGS_CATEGORIES: [(usize, &str); 7] = [
     (0, "Appearance"),
     (1, "Chat & BBCode"),
     (2, "Notifications & Pings"),
     (3, "Logging & Idle"),
     (4, "Image Uploader"),
     (5, "Visualiser"),
+    (6, "Profile Metadata"),
 ];
 
 pub fn show_settings(
     ctx: &egui::Context,
     modals: &mut ModalStates,
     general: &mut GeneralSettings,
+    own_character: Option<&str>,
+    own_profile: Option<&fchat_protocol::CharacterProfile>,
     palette: &ThemePalette,
     actions: &mut Vec<ModalAction>,
 ) {
@@ -184,6 +187,14 @@ pub fn show_settings(
                                     ),
                                     5 => crate::visualize_presets::render_visualiser_settings_tab(
                                         ui, modals, general, palette, actions,
+                                    ),
+                                    6 => crate::settings::fpm_tab::render_fpm_settings_tab(
+                                        ui,
+                                        &mut modals.fpm_ui,
+                                        own_character,
+                                        own_profile,
+                                        palette,
+                                        actions,
                                     ),
                                     _ => {}
                                 }

@@ -782,7 +782,7 @@ pub fn show_visualize_modal(
                             });
                         }
 
-                        // 1b. User-created ad-hoc inputs from the "Add Input" sidebar category
+                        // 1b. User-created ad-hoc inputs (and automatic "You" comparison)
                         for inp in &vis.custom_inputs {
                             let (texture, aspect) = match &inp.remote_state {
                                 RemoteImageState::Ready {
@@ -803,17 +803,34 @@ pub fn show_visualize_modal(
                                     })
                                     .unwrap_or_else(|| {
                                         let def = target_shape_svg(inp.shape);
-                                        (get_or_rasterize_silhouette(ui.ctx(), def), def.aspect())
+                                        let base_aspect = inp
+                                            .width_cm
+                                            .map(|w| {
+                                                (w / inp.height_cm.max(0.5)).clamp(0.08, 4.0) as f32
+                                            })
+                                            .unwrap_or_else(|| def.aspect());
+                                        (get_or_rasterize_silhouette(ui.ctx(), def), base_aspect)
                                     }),
                             };
-                            stage_items.push(StageItem {
-                                title: inp.label.clone(),
-                                subtitle: format!(
+                            let subtitle = if let Some(w_cm) = inp.width_cm {
+                                format!(
+                                    "{} × {} dia ({} × {})",
+                                    format_short_metric(inp.height_cm),
+                                    format_short_metric(w_cm),
+                                    format_short_imperial(inp.height_cm),
+                                    format_short_imperial(w_cm),
+                                )
+                            } else {
+                                format!(
                                     "{} ({})",
                                     format_short_metric(inp.height_cm),
                                     format_short_imperial(inp.height_cm)
-                                ),
-                                top_cap: None,
+                                )
+                            };
+                            stage_items.push(StageItem {
+                                title: inp.label.clone(),
+                                subtitle,
+                                top_cap: Some(inp.label.clone()),
                                 height_cm: inp.height_cm,
                                 texture,
                                 aspect,

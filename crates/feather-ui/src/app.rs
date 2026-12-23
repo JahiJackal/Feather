@@ -1325,10 +1325,54 @@ impl FeatherApp {
                         label,
                         cm,
                         width_cm,
-                        subject,
+                        subject.clone(),
                         preferred_shape,
                         image_url,
                     );
+                    // Automatically add "You" to the Visualiser when comparing another character's
+                    // Height or Penis and the user's active character has matching profile data.
+                    if let Some(TabMode::Connected(sess)) =
+                        self.tabs.get(self.active_tab_idx).map(|t| &t.mode)
+                    {
+                        let own_name = sess.own_character.clone();
+                        let is_self_subject = subject
+                            .as_deref()
+                            .map(|s| s.to_ascii_lowercase().starts_with(&format!("{}'s ", own_name.to_ascii_lowercase())))
+                            .unwrap_or(false);
+                        if !is_self_subject {
+                            let is_penis =
+                                preferred_shape == Some(crate::visualize_modal::TargetShape::Phallic);
+                            let is_height = !is_penis
+                                && matches!(
+                                    preferred_shape,
+                                    Some(
+                                        crate::visualize_modal::TargetShape::Male
+                                            | crate::visualize_modal::TargetShape::Female
+                                    )
+                                )
+                                && subject
+                                    .as_deref()
+                                    .map(|s| s.to_ascii_lowercase().contains("height"))
+                                    .unwrap_or(false);
+                            if is_penis || is_height {
+                                if let Some(own_prof) = self.profiles.get(&own_name.to_lowercase()) {
+                                    let own_gender = sess
+                                        .with_character(&own_name, |c| c.effective_gender())
+                                        .unwrap_or(Gender::None);
+                                    if let Some(you_inp) =
+                                        crate::profile::measurements::build_own_you_stage_input(
+                                            own_prof,
+                                            self.mappings.as_ref(),
+                                            own_gender,
+                                            is_penis,
+                                        )
+                                    {
+                                        self.modals.visualize.custom_inputs.push(you_inp);
+                                    }
+                                }
+                            }
+                        }
+                    }
                     self.modals.active = ActiveModal::VisualizeMeasurement;
                 }
                 ModalAction::SaveGeneralSettings => {

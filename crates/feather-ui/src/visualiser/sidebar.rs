@@ -24,6 +24,7 @@ use uuid::Uuid;
 pub struct CustomStageInput {
     pub label: String,
     pub height_cm: f64,
+    pub width_cm: Option<f64>,
     pub shape: TargetShape,
     pub custom_preset_id: Option<String>,
     pub image_url: Option<String>,
@@ -431,6 +432,7 @@ fn render_add_input_section(
                 vis.custom_inputs.push(CustomStageInput {
                     label: lbl,
                     height_cm: cm,
+                    width_cm: None,
                     shape: draft.shape,
                     custom_preset_id: draft.custom_preset_id.clone(),
                     image_url,
