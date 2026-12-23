@@ -4,6 +4,29 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.5] - 2026-12-23
+
+### Added
+- **F-List Profile Metadata (FPM v0.4.0) Standard (`fchat-protocol/src/fpm.rs`, `settings/fpm_tab.rs`)**:
+  - Full spec-conformant `[i=fpm1://...][/i]` parser, cascade fallback chain, 4-sequence escaping, and parsed-host allowlist security checks supporting `avatar`, `namecolor`, and `timezone` (taking priority over legacy tags while keeping legacy fallbacks intact).
+  - Feather Visualiser extension keys (`featherheightimg`, `featherpenisimg`) allowing characters to specify custom images for Height and Penis comparisons.
+  - Added **Settings → Profile Metadata** with a per-character synced BBCode generator, live active-character profile detection (**🔄 Refresh My Profile**), and a paste-to-test snippet validator.
+- **Profile Compare & Visualiser Upgrades (`profile/measurements.rs`, `modals.rs`, `visualiser/`)**:
+  - Special blue **📏 Compare** button directly below **💬 PM** on profiles that include FPM custom Visualiser images.
+  - **Compare Mode** dropdown in the Visualiser sidebar to switch live between **Height** and **Penis (Length & Girth)**, automatically loading **"You"** from your active character's profile (including your own FPM images if set).
+  - Right-clicking bare numbers (without units) in Penis Length, Girth, or Diameter on a profile offers **Visualise (assume inches)**.
+  - Added **📏 Compare (... × ... dia)** directly below penis fields (using a new generic phallic SVG silhouette scaled to exact length × diameter) and **📏 Compare Height** directly below Height, with clean `"<Character Name>'s <property>"` Visualiser labels.
+
+### Changed
+- **Crate & Internal Identifier Cleanup**:
+  - Renamed `horizon-ui` crate and `HorizonApp` / internal UI IDs to `feather-ui` and `FeatherApp` while preserving 100% compatibility with existing settings, Horizon v2 backups, and F-List profile tags.
+
+### Fixed
+- **Visualiser Bottom Label Overlap (`visualiser/stage.rs`)**:
+  - Stacked Metric and Imperial measurements onto two centered lines and clipped each slot's labels to its neighbor midpoint band so adjacent labels never overlap.
+
+---
+
 ## [0.9.4] - 2026-12-23
 
 ### Added
