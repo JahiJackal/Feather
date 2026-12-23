@@ -1701,12 +1701,29 @@ fn show_profile_viewer(
                             for (c_idx, bucket) in col_buckets.into_iter().enumerate() {
                                 let ui = &mut cols[c_idx];
                                 for (group_name, items) in bucket {
+                                    // Place the combined Penis Compare button immediately after the
+                                    // last Penis Length/Girth/Diameter row in this group.
+                                    let last_penis_field_idx = items
+                                        .iter()
+                                        .enumerate()
+                                        .rev()
+                                        .find(|(_, (l, _))| {
+                                            crate::profile::measurements::classify_penis_field(l)
+                                                .is_some()
+                                        })
+                                        .map(|(idx, _)| idx);
                                     let group_has_penis_len = items.iter().any(|(l, _)| {
                                         crate::profile::measurements::classify_penis_field(l)
                                             == Some(
                                                 crate::profile::measurements::PenisFieldKind::Length,
                                             )
                                     });
+                                    let prof_gender = session
+                                        .as_deref()
+                                        .and_then(|s| {
+                                            s.with_character(&prof.name, |c| c.effective_gender())
+                                        })
+                                        .unwrap_or(Gender::None);
                                     egui::Frame::new()
                                         .fill(palette.panel_bg)
                                         .stroke(egui::Stroke::new(1.0_f32, palette.border))
@@ -1722,7 +1739,7 @@ fn show_profile_viewer(
                                             );
                                             ui.separator();
                                             ui.add_space(2.0);
-                                            for (label, val) in &items {
+                                            for (item_idx, (label, val)) in items.iter().enumerate() {
                                                 ui.label(
                                                     RichText::new(label)
                                                         .small()
@@ -1744,14 +1761,6 @@ fn show_profile_viewer(
                                                         bare_fallback,
                                                     )
                                                 {
-                                                    let prof_gender = session
-                                                        .as_deref()
-                                                        .and_then(|s| {
-                                                            s.with_character(&prof.name, |c| {
-                                                                c.effective_gender()
-                                                            })
-                                                        })
-                                                        .unwrap_or(Gender::None);
                                                     let preferred_shape =
                                                         crate::visualize_modal::infer_profile_shape(
                                                             Some(label),
@@ -1774,54 +1783,113 @@ fn show_profile_viewer(
                                                         },
                                                     );
                                                 }
-                                                ui.add_space(5.0);
-                                            }
-                                            if group_has_penis_len {
-                                                if let Some(comb) = &combined_penis {
-                                                    ui.add_space(4.0);
-                                                    let btn_text = format!(
-                                                        "📏 Compare ({} × {} dia)",
-                                                        crate::visualiser::stage::format_short_imperial(comb.length_cm),
-                                                        crate::visualiser::stage::format_short_imperial(comb.diameter_cm),
-                                                    );
-                                                    if ui
-                                                        .add(
-                                                            egui::Button::new(
-                                                                RichText::new(btn_text)
-                                                                    .small()
-                                                                    .family(bold_font_family())
-                                                                    .color(Color32::WHITE),
-                                                            )
-                                                            .fill(palette.accent)
-                                                            .corner_radius(5.0),
-                                                        )
-                                                        .on_hover_text(format!(
-                                                            "Compare {}'s Penis ({} long, {} girth/dia) in the Visualiser",
-                                                            prof.name, comb.length_label, comb.girth_or_dia_label
-                                                        ))
-                                                        .clicked()
+
+                                                // Compare button directly below Height
+                                                if crate::profile::measurements::is_height_field(label) {
+                                                    if let Some(m) = crate::unit_convert::find_measurements(val)
+                                                        .into_iter()
+                                                        .find(|m| m.length_cm.is_some_and(|c| c > 0.0))
                                                     {
-                                                        actions.push(
-                                                            ModalAction::VisualizeMeasurement {
-                                                                label: format!(
-                                                                    "{} × {}",
-                                                                    comb.length_label,
-                                                                    comb.girth_or_dia_label
-                                                                ),
-                                                                cm: comb.length_cm,
-                                                                width_cm: Some(comb.diameter_cm),
-                                                                subject: Some(format!(
-                                                                    "{}'s Penis",
-                                                                    prof.name
-                                                                )),
-                                                                preferred_shape: Some(
-                                                                    crate::visualize_modal::TargetShape::Phallic,
-                                                                ),
-                                                                image_url: None,
-                                                            },
-                                                        );
+                                                        if let Some(cm) = m.length_cm {
+                                                            ui.add_space(2.0);
+                                                            let btn_text = format!(
+                                                                "📏 Compare Height ({})",
+                                                                crate::visualiser::stage::format_short_imperial(cm),
+                                                            );
+                                                            if ui
+                                                                .add(
+                                                                    egui::Button::new(
+                                                                        RichText::new(btn_text)
+                                                                            .small()
+                                                                            .family(bold_font_family())
+                                                                            .color(Color32::WHITE),
+                                                                    )
+                                                                    .fill(palette.accent)
+                                                                    .corner_radius(5.0),
+                                                                )
+                                                                .on_hover_text(format!(
+                                                                    "Compare {}'s Height ({}) in the Visualiser",
+                                                                    prof.name, m.original
+                                                                ))
+                                                                .clicked()
+                                                            {
+                                                                let preferred_shape =
+                                                                    crate::visualize_modal::infer_profile_shape(
+                                                                        Some(label),
+                                                                        prof_gender,
+                                                                        cm,
+                                                                    );
+                                                                actions.push(
+                                                                    ModalAction::VisualizeMeasurement {
+                                                                        label: m.original,
+                                                                        cm,
+                                                                        width_cm: None,
+                                                                        subject: Some(
+                                                                            crate::profile::measurements::format_profile_subject(
+                                                                                &prof.name,
+                                                                                label,
+                                                                            ),
+                                                                        ),
+                                                                        preferred_shape,
+                                                                        image_url: None,
+                                                                    },
+                                                                );
+                                                            }
+                                                        }
                                                     }
                                                 }
+
+                                                // Combined Penis Compare button directly below the two penis data points
+                                                if group_has_penis_len
+                                                    && last_penis_field_idx == Some(item_idx)
+                                                {
+                                                    if let Some(comb) = &combined_penis {
+                                                        ui.add_space(2.0);
+                                                        let btn_text = format!(
+                                                            "📏 Compare ({} × {} dia)",
+                                                            crate::visualiser::stage::format_short_imperial(comb.length_cm),
+                                                            crate::visualiser::stage::format_short_imperial(comb.diameter_cm),
+                                                        );
+                                                        if ui
+                                                            .add(
+                                                                egui::Button::new(
+                                                                    RichText::new(btn_text)
+                                                                        .small()
+                                                                        .family(bold_font_family())
+                                                                        .color(Color32::WHITE),
+                                                                )
+                                                                .fill(palette.accent)
+                                                                .corner_radius(5.0),
+                                                            )
+                                                            .on_hover_text(format!(
+                                                                "Compare {}'s Penis ({} long, {} girth/dia) in the Visualiser",
+                                                                prof.name, comb.length_label, comb.girth_or_dia_label
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            actions.push(
+                                                                ModalAction::VisualizeMeasurement {
+                                                                    label: format!(
+                                                                        "{} × {}",
+                                                                        comb.length_label,
+                                                                        comb.girth_or_dia_label
+                                                                    ),
+                                                                    cm: comb.length_cm,
+                                                                    width_cm: Some(comb.diameter_cm),
+                                                                    subject: Some(format!(
+                                                                        "{}'s Penis",
+                                                                        prof.name
+                                                                    )),
+                                                                    preferred_shape: Some(
+                                                                        crate::visualize_modal::TargetShape::Phallic,
+                                                                    ),
+                                                                    image_url: None,
+                                                                },
+                                                            );
+                                                        }
+                                                    }
+                                                }
+                                                ui.add_space(5.0);
                                             }
                                         });
                                     ui.add_space(8.0);

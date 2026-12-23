@@ -18,6 +18,12 @@ pub struct CombinedPenisMeasurement {
     pub girth_or_dia_label: String,
 }
 
+/// Returns `true` if `field_label` represents a character's overall height/stature field.
+pub fn is_height_field(field_label: &str) -> bool {
+    let low = field_label.trim().to_ascii_lowercase();
+    low.contains("height") || low.contains("stature")
+}
+
 /// Classifies an F-List profile infotag label as Penis Length, Girth, or Diameter.
 pub fn classify_penis_field(field_label: &str) -> Option<PenisFieldKind> {
     let low = field_label.trim().to_ascii_lowercase();
