@@ -29,6 +29,7 @@ pub enum TargetShape {
     Male,
     Female,
     Cylinder,
+    Phallic,
     BoxPillar,
     Sphere,
 }
@@ -38,6 +39,7 @@ impl TargetShape {
         Self::Male,
         Self::Female,
         Self::Cylinder,
+        Self::Phallic,
         Self::BoxPillar,
         Self::Sphere,
     ];
@@ -47,6 +49,7 @@ impl TargetShape {
             Self::Male => "Human (Male)",
             Self::Female => "Human (Female)",
             Self::Cylinder => "Cylinder / Rod",
+            Self::Phallic => "Phallic",
             Self::BoxPillar => "Box / Pillar",
             Self::Sphere => "Sphere / Circle",
         }
@@ -134,6 +137,8 @@ pub struct VisualizeState {
     pub label: String,
     pub subject: Option<String>,
     pub target_cm: f64,
+    /// Optional explicit real-world width/diameter in cm (e.g. Penis Length × Diameter compare).
+    pub target_width_cm: Option<f64>,
     pub target_shape: TargetShape,
     /// When set, renders the target measurement using the matching custom preset's PNG/SVG.
     pub custom_target_preset_id: Option<String>,
@@ -161,6 +166,7 @@ impl Default for VisualizeState {
             label: "5'10\"".to_string(),
             subject: None,
             target_cm: 177.8,
+            target_width_cm: None,
             target_shape: TargetShape::Male,
             custom_target_preset_id: None,
             remote_image_url: None,
@@ -187,6 +193,7 @@ impl VisualizeState {
         &mut self,
         label: String,
         cm: f64,
+        width_cm: Option<f64>,
         subject: Option<String>,
         preferred_shape: Option<TargetShape>,
         image_url: Option<String>,
@@ -194,6 +201,7 @@ impl VisualizeState {
         self.label = label;
         self.subject = subject.filter(|s| !s.trim().is_empty());
         self.target_cm = cm.max(0.5);
+        self.target_width_cm = width_cm.filter(|w| *w > 0.1);
         self.custom_target_preset_id = None;
         self.remote_image_url = image_url.filter(|u| !u.trim().is_empty());
         self.use_remote_image = self.remote_image_url.is_some();
@@ -265,6 +273,7 @@ fn target_shape_svg(shape: TargetShape) -> SvgSilhouetteDef {
         TargetShape::Male => svg_silhouettes::SVG_HUMAN_MALE,
         TargetShape::Female => svg_silhouettes::SVG_HUMAN_FEMALE,
         TargetShape::Cylinder => svg_silhouettes::SVG_CYLINDER,
+        TargetShape::Phallic => svg_silhouettes::SVG_PHALLIC,
         TargetShape::BoxPillar => svg_silhouettes::SVG_BOX_PILLAR,
         TargetShape::Sphere => svg_silhouettes::SVG_SPHERE,
     }
@@ -318,7 +327,10 @@ pub fn infer_profile_shape(
             || low.contains("shaft")
             || low.contains("member")
             || low.contains("phallus")
-            || low.contains("tail")
+        {
+            return Some(TargetShape::Phallic);
+        }
+        if low.contains("tail")
             || low.contains("horn")
             || low.contains("tongue")
             || low.contains("girth")
@@ -722,14 +734,26 @@ pub fn show_visualize_modal(
                                 ct
                             } else {
                                 let def = target_shape_svg(vis.target_shape);
-                                (get_or_rasterize_silhouette(ui.ctx(), def), def.aspect())
+                                let base_aspect = vis
+                                    .target_width_cm
+                                    .map(|w| (w / vis.target_cm.max(0.5)).clamp(0.08, 4.0) as f32)
+                                    .unwrap_or_else(|| def.aspect());
+                                (get_or_rasterize_silhouette(ui.ctx(), def), base_aspect)
                             };
 
                             let title = vis
                                 .subject
                                 .clone()
                                 .unwrap_or_else(|| vis.label.clone());
-                            let subtitle = if vis.subject.is_some() {
+                            let subtitle = if let Some(w_cm) = vis.target_width_cm {
+                                format!(
+                                    "{} × {} dia ({} × {})",
+                                    format_short_metric(vis.target_cm),
+                                    format_short_metric(w_cm),
+                                    format_short_imperial(vis.target_cm),
+                                    format_short_imperial(w_cm),
+                                )
+                            } else if vis.subject.is_some() {
                                 format!(
                                     "{} • {} ({})",
                                     vis.label,
@@ -746,7 +770,11 @@ pub fn show_visualize_modal(
                             stage_items.push(StageItem {
                                 title,
                                 subtitle,
-                                top_cap: Some(vis.label.clone()),
+                                top_cap: Some(
+                                    vis.subject
+                                        .clone()
+                                        .unwrap_or_else(|| vis.label.clone()),
+                                ),
                                 height_cm: vis.target_cm,
                                 texture,
                                 aspect,

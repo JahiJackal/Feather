@@ -544,6 +544,19 @@ pub fn add_label_with_measurement_hover(
     rt: RichText,
     palette: &ThemePalette,
 ) -> Option<(String, f64)> {
+    add_label_with_measurement_hover_and_fallback(ui, text, rt, palette, None)
+}
+
+/// Same as `add_label_with_measurement_hover`, plus an optional fallback `(label, cm)` offered
+/// on right-click when no explicit unit is detected (e.g. assuming inches for bare numbers in
+/// Penis Length / Girth / Diameter profile fields).
+pub fn add_label_with_measurement_hover_and_fallback(
+    ui: &mut Ui,
+    text: &str,
+    rt: RichText,
+    palette: &ThemePalette,
+    bare_inches_fallback: Option<(String, f64)>,
+) -> Option<(String, f64)> {
     let wrap_w = ui.available_width().max(24.0);
     let galley = egui::WidgetText::from(rt).into_galley(
         ui,
@@ -563,6 +576,15 @@ pub fn add_label_with_measurement_hover(
     resp.context_menu(|ui| {
         if let Some((lbl, cm)) = get_rclick_length_measurement(ui.ctx(), resp_id) {
             if ui.button(format!("📏 Visualise \"{lbl}\"")).clicked() {
+                visualize_req = Some((lbl, cm));
+                ui.close_menu();
+            }
+            ui.separator();
+        } else if let Some((lbl, cm)) = bare_inches_fallback.clone() {
+            if ui
+                .button(format!("📏 Visualise \"{lbl}\" (assume inches)"))
+                .clicked()
+            {
                 visualize_req = Some((lbl, cm));
                 ui.close_menu();
             }

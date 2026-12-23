@@ -1311,6 +1311,7 @@ impl FeatherApp {
                 ModalAction::VisualizeMeasurement {
                     label,
                     cm,
+                    width_cm,
                     subject,
                     preferred_shape,
                     image_url,
@@ -1323,6 +1324,7 @@ impl FeatherApp {
                     self.modals.visualize.open_for(
                         label,
                         cm,
+                        width_cm,
                         subject,
                         preferred_shape,
                         image_url,
@@ -6632,6 +6634,7 @@ fn push_bbcode_action(act: BBCodeAction, actions: &mut Vec<ModalAction>) {
             actions.push(ModalAction::VisualizeMeasurement {
                 label,
                 cm,
+                width_cm: None,
                 subject: None,
                 preferred_shape: None,
                 image_url,

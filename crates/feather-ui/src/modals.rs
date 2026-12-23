@@ -285,6 +285,7 @@ pub enum ModalAction {
     VisualizeMeasurement {
         label: String,
         cm: f64,
+        width_cm: Option<f64>,
         subject: Option<String>,
         preferred_shape: Option<crate::visualize_modal::TargetShape>,
         image_url: Option<String>,
@@ -1499,6 +1500,7 @@ fn show_profile_viewer(
                                 actions.push(ModalAction::VisualizeMeasurement {
                                     label,
                                     cm,
+                                    width_cm: None,
                                     subject: Some(prof.name.clone()),
                                     preferred_shape,
                                     image_url,
@@ -1678,6 +1680,16 @@ fn show_profile_viewer(
                             1
                         };
 
+                        // Check across all infotags for combined Penis Length + Girth/Diameter
+                        let all_info_items: Vec<(String, String)> = groups
+                            .iter()
+                            .flat_map(|(_, items)| items.iter().cloned())
+                            .collect();
+                        let combined_penis =
+                            crate::profile::measurements::extract_combined_penis_measurement(
+                                &all_info_items,
+                            );
+
                         // Distribute groups across discrete columns cleanly
                         let mut col_buckets: Vec<Vec<(String, Vec<(String, String)>)>> =
                             vec![Vec::new(); cols_count];
@@ -1689,6 +1701,12 @@ fn show_profile_viewer(
                             for (c_idx, bucket) in col_buckets.into_iter().enumerate() {
                                 let ui = &mut cols[c_idx];
                                 for (group_name, items) in bucket {
+                                    let group_has_penis_len = items.iter().any(|(l, _)| {
+                                        crate::profile::measurements::classify_penis_field(l)
+                                            == Some(
+                                                crate::profile::measurements::PenisFieldKind::Length,
+                                            )
+                                    });
                                     egui::Frame::new()
                                         .fill(palette.panel_bg)
                                         .stroke(egui::Stroke::new(1.0_f32, palette.border))
@@ -1704,20 +1722,26 @@ fn show_profile_viewer(
                                             );
                                             ui.separator();
                                             ui.add_space(2.0);
-                                            for (label, val) in items {
+                                            for (label, val) in &items {
                                                 ui.label(
-                                                    RichText::new(&label)
+                                                    RichText::new(label)
                                                         .small()
                                                         .family(bold_font_family())
                                                         .color(palette.text_muted),
                                                 );
+                                                let bare_fallback = if crate::profile::measurements::classify_penis_field(label).is_some() {
+                                                    crate::profile::measurements::parse_bare_inches_fallback(val)
+                                                } else {
+                                                    None
+                                                };
                                                 if let Some((lbl, cm)) =
-                                                    crate::unit_convert::add_label_with_measurement_hover(
+                                                    crate::unit_convert::add_label_with_measurement_hover_and_fallback(
                                                         ui,
-                                                        &val,
-                                                        RichText::new(&val)
+                                                        val,
+                                                        RichText::new(val)
                                                             .color(palette.text_primary),
                                                         palette,
+                                                        bare_fallback,
                                                     )
                                                 {
                                                     let prof_gender = session
@@ -1730,7 +1754,7 @@ fn show_profile_viewer(
                                                         .unwrap_or(Gender::None);
                                                     let preferred_shape =
                                                         crate::visualize_modal::infer_profile_shape(
-                                                            Some(&label),
+                                                            Some(label),
                                                             prof_gender,
                                                             cm,
                                                         );
@@ -1738,16 +1762,66 @@ fn show_profile_viewer(
                                                         ModalAction::VisualizeMeasurement {
                                                             label: lbl,
                                                             cm,
-                                                            subject: Some(format!(
-                                                                "{}'s {label}",
-                                                                prof.name
-                                                            )),
+                                                            width_cm: None,
+                                                            subject: Some(
+                                                                crate::profile::measurements::format_profile_subject(
+                                                                    &prof.name,
+                                                                    label,
+                                                                ),
+                                                            ),
                                                             preferred_shape,
                                                             image_url: None,
                                                         },
                                                     );
                                                 }
                                                 ui.add_space(5.0);
+                                            }
+                                            if group_has_penis_len {
+                                                if let Some(comb) = &combined_penis {
+                                                    ui.add_space(4.0);
+                                                    let btn_text = format!(
+                                                        "📏 Compare ({} × {} dia)",
+                                                        crate::visualiser::stage::format_short_imperial(comb.length_cm),
+                                                        crate::visualiser::stage::format_short_imperial(comb.diameter_cm),
+                                                    );
+                                                    if ui
+                                                        .add(
+                                                            egui::Button::new(
+                                                                RichText::new(btn_text)
+                                                                    .small()
+                                                                    .family(bold_font_family())
+                                                                    .color(Color32::WHITE),
+                                                            )
+                                                            .fill(palette.accent)
+                                                            .corner_radius(5.0),
+                                                        )
+                                                        .on_hover_text(format!(
+                                                            "Compare {}'s Penis ({} long, {} girth/dia) in the Visualiser",
+                                                            prof.name, comb.length_label, comb.girth_or_dia_label
+                                                        ))
+                                                        .clicked()
+                                                    {
+                                                        actions.push(
+                                                            ModalAction::VisualizeMeasurement {
+                                                                label: format!(
+                                                                    "{} × {}",
+                                                                    comb.length_label,
+                                                                    comb.girth_or_dia_label
+                                                                ),
+                                                                cm: comb.length_cm,
+                                                                width_cm: Some(comb.diameter_cm),
+                                                                subject: Some(format!(
+                                                                    "{}'s Penis",
+                                                                    prof.name
+                                                                )),
+                                                                preferred_shape: Some(
+                                                                    crate::visualize_modal::TargetShape::Phallic,
+                                                                ),
+                                                                image_url: None,
+                                                            },
+                                                        );
+                                                    }
+                                                }
                                             }
                                         });
                                     ui.add_space(8.0);
@@ -2386,6 +2460,7 @@ fn show_user_menu(
                                             actions.push(ModalAction::VisualizeMeasurement {
                                                 label,
                                                 cm,
+                                                width_cm: None,
                                                 subject: Some(target.clone()),
                                                 preferred_shape: None,
                                                 image_url,
@@ -2636,6 +2711,7 @@ fn render_kink_card(
                     actions.push(ModalAction::VisualizeMeasurement {
                         label: lbl,
                         cm,
+                        width_cm: None,
                         subject: Some(name.to_string()),
                         preferred_shape: crate::visualize_modal::infer_profile_shape(
                             Some(name),
@@ -3109,6 +3185,7 @@ fn show_user_ads(
                                             actions.push(ModalAction::VisualizeMeasurement {
                                                 label,
                                                 cm,
+                                                width_cm: None,
                                                 subject: Some(target.clone()),
                                                 preferred_shape: None,
                                                 image_url,

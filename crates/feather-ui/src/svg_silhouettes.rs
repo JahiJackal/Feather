@@ -1170,6 +1170,29 @@ L 72 200 L 72 232 L 82 236 L 82 280 \
 L 2 280 L 2 236 L 12 232 L 12 200 L 22 196 L 22 92 L 30 88 L 30 74 L 36 70 L 36 54 L 40 48 Z",
 };
 
+pub const SVG_PHALLIC: SvgSilhouetteDef = SvgSilhouetteDef {
+    key: "phallic",
+    vb_w: 100.0,
+    vb_h: 300.0,
+    // Clean generic phallic silhouette: rounded glans with subtle coronal ridge,
+    // straight cylindrical shaft spanning full viewBox width, flat base.
+    path_d: "\
+M 50 2 \
+C 76 2 96 22 96 52 \
+C 96 64 90 73 84 78 \
+L 88 83 \
+C 90 86 90 92 86 96 \
+L 86 296 \
+C 86 298 84 300 80 300 \
+L 20 300 \
+C 16 300 14 298 14 296 \
+L 14 96 \
+C 10 92 10 86 12 83 \
+L 16 78 \
+C 10 73 4 64 4 52 \
+C 4 22 24 2 50 2 Z",
+};
+
 pub const SVG_BURJ_KHALIFA: SvgSilhouetteDef = SvgSilhouetteDef {
     key: "burj_khalifa",
     vb_w: 74.0,
@@ -1191,6 +1214,7 @@ mod tests {
             SVG_HUMAN_MALE,
             SVG_HUMAN_FEMALE,
             SVG_CYLINDER,
+            SVG_PHALLIC,
             SVG_BOX_PILLAR,
             SVG_SPHERE,
             SVG_SODA_CAN,

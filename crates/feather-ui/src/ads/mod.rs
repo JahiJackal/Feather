@@ -27,6 +27,7 @@ pub(crate) fn forward_bbcode_action(act: BBCodeAction, actions: &mut Vec<ModalAc
         } => actions.push(ModalAction::VisualizeMeasurement {
             label,
             cm,
+            width_cm: None,
             subject: None,
             preferred_shape: None,
             image_url,

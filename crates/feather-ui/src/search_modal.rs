@@ -722,6 +722,7 @@ fn render_search_results_view(
                                                         ModalAction::VisualizeMeasurement {
                                                             label,
                                                             cm,
+                                                            width_cm: None,
                                                             subject: Some(name.clone()),
                                                             preferred_shape: None,
                                                             image_url,
