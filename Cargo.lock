@@ -1083,7 +1083,7 @@ checksum = "caf1079563223d5d59d83c85886a56e586cfd5c1a26292e971a0fa266531ac5a"
 
 [[package]]
 name = "fchat-bbcode"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "regex",
  "serde",
@@ -1091,7 +1091,7 @@ dependencies = [
 
 [[package]]
 name = "fchat-core"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "chrono",
  "fchat-bbcode",
@@ -1111,7 +1111,7 @@ dependencies = [
 
 [[package]]
 name = "fchat-protocol"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "hex",
  "regex",
@@ -1127,7 +1127,7 @@ dependencies = [
 
 [[package]]
 name = "fchat-storage"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "chrono",
  "directories",
@@ -1568,7 +1568,7 @@ checksum = "dfa686283ad6dd069f105e5ab091b04c62850d3e4cf5d67debad1933f55023df"
 
 [[package]]
 name = "horizon-ui"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "arboard",
  "chrono",

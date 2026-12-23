@@ -4,6 +4,44 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.4] - 2026-12-23
+
+### Added
+- **macOS Universal Support (`.app`)**:
+  - Universal Apple Silicon + Intel `Feather.app` bundle with macOS Keychain password storage and in-app self-updater support.
+- **Draggable Sidebar Folders & PM Folders (`chat/sidebar_folders.rs`, `sidebar_list.rs`)**:
+  - Channel folders and new **Private Message folders** can be dragged up and down to reorder, collapsed/expanded with unread count badges, right-clicked to **Rename** or **Delete** (releasing items back to ungrouped), and you can drag channels or PMs directly onto folder headers or across folders.
+- **Draggable Top-Bar Character Tabs (`chat/tab_drag.rs`)**:
+  - Reorder open character tabs horizontally via drag-and-drop while keeping the active tab selected.
+- **F-List Profile Gallery Tabs (`profile/gallery_tabs.rs`, `fchat-protocol`)**:
+  - Supports F-List's multi-gallery image categories in the Profile Viewer with category tab pills, `All` view, and tab-scoped hover previews and lightbox navigation.
+- **Global Media Embed Policy (`Settings → Chat & BBCode`)**:
+  - Choose when links auto-embed globally: **Only with friends and bookmarks** *(default)*, **Only with friends**, **Always**, or **Never** (per-conversation overrides still apply).
+- **User Message Divider Lines (`Settings → Appearance`)**:
+  - Optional horizontal divider line between consecutive messages from different senders.
+- **Logout Confirmation Modal (`chat/logout_modal.rs`)**:
+  - Prompts before disconnecting an active character tab.
+
+### Changed
+- **Major RAM Reduction via `mimalloc`**:
+  - Switched Feather's global allocator to `mimalloc`, eliminating multi-thread glibc arena bloat and cutting long-session RAM usage dramatically.
+- **EIcon Picker Auto-Focus**:
+  - Opening the EIcon Picker (or clearing its search) automatically focuses the search input.
+- **Cleaner Right Sidebar**:
+  - Removed the inline right-sidebar profile tab in favor of **All Friends** on DMs and Console.
+
+### Fixed
+- **Chat Scroll Stability**:
+  - Eliminated vertical scroll jumping when switching character tabs, loading embeds, or resizing the window.
+- **Scrollable Channel Description, Report & Memo Editors**:
+  - Wrapped multiline editors in vertical scroll areas so long BBCode channel descriptions, reports, and memos scroll cleanly while editing.
+- **Chat Input Line Wrapping**:
+  - Locked chat input wrap width to the viewport and prevented accidental line breaks while typing.
+- **Version Sync in Release Pipeline**:
+  - Fixed `v0.9.3` reporting `0.9.2` internally and added an automatic `Cargo.toml` version sync check to `scripts/release.sh`.
+
+---
+
 ## [0.9.2] - 2026-12-22
 
 ### Added

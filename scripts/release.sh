@@ -43,6 +43,16 @@ if [[ -n "$(git status --porcelain)" ]]; then
   exit 1
 fi
 
+TARGET_VER="$(echo "${TAG#v}" | grep -oE '^[0-9]+\.[0-9]+\.[0-9]+' || true)"
+CUR_VER="$(awk '/^\[workspace\.package\]/{in_pkg=1;next} /^\[/{in_pkg=0} in_pkg && /^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.toml)"
+if [[ -n "$TARGET_VER" && "$CUR_VER" != "$TARGET_VER" ]]; then
+  echo "==> Bumping Cargo.toml workspace version: $CUR_VER -> $TARGET_VER..."
+  sed -i -E "0,/^version = \"[^\"]+\"/s//version = \"$TARGET_VER\"/" Cargo.toml
+  cargo metadata --format-version 1 --no-deps >/dev/null
+  git add Cargo.toml Cargo.lock
+  git commit -m "Bump version to $TAG"
+fi
+
 if ! git rev-parse "$TAG" >/dev/null 2>&1; then
   echo "==> Creating tag $TAG on HEAD ($(git rev-parse --short HEAD))..."
   git tag "$TAG"
