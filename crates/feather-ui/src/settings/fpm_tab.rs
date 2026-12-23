@@ -14,9 +14,18 @@ use fchat_protocol::{
 
 #[derive(Default)]
 pub struct FpmSettingsUiState {
+    pub loaded_for_char: String,
+    pub loaded_desc_hash: Option<u64>,
     pub gen_input: FpmGeneratorInput,
     pub test_snippet: String,
     pub copied_feedback: bool,
+}
+
+fn hash_description(desc: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    desc.hash(&mut h);
+    h.finish()
 }
 
 const FPM_COLORS: [CharacterColor; 12] = [
@@ -42,6 +51,31 @@ pub fn render_fpm_settings_tab(
     palette: &ThemePalette,
     actions: &mut Vec<ModalAction>,
 ) {
+    // Sync generator fields whenever the active character changes or their profile newly loads/refreshes.
+    let char_key = own_character.unwrap_or("").to_ascii_lowercase();
+    let desc_hash = own_profile.map(|p| hash_description(&p.description));
+    if state.loaded_for_char != char_key
+        || (desc_hash.is_some() && state.loaded_desc_hash != desc_hash)
+    {
+        state.loaded_for_char = char_key;
+        state.loaded_desc_hash = desc_hash;
+        state.copied_feedback = false;
+        state.test_snippet.clear();
+        if let Some(prof) = own_profile {
+            let meta = parse_fpm_metadata(&prof.description);
+            state.gen_input = FpmGeneratorInput {
+                avatar_url: meta.avatar.unwrap_or_default(),
+                namecolor: meta.namecolor,
+                include_timezone: meta.timezone.is_some(),
+                timezone: meta.timezone.unwrap_or_default(),
+                feather_height_img: meta.feather_height_img.unwrap_or_default(),
+                feather_penis_img: meta.feather_penis_img.unwrap_or_default(),
+            };
+        } else {
+            state.gen_input = FpmGeneratorInput::default();
+        }
+    }
+
     ui.label(
         RichText::new(
             "F-List Profile Metadata (FPM) embeds invisible metadata in your F-List profile description so compatible clients can show your custom portrait, name color, timezone, and Feather Visualiser images.",
@@ -59,8 +93,12 @@ pub fn render_fpm_settings_tab(
         .inner_margin(egui::Margin::same(10))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            let gen_heading = match own_character {
+                Some(name) => format!("Generate Profile Metadata BBCode — {name}"),
+                None => "Generate Profile Metadata BBCode".to_string(),
+            };
             ui.label(
-                RichText::new("Generate Profile Metadata BBCode")
+                RichText::new(gen_heading)
                     .family(bold_font_family())
                     .color(palette.text_primary),
             );
