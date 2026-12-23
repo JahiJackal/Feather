@@ -27,6 +27,7 @@ mod login_view;
 mod media;
 mod media_ui;
 mod modals;
+mod profile;
 mod search_modal;
 mod settings_modal;
 mod sidebar_list;

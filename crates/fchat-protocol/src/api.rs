@@ -143,6 +143,8 @@ pub struct CharacterProfile {
     pub kinks: HashMap<String, String>,
     pub custom_kinks: Vec<CustomKink>,
     pub images: Vec<CharacterImage>,
+    #[serde(default)]
+    pub galleries: Vec<CharacterGallery>,
     pub inlines: HashMap<String, ProfileInlineImage>,
     pub memo: Option<String>,
     pub memo_id: Option<u64>,
@@ -230,6 +232,13 @@ pub struct CustomKink {
     pub choice: String,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CharacterGallery {
+    pub id: u64,
+    pub name: String,
+    pub count: usize,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CharacterImage {
     pub id: u64,
@@ -237,6 +246,109 @@ pub struct CharacterImage {
     pub description: String,
     pub width: u32,
     pub height: u32,
+    #[serde(default)]
+    pub sort_order: u32,
+    #[serde(default)]
+    pub gallery_id: Option<u64>,
+}
+
+/// Parse `galleries` and `images` arrays from either `character-data.php` or `json/profile-images.json`.
+pub fn parse_profile_images_json(val: &Value) -> (Vec<CharacterGallery>, Vec<CharacterImage>) {
+    let galleries = val
+        .get("galleries")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|g| {
+                    let id = g
+                        .get("gallery_id")
+                        .or_else(|| g.get("id"))
+                        .and_then(|v| {
+                            v.as_u64()
+                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                        })?;
+                    let name = decode_html(
+                        g.get("name")
+                            .and_then(Value::as_str)
+                            .unwrap_or("Gallery"),
+                    );
+                    let count = g
+                        .get("count")
+                        .and_then(|v| {
+                            v.as_u64()
+                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                        })
+                        .unwrap_or(0) as usize;
+                    Some(CharacterGallery { id, name, count })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let mut images: Vec<CharacterImage> = val
+        .get("images")
+        .and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .enumerate()
+                .filter_map(|(idx, img)| {
+                    let id = img
+                        .get("image_id")
+                        .or_else(|| img.get("id"))
+                        .and_then(|v| {
+                            v.as_u64()
+                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                        })?;
+                    let sort_order = img
+                        .get("sort_order")
+                        .and_then(|v| {
+                            v.as_u64()
+                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                        })
+                        .unwrap_or(idx as u64) as u32;
+                    let gallery_id = img.get("gallery_id").and_then(|v| {
+                        v.as_u64()
+                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    });
+                    Some(CharacterImage {
+                        id,
+                        extension: img
+                            .get("extension")
+                            .and_then(Value::as_str)
+                            .unwrap_or("png")
+                            .to_string(),
+                        description: decode_html(
+                            img.get("description")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default(),
+                        ),
+                        width: img
+                            .get("width")
+                            .and_then(|v| {
+                                v.as_u64()
+                                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                            })
+                            .unwrap_or(0) as u32,
+                        height: img
+                            .get("height")
+                            .and_then(|v| {
+                                v.as_u64()
+                                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                            })
+                            .unwrap_or(0) as u32,
+                        sort_order,
+                        gallery_id,
+                    })
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    if images.iter().any(|img| img.sort_order > 0) {
+        images.sort_by_key(|img| img.sort_order);
+    }
+
+    (galleries, images)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -596,44 +708,7 @@ impl ApiClient {
             }
         }
 
-        let images = val
-            .get("images")
-            .and_then(Value::as_array)
-            .map(|arr| {
-                arr.iter()
-                    .filter_map(|img| {
-                        let id = img
-                            .get("image_id")
-                            .or_else(|| img.get("id"))
-                            .and_then(|v| {
-                                v.as_u64()
-                                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                            })?;
-                        Some(CharacterImage {
-                            id,
-                            extension: img
-                                .get("extension")
-                                .and_then(Value::as_str)
-                                .unwrap_or("png")
-                                .to_string(),
-                            description: decode_html(
-                                img.get("description")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or_default(),
-                            ),
-                            width: img
-                                .get("width")
-                                .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-                                .unwrap_or(0) as u32,
-                            height: img
-                                .get("height")
-                                .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-                                .unwrap_or(0) as u32,
-                        })
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
+        let (mut galleries, mut images) = parse_profile_images_json(&val);
 
         let mut inlines = HashMap::new();
         if let Some(obj) = val.get("inlines").and_then(Value::as_object) {
@@ -706,11 +781,27 @@ impl ApiClient {
             .and_then(|v| v.as_bool().or_else(|| v.as_i64().map(|n| n != 0)))
             .unwrap_or(false);
 
+        let char_id = val
+            .get("id")
+            .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+            .unwrap_or(0);
+
+        // F-List serves gallery tabs via `POST json/profile-images.json` (public, no ticket needed).
+        // Fetch it when a character has images and `character-data.php` didn't already include `galleries`.
+        if char_id > 0 && !images.is_empty() && galleries.is_empty() {
+            if let Ok((fetched_galleries, fetched_images)) = self.fetch_profile_images(char_id).await
+            {
+                if !fetched_galleries.is_empty() {
+                    galleries = fetched_galleries;
+                }
+                if !fetched_images.is_empty() {
+                    images = fetched_images;
+                }
+            }
+        }
+
         Ok(CharacterProfile {
-            id: val
-                .get("id")
-                .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-                .unwrap_or(0),
+            id: char_id,
             name: val
                 .get("name")
                 .and_then(Value::as_str)
@@ -738,11 +829,34 @@ impl ApiClient {
             kinks,
             custom_kinks,
             images,
+            galleries,
             inlines,
             memo,
             memo_id,
             guestbook_enabled,
         })
+    }
+
+    /// Fetch a character's gallery tabs and gallery-tagged images from F-List's
+    /// `POST https://www.f-list.net/json/profile-images.json` endpoint.
+    pub async fn fetch_profile_images(
+        &self,
+        character_id: u64,
+    ) -> Result<(Vec<CharacterGallery>, Vec<CharacterImage>), ApiError> {
+        let url = format!("{}json/profile-images.json", crate::SITE_BASE_URL);
+        let resp = self
+            .http
+            .post(&url)
+            .form(&[("character_id", character_id.to_string())])
+            .send()
+            .await?;
+        let val: Value = resp.json().await?;
+        if let Some(err) = val.get("error").and_then(Value::as_str) {
+            if !err.is_empty() {
+                return Err(ApiError::Server(err.to_string()));
+            }
+        }
+        Ok(parse_profile_images_json(&val))
     }
 
     /// Fetch a paginated page (0-indexed, 10 posts/page) of a character's guestbook via `character-guestbook.php`.
@@ -1358,5 +1472,64 @@ alphaicon\t99999
         assert!(!gb.posts[1].approved);
         assert!(gb.posts[1].private);
         assert!(gb.posts[1].reply.is_none());
+    }
+
+    #[test]
+    fn test_parse_profile_images_json_with_galleries() {
+        let raw: Value = serde_json::from_str(
+            r#"{
+                "galleries": [
+                    { "gallery_id": 6070, "name": "Default &amp; Main", "count": 2 },
+                    { "gallery_id": 6071, "name": "XXL", "count": 1 }
+                ],
+                "images": [
+                    {
+                        "image_id": "43038291",
+                        "extension": "jpg",
+                        "height": "2752",
+                        "width": "1983",
+                        "description": "Second",
+                        "sort_order": "2",
+                        "gallery_id": 6070
+                    },
+                    {
+                        "image_id": "43038290",
+                        "extension": "png",
+                        "height": "1000",
+                        "width": "800",
+                        "description": "First &amp; best",
+                        "sort_order": "0",
+                        "gallery_id": 6070
+                    },
+                    {
+                        "image_id": "43038299",
+                        "extension": "gif",
+                        "height": "500",
+                        "width": "500",
+                        "description": "",
+                        "sort_order": "1",
+                        "gallery_id": 6071
+                    }
+                ],
+                "error": ""
+            }"#,
+        )
+        .unwrap();
+        let (galleries, images) = parse_profile_images_json(&raw);
+        assert_eq!(galleries.len(), 2);
+        assert_eq!(galleries[0].id, 6070);
+        assert_eq!(galleries[0].name, "Default & Main");
+        assert_eq!(galleries[0].count, 2);
+        assert_eq!(galleries[1].id, 6071);
+
+        // Sorted by sort_order: 0, 1, 2
+        assert_eq!(images.len(), 3);
+        assert_eq!(images[0].id, 43038290);
+        assert_eq!(images[0].description, "First & best");
+        assert_eq!(images[0].gallery_id, Some(6070));
+        assert_eq!(images[1].id, 43038299);
+        assert_eq!(images[1].gallery_id, Some(6071));
+        assert_eq!(images[2].id, 43038291);
+        assert_eq!(images[2].gallery_id, Some(6070));
     }
 }

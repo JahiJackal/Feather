@@ -94,6 +94,8 @@ pub struct ModalStates {
     pub expand_all_kinks: bool,
     pub gallery_lightbox_idx: Option<usize>,
     pub gallery_lightbox_zoom: Option<f32>,
+    pub gallery_selected_tab: Option<crate::profile::gallery_tabs::SelectedGallery>,
+    pub gallery_tab_for_char: String,
     /// Standalone media lightbox (opened when clicking an inline DM embed or profile inline image).
     pub media_lightbox_url: Option<String>,
     pub media_lightbox_zoom: Option<f32>,
@@ -1755,10 +1757,34 @@ fn show_profile_viewer(
                     }
                 }
                 2 => {
+                    if modals.gallery_tab_for_char != target_low {
+                        modals.gallery_tab_for_char = target_low.clone();
+                        modals.gallery_selected_tab = None;
+                    }
+                    let mut selected_gallery =
+                        crate::profile::gallery_tabs::resolve_selected_gallery(
+                            &prof.galleries,
+                            modals.gallery_selected_tab,
+                        );
+                    if crate::profile::gallery_tabs::render_gallery_tabs_bar(
+                        ui,
+                        main_w,
+                        &prof.galleries,
+                        prof.images.len(),
+                        &mut selected_gallery,
+                        palette,
+                    ) {
+                        modals.gallery_lightbox_idx = None;
+                    }
+                    modals.gallery_selected_tab = Some(selected_gallery);
+                    let visible_images = crate::profile::gallery_tabs::filter_gallery_images(
+                        &prof.images,
+                        selected_gallery,
+                    );
                     hovered_gallery = crate::media_ui::render_profile_gallery(
                         ui,
                         main_w,
-                        &prof.images,
+                        &visible_images,
                         general,
                         palette,
                         images,
@@ -1788,9 +1814,17 @@ fn show_profile_viewer(
 
     if let Some(prof) = profiles.get(&target_low) {
         if modals.profile_tab == 2 && !prof.images.is_empty() {
+            let selected_gallery = crate::profile::gallery_tabs::resolve_selected_gallery(
+                &prof.galleries,
+                modals.gallery_selected_tab,
+            );
+            let visible_images = crate::profile::gallery_tabs::filter_gallery_images(
+                &prof.images,
+                selected_gallery,
+            );
             if let Some((idx, card_rect)) = hovered_gallery {
                 if modals.gallery_lightbox_idx.is_none() {
-                    if let Some(img) = prof.images.get(idx) {
+                    if let Some(img) = visible_images.get(idx) {
                         crate::media_ui::render_gallery_hover_preview(
                             ctx, img, card_rect, palette, images,
                         );
@@ -1798,10 +1832,10 @@ fn show_profile_viewer(
                 }
             }
             if let Some(idx) = modals.gallery_lightbox_idx {
-                if idx < prof.images.len() {
+                if idx < visible_images.len() {
                     crate::media_ui::render_gallery_lightbox(
                         ctx,
-                        &prof.images,
+                        &visible_images,
                         idx,
                         palette,
                         images,
