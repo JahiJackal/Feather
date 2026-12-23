@@ -173,7 +173,7 @@ pub fn paint_comparison_stage(
     let ruler_w = 108.0_f32;
     let pad_top = 26.0_f32;
     let pad_right = 20.0_f32;
-    let pad_bottom = 56.0_f32;
+    let pad_bottom = 62.0_f32;
 
     let plot_left = stage_rect.min.x + ruler_w;
     let plot_right = stage_rect.max.x - pad_right;
@@ -247,12 +247,30 @@ pub fn paint_comparison_stage(
     }
 
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
-    for (item, slot) in items.iter().zip(layout.slots.iter()) {
+    let n_slots = layout.slots.len();
+    for (idx, (item, slot)) in items.iter().zip(layout.slots.iter()).enumerate() {
         let img_rect = Rect::from_min_max(
             Pos2::new(slot.cx - slot.draw_w * 0.5, ground_y - slot.draw_h),
             Pos2::new(slot.cx + slot.draw_w * 0.5, ground_y),
         );
         painter.image(item.texture.id(), img_rect, uv, Color32::WHITE);
+
+        // Compute non-overlapping horizontal label band from neighbor midpoints
+        let band_left = if idx == 0 {
+            plot_left
+        } else {
+            (layout.slots[idx - 1].cx + slot.cx) * 0.5 + 3.0
+        };
+        let band_right = if idx + 1 == n_slots {
+            plot_right
+        } else {
+            (slot.cx + layout.slots[idx + 1].cx) * 0.5 - 3.0
+        };
+        let label_clip = Rect::from_min_max(
+            Pos2::new(band_left.min(slot.cx - 20.0), stage_rect.min.y),
+            Pos2::new(band_right.max(slot.cx + 20.0), stage_rect.max.y),
+        );
+        let band_painter = painter.with_clip_rect(label_clip);
 
         if let Some(cap_lbl) = &item.top_cap {
             let cap_g = painter.layout_no_wrap(
@@ -260,7 +278,7 @@ pub fn paint_comparison_stage(
                 egui::FontId::new(11.5, bold_font_family()),
                 target_accent,
             );
-            painter.galley(
+            band_painter.galley(
                 Pos2::new(
                     slot.cx - cap_g.size().x * 0.5,
                     (ground_y - slot.draw_h - cap_g.size().y - 3.0).max(stage_rect.min.y + 4.0),
@@ -276,22 +294,28 @@ pub fn paint_comparison_stage(
             egui::FontId::new(if item.is_target { 11.5 } else { 11.0 }, bold_font_family()),
             title_col,
         );
-        painter.galley(
-            Pos2::new(slot.cx - name_g.size().x * 0.5, ground_y + 7.0),
+        let name_h = name_g.size().y;
+        band_painter.galley(
+            Pos2::new(slot.cx - name_g.size().x * 0.5, ground_y + 6.0),
             name_g,
             title_col,
         );
 
-        let dim_g = painter.layout_no_wrap(
-            item.subtitle.clone(),
-            egui::FontId::proportional(10.0),
-            sub_ink,
-        );
-        painter.galley(
-            Pos2::new(slot.cx - dim_g.size().x * 0.5, ground_y + 23.0),
-            dim_g,
-            sub_ink,
-        );
+        let mut sub_y = ground_y + 6.0 + name_h + 2.0;
+        for line in item.subtitle.lines() {
+            let dim_g = painter.layout_no_wrap(
+                line.to_string(),
+                egui::FontId::proportional(10.0),
+                sub_ink,
+            );
+            let line_h = dim_g.size().y;
+            band_painter.galley(
+                Pos2::new(slot.cx - dim_g.size().x * 0.5, sub_y),
+                dim_g,
+                sub_ink,
+            );
+            sub_y += line_h + 1.0;
+        }
     }
 }
 

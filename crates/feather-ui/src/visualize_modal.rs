@@ -805,22 +805,15 @@ pub fn show_visualize_modal(
                                 .unwrap_or_else(|| vis.label.clone());
                             let subtitle = if let Some(w_cm) = vis.target_width_cm {
                                 format!(
-                                    "{} × {} dia ({} × {})",
+                                    "{} × {} dia\n{} × {} dia",
                                     format_short_metric(vis.target_cm),
                                     format_short_metric(w_cm),
                                     format_short_imperial(vis.target_cm),
                                     format_short_imperial(w_cm),
                                 )
-                            } else if vis.subject.is_some() {
-                                format!(
-                                    "{} • {} ({})",
-                                    vis.label,
-                                    format_short_metric(vis.target_cm),
-                                    format_short_imperial(vis.target_cm)
-                                )
                             } else {
                                 format!(
-                                    "{} ({})",
+                                    "{}\n{}",
                                     format_short_metric(vis.target_cm),
                                     format_short_imperial(vis.target_cm)
                                 )
@@ -872,7 +865,7 @@ pub fn show_visualize_modal(
                             };
                             let subtitle = if let Some(w_cm) = inp.width_cm {
                                 format!(
-                                    "{} × {} dia ({} × {})",
+                                    "{} × {} dia\n{} × {} dia",
                                     format_short_metric(inp.height_cm),
                                     format_short_metric(w_cm),
                                     format_short_imperial(inp.height_cm),
@@ -880,7 +873,7 @@ pub fn show_visualize_modal(
                                 )
                             } else {
                                 format!(
-                                    "{} ({})",
+                                    "{}\n{}",
                                     format_short_metric(inp.height_cm),
                                     format_short_imperial(inp.height_cm)
                                 )
