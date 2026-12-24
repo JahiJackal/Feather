@@ -5,6 +5,9 @@
 //! 2. **Byte-budget LRU ceiling** (`180 MB` default, plus safety count cap): prevents browsing
 //!    bursts from spiking RAM/VRAM while always protecting textures rendered in the last 2 frames
 //!    so visible avatars and eicons never blink or thrash.
+//! 3. **Pinned eicons** (`pinned: true`) are exempt from every eviction pass and excluded from the
+//!    byte/count budgets, so the effective capacity is `limit + all pinned eicons` and a character
+//!    with thousands of favorites never thrashes its eicon textures.
 
 use std::time::{Duration, Instant};
 
@@ -34,6 +37,8 @@ pub struct EvictCandidate<'a> {
     pub bytes: usize,
     pub last_used_frame: u64,
     pub last_used_at: Instant,
+    /// Pinned eicons are never evicted and do not count toward the byte/count budgets.
+    pub pinned: bool,
 }
 
 /// Select cache keys to evict using tiered idle-TTL expiry followed by a byte-budget & count LRU pass.
@@ -53,6 +58,11 @@ pub fn select_evictions(
     let mut lru_pool: Vec<&EvictCandidate<'_>> = Vec::new();
 
     for entry in entries {
+        if entry.pinned {
+            // Exempt pinned eicons entirely: they never expire and never count toward the
+            // ceilings, so capacity becomes "max_bytes/max_count + all pinned eicons".
+            continue;
+        }
         let protected = entry.last_used_frame >= min_protected_frame;
         if !protected && run_ttl_sweep {
             let idle = now.saturating_duration_since(entry.last_used_at);
@@ -108,6 +118,7 @@ mod tests {
                 bytes: 16 * 1024 * 1024,
                 last_used_frame: 10,
                 last_used_at: now - Duration::from_secs(12 * 60),
+                pinned: false,
             },
             // Small (40 KB avatar), idle 12 minutes -> should stay
             EvictCandidate {
@@ -115,6 +126,7 @@ mod tests {
                 bytes: 40 * 1024,
                 last_used_frame: 10,
                 last_used_at: now - Duration::from_secs(12 * 60),
+                pinned: false,
             },
             // Small (40 KB avatar), idle 65 minutes -> should be evicted
             EvictCandidate {
@@ -122,6 +134,7 @@ mod tests {
                 bytes: 40 * 1024,
                 last_used_frame: 5,
                 last_used_at: now - Duration::from_secs(65 * 60),
+                pinned: false,
             },
             // Heavy but rendered on current frame -> must be protected!
             EvictCandidate {
@@ -129,6 +142,7 @@ mod tests {
                 bytes: 16 * 1024 * 1024,
                 last_used_frame: 99,
                 last_used_at: now - Duration::from_secs(30 * 60),
+                pinned: false,
             },
         ];
 
@@ -149,23 +163,69 @@ mod tests {
                 bytes: 60 * mb,
                 last_used_frame: 10,
                 last_used_at: now - Duration::from_secs(120),
+                pinned: false,
             },
             EvictCandidate {
                 key: "mid_gallery",
                 bytes: 60 * mb,
                 last_used_frame: 50,
                 last_used_at: now - Duration::from_secs(60),
+                pinned: false,
             },
             EvictCandidate {
                 key: "newest_avatar",
                 bytes: 10 * mb,
                 last_used_frame: 90,
                 last_used_at: now - Duration::from_secs(5),
+                pinned: false,
             },
         ];
 
         // Ceiling = 100 MB (target with 10% headroom = 90 MB); total = 130 MB -> evicts old_gif (60 MB)
         let evicted = select_evictions(&entries, 100, now, 100 * mb, 2400, false);
         assert_eq!(evicted, vec!["old_gif".to_string()]);
+    }
+
+    #[test]
+    fn test_pinned_eicons_are_never_evicted_and_dont_count_toward_budget() {
+        let now = Instant::now();
+        let mb = 1024 * 1024;
+        // Three pinned eicons (idle well past TTL, and together 90 MB) plus a small idle avatar.
+        let entries = vec![
+            EvictCandidate {
+                key: "pinned_1",
+                bytes: 30 * mb,
+                last_used_frame: 1,
+                last_used_at: now - Duration::from_secs(120 * 60),
+                pinned: true,
+            },
+            EvictCandidate {
+                key: "pinned_2",
+                bytes: 30 * mb,
+                last_used_frame: 1,
+                last_used_at: now - Duration::from_secs(120 * 60),
+                pinned: true,
+            },
+            EvictCandidate {
+                key: "pinned_3",
+                bytes: 30 * mb,
+                last_used_frame: 1,
+                last_used_at: now - Duration::from_secs(120 * 60),
+                pinned: true,
+            },
+            EvictCandidate {
+                key: "idle_avatar",
+                bytes: 40 * 1024,
+                last_used_frame: 1,
+                last_used_at: now - Duration::from_secs(5 * 60),
+                pinned: false,
+            },
+        ];
+
+        // Ceiling 50 MB: the three pinned eicons (90 MB) must be ignored — otherwise the 40 KB
+        // avatar would be evicted to get under budget. They must also survive being idle 120 min
+        // (well past the 10 min heavy TTL and 60 min small TTL). So nothing is evicted.
+        let evicted = select_evictions(&entries, 100, now, 50 * mb, 2400, true);
+        assert!(evicted.is_empty(), "unexpected evictions: {evicted:?}");
     }
 }

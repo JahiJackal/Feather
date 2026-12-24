@@ -93,6 +93,9 @@ pub struct Conversation {
     pub indented_warning_text: Option<String>,
     pub ad_runner: ChannelAdRunner,
     pub show_description: bool,
+    /// For PMs: whether the custom status text below the name is expanded (collapsing it keeps a
+    /// long status message from inflating the conversation header).
+    pub show_status: bool,
     pub last_activity: DateTime<Utc>,
 }
 
@@ -148,6 +151,7 @@ impl Conversation {
             indented_warning_text: None,
             ad_runner: ChannelAdRunner::default(),
             show_description: false,
+            show_status: true,
             last_activity: Utc::now(),
         }
     }

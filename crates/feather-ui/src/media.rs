@@ -1,5 +1,5 @@
 use egui::{ColorImage, TextureHandle, TextureOptions};
-use fchat_protocol::CharacterColor;
+use fchat_protocol::{eicon_url, CharacterColor};
 use image::codecs::gif::GifDecoder;
 use image::{AnimationDecoder, ImageReader};
 use serde_json::Value;
@@ -201,6 +201,8 @@ pub struct ImageCache {
     name_color_overrides: HashMap<String, CharacterColor>,
     show_custom_portraits: bool,
     show_custom_name_colors: bool,
+    pinned_eicon_urls: HashSet<String>,
+    pinned_eicon_names: Vec<String>,
     current_frame: u64,
     last_sweep_at: Instant,
 }
@@ -244,6 +246,8 @@ impl ImageCache {
             name_color_overrides,
             show_custom_portraits: true,
             show_custom_name_colors: true,
+            pinned_eicon_urls: HashSet::new(),
+            pinned_eicon_names: Vec::new(),
             current_frame: 1,
             last_sweep_at: Instant::now(),
         }
@@ -255,6 +259,22 @@ impl ImageCache {
 
     pub fn set_show_custom_name_colors(&mut self, enabled: bool) {
         self.show_custom_name_colors = enabled;
+    }
+
+    /// Register the current set of pinned eicon names so their textures (both animated and static
+    /// variants) are protected from eviction. Pinned eicons never expire and never count toward the
+    /// RAM byte/count ceilings, so a character with thousands of favorites keeps them all cached.
+    pub fn set_pinned_eicons(&mut self, names: &[String]) {
+        if names == self.pinned_eicon_names.as_slice() {
+            return;
+        }
+        self.pinned_eicon_names = names.to_vec();
+        let mut urls = HashSet::with_capacity(names.len() * 2);
+        for name in names {
+            urls.insert(eicon_url(name, false));
+            urls.insert(eicon_url(name, true));
+        }
+        self.pinned_eicon_urls = urls;
     }
 
     /// Set the fetch priority for subsequent `get_or_load*` calls during this frame.
@@ -429,6 +449,7 @@ impl ImageCache {
                 bytes: v.bytes,
                 last_used_frame: v.last_used_frame,
                 last_used_at: v.last_used_at,
+                pinned: self.pinned_eicon_urls.contains(k.as_str()),
             })
             .collect();
         let to_evict = crate::cache::evict::select_evictions(

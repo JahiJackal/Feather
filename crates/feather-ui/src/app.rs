@@ -718,6 +718,24 @@ impl FeatherApp {
         None
     }
 
+    /// Tell the image cache which eicons are pinned (global pins + every connected character's
+    /// per-character favorites) so those textures are never evicted and don't count against the
+    /// RAM cache budget.
+    fn sync_pinned_eicons_to_cache(&mut self) {
+        let mut names: Vec<String> = self.general.pinned_eicons.clone();
+        let mut seen: HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
+        for tab in &self.tabs {
+            if let TabMode::Connected(sess) = &tab.mode {
+                for name in &sess.char_settings.favorite_eicons {
+                    if seen.insert(name.to_lowercase()) {
+                        names.push(name.clone());
+                    }
+                }
+            }
+        }
+        self.images.set_pinned_eicons(&names);
+    }
+
     fn poll_background(&mut self, ctx: &egui::Context) {
         let mut any = false;
         while let Ok(msg) = self.bg_rx.try_recv() {
@@ -2256,6 +2274,7 @@ impl eframe::App for FeatherApp {
             .set_show_custom_portraits(self.general.show_custom_portraits);
         self.images
             .set_show_custom_name_colors(self.general.show_custom_name_colors);
+        self.sync_pinned_eicons_to_cache();
         self.images.poll(ctx);
         self.poll_background(ctx);
         // Poll active image uploads and insert completed links into target conversations
@@ -4522,6 +4541,7 @@ fn render_chat_view(
                                     }
                                     ui.vertical(|ui| {
                                         ui.set_width(ui.available_width());
+                                        let status_open = sess.active_conversation().show_status;
                                         ui.horizontal(|ui| {
                                             let (gender, st) = sess
                                                 .with_character(partner, |c| (c.effective_gender(), c.status))
@@ -4577,6 +4597,31 @@ fn render_chat_view(
 
                                             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                                 ui.spacing_mut().item_spacing.x = 2.0;
+                                                if header_icon_button(
+                                                    ui,
+                                                    if status_open {
+                                                        IconKind::ChevronDown
+                                                    } else {
+                                                        IconKind::ChevronUp
+                                                    },
+                                                    None,
+                                                    status_open,
+                                                    None,
+                                                    palette.text_muted,
+                                                    palette.text_primary,
+                                                    palette.sidebar_bg,
+                                                    palette.accent,
+                                                    if status_open {
+                                                        "Collapse status"
+                                                    } else {
+                                                        "Expand status"
+                                                    },
+                                                )
+                                                .clicked()
+                                                {
+                                                    let c = sess.active_conversation_mut();
+                                                    c.show_status = !c.show_status;
+                                                }
                                                 if header_icon_button(
                                                     ui,
                                                     IconKind::AlertTriangle,
@@ -4694,39 +4739,42 @@ fn render_chat_view(
                                             });
                                         });
 
-                                        // Custom status directly below the name (full width, BBCode + hover preview)
-                                        let status_info = sess.with_character(partner, |c| (c.status, c.status_text.clone()));
-                                        if let Some((st, status_txt)) = status_info {
-                                            if !status_txt.is_empty() {
-                                                let st_parser = BBCodeParser::chat()
-                                                    .with_disallowed(general.disallowed_tags.clone());
-                                                let st_nodes = st_parser.parse(&status_txt);
-                                                let chars = sess.characters_read();
-                                                let mut rctx = BBCodeRenderCtx {
-                                                    palette,
-                                                    colorblind: general.colorblind_mode,
-                                                    show_gender_markers: general.show_gender_markers,
-                                                    animated_eicons: general.animated_eicons,
-                                                    base_font_size: (general.font_size * 0.88).max(11.0),
-                                                    characters: &chars,
-                                                    images,
-                                                    revealed_spoilers,
-                                                    scope_id: &format!("pmstat:{partner}"),
-                                                    hover_preview_links: true,
-                                                    inlines: None,
-                                                    underline_users: true,
-                                                    pinned_eicons: &general.pinned_eicons,
-                                        char_pinned_eicons: &sess.char_settings.favorite_eicons,
-                                                };
-                                                if let Some(act) = render_bbcode(ui, &st_nodes, &mut rctx) {
-                                                    push_bbcode_action(act, &mut actions);
+                                        // Custom status directly below the name (full width, BBCode + hover preview).
+                                        // Collapsible so a very long status message doesn't inflate the header.
+                                        if status_open {
+                                            let status_info = sess.with_character(partner, |c| (c.status, c.status_text.clone()));
+                                            if let Some((st, status_txt)) = status_info {
+                                                if !status_txt.is_empty() {
+                                                    let st_parser = BBCodeParser::chat()
+                                                        .with_disallowed(general.disallowed_tags.clone());
+                                                    let st_nodes = st_parser.parse(&status_txt);
+                                                    let chars = sess.characters_read();
+                                                    let mut rctx = BBCodeRenderCtx {
+                                                        palette,
+                                                        colorblind: general.colorblind_mode,
+                                                        show_gender_markers: general.show_gender_markers,
+                                                        animated_eicons: general.animated_eicons,
+                                                        base_font_size: (general.font_size * 0.88).max(11.0),
+                                                        characters: &chars,
+                                                        images,
+                                                        revealed_spoilers,
+                                                        scope_id: &format!("pmstat:{partner}"),
+                                                        hover_preview_links: true,
+                                                        inlines: None,
+                                                        underline_users: true,
+                                                        pinned_eicons: &general.pinned_eicons,
+                                            char_pinned_eicons: &sess.char_settings.favorite_eicons,
+                                                    };
+                                                    if let Some(act) = render_bbcode(ui, &st_nodes, &mut rctx) {
+                                                        push_bbcode_action(act, &mut actions);
+                                                    }
+                                                } else {
+                                                    ui.label(
+                                                        RichText::new(st.display_name())
+                                                            .small()
+                                                            .color(palette.text_muted),
+                                                    );
                                                 }
-                                            } else {
-                                                ui.label(
-                                                    RichText::new(st.display_name())
-                                                        .small()
-                                                        .color(palette.text_muted),
-                                                );
                                             }
                                         }
 
