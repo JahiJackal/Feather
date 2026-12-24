@@ -149,6 +149,7 @@ pub fn show_log_viewer_modal(
                         {
                             modals.log_loaded_key.clear();
                         }
+                        let modals = &mut modals.character;
                         for &d in &modals.log_days {
                             if ui
                                 .selectable_value(&mut modals.log_day, Some(d), format_day_number(d))

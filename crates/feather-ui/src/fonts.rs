@@ -147,6 +147,7 @@ static BUNDLED_BOLD: &[u8] = include_bytes!("../assets/fonts/NotoSans-Bold.ttf")
 static BUNDLED_NOTO_SYMBOLS: &[u8] = include_bytes!("../assets/fonts/NotoSansSymbols-Regular.ttf");
 static BUNDLED_NOTO_SYMBOLS2: &[u8] = include_bytes!("../assets/fonts/NotoSansSymbols2-Regular.ttf");
 static BUNDLED_NOTO_EMOJI: &[u8] = include_bytes!("../assets/fonts/NotoEmoji-Regular.ttf");
+static BUNDLED_NOTO_JP: &[u8] = include_bytes!("../assets/fonts/NotoSansJP-Subset.otf");
 
 /// Dedicated egui font family that renders true bold glyphs (with full Unicode/emoji fallback).
 pub fn bold_font_family() -> FontFamily {
@@ -292,6 +293,7 @@ pub fn apply_fonts(ctx: &egui::Context, custom_font_path: Option<&Path>) -> Resu
         ("bundled_noto_symbols", BUNDLED_NOTO_SYMBOLS),
         ("bundled_noto_symbols2", BUNDLED_NOTO_SYMBOLS2),
         ("bundled_noto_emoji", BUNDLED_NOTO_EMOJI),
+        ("bundled_noto_jp", BUNDLED_NOTO_JP),
     ] {
         fonts
             .font_data
@@ -319,4 +321,26 @@ pub fn apply_fonts(ctx: &egui::Context, custom_font_path: Option<&Path>) -> Resu
 
     ctx.set_fonts(fonts);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn japanese_chat_text_has_glyphs_in_every_family() {
+        let ctx = egui::Context::default();
+        apply_fonts(&ctx, None).unwrap();
+        let sample = "「こんにちはマスター。ボクのことは……そうですね、気軽にギルくん、と呼んでください。」";
+        let _ = ctx.run(Default::default(), |ctx| {
+            ctx.fonts(|fonts| {
+                for family in [FontFamily::Proportional, FontFamily::Monospace, bold_font_family()] {
+                    let id = egui::FontId::new(16.0, family);
+                    for ch in sample.chars() {
+                        assert!(fonts.has_glyph(&id, ch), "missing {ch} in {id:?}");
+                    }
+                }
+            });
+        });
+    }
 }

@@ -11,7 +11,6 @@ use fchat_storage::{
 };
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
@@ -175,28 +174,6 @@ pub fn verify_sha256(bytes: &[u8], expected_hex: &str) -> Result<(), String> {
     }
 }
 
-/// Extract `feather.exe` from a Windows release `.zip` archive in memory.
-pub fn extract_windows_exe_from_zip(zip_bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let mut archive =
-        zip::ZipArchive::new(Cursor::new(zip_bytes)).map_err(|e| format!("Invalid update ZIP: {e}"))?;
-    for i in 0..archive.len() {
-        let mut file = archive
-            .by_index(i)
-            .map_err(|e| format!("Failed reading ZIP entry: {e}"))?;
-        let name = file.name().to_ascii_lowercase();
-        if name == "feather.exe" || name.ends_with("/feather.exe") || name.ends_with("\\feather.exe") {
-            let mut out = Vec::with_capacity(file.size() as usize);
-            file.read_to_end(&mut out)
-                .map_err(|e| format!("Failed extracting feather.exe: {e}"))?;
-            if out.is_empty() {
-                return Err("Extracted feather.exe is empty.".into());
-            }
-            return Ok(out);
-        }
-    }
-    Err("Could not find feather.exe inside the downloaded release ZIP.".into())
-}
-
 /// Execute the full self-update pipeline:
 /// 1. Pre-update backup (best-effort)
 /// 2. Stream download with live progress callbacks
@@ -358,24 +335,7 @@ fn apply_binary_swap(target: &InstallTarget, downloaded: &[u8]) -> Result<(), St
                 .map_err(|e| format!("Failed replacing AppImage: {e}"))?;
             Ok(())
         }
-        InstallTarget::WindowsZipExe(exe_path) => {
-            let exe_bytes = extract_windows_exe_from_zip(downloaded)?;
-            let tmp_path = exe_path.with_extension("exe.new");
-            let old_path = exe_path.with_extension("exe.old");
-            fs::write(&tmp_path, exe_bytes)
-                .map_err(|e| format!("Failed writing new feather.exe: {e}"))?;
-            if old_path.exists() {
-                let _ = fs::remove_file(&old_path);
-            }
-            fs::rename(exe_path, &old_path)
-                .map_err(|e| format!("Failed moving current feather.exe aside: {e}"))?;
-            if let Err(e) = fs::rename(&tmp_path, exe_path) {
-                // Roll back so the user is never left without a binary
-                let _ = fs::rename(&old_path, exe_path);
-                return Err(format!("Failed moving new feather.exe into place: {e}"));
-            }
-            Ok(())
-        }
+        InstallTarget::WindowsZipExe(exe_path) => super::windows_zip::install(exe_path, downloaded),
         InstallTarget::MacOsAppBundle(app_path) => {
             let parent = app_path
                 .parent()
@@ -471,19 +431,5 @@ mod tests {
         assert_eq!(found, expected);
         assert!(verify_sha256(payload, &found).is_ok());
         assert!(verify_sha256(b"tampered", &found).is_err());
-    }
-
-    #[test]
-    fn test_extract_windows_exe_from_zip() {
-        let mut buf = Cursor::new(Vec::new());
-        {
-            let mut zw = zip::ZipWriter::new(&mut buf);
-            zw.start_file("feather.exe", zip::write::SimpleFileOptions::default())
-                .unwrap();
-            std::io::Write::write_all(&mut zw, b"MZ-FAKE-EXE").unwrap();
-            zw.finish().unwrap();
-        }
-        let extracted = extract_windows_exe_from_zip(&buf.into_inner()).expect("extract exe");
-        assert_eq!(extracted, b"MZ-FAKE-EXE");
     }
 }

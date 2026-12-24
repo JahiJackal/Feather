@@ -1,20 +1,18 @@
+mod video;
+use video::decode_video_with_ffmpeg;
 use egui::{ColorImage, TextureHandle, TextureOptions};
-use fchat_protocol::{eicon_url, CharacterColor};
+use fchat_protocol::CharacterColor;
 use image::codecs::gif::GifDecoder;
 use image::{AnimationDecoder, ImageReader};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 use tokio::sync::{mpsc, Semaphore};
 
 const MAX_MEDIA_BYTES: usize = 25 * 1024 * 1024; // 25 MB safety cap
-const MAX_VIDEO_FRAMES: usize = 60;
 const MAX_EMBED_DIM: u32 = 2048;
 const MAX_EMBED_ANIM_DIM: u32 = 720;
 const MAX_GALLERY_DIM: u32 = 2048;
@@ -43,6 +41,11 @@ pub struct DecodedFrame {
     pub delay: Duration,
 }
 
+struct FailedPreview {
+    until: Instant,
+    missing_ffmpeg: bool,
+}
+
 enum LoadResult {
     Ok {
         url: String,
@@ -57,6 +60,7 @@ enum LoadResult {
     NotMedia {
         url: String,
         retry_after: Duration,
+        missing_ffmpeg: bool,
     },
 }
 
@@ -196,13 +200,11 @@ pub struct ImageCache {
     in_flight: HashSet<String>,
     pending_fetches: HashMap<String, u32>,
     current_fetch_priority: u32,
-    failed_until: HashMap<String, Instant>,
+    failed_until: HashMap<String, FailedPreview>,
     portrait_overrides: HashMap<String, String>,
     name_color_overrides: HashMap<String, CharacterColor>,
     show_custom_portraits: bool,
     show_custom_name_colors: bool,
-    pinned_eicon_urls: HashSet<String>,
-    pinned_eicon_names: Vec<String>,
     current_frame: u64,
     last_sweep_at: Instant,
 }
@@ -246,8 +248,6 @@ impl ImageCache {
             name_color_overrides,
             show_custom_portraits: true,
             show_custom_name_colors: true,
-            pinned_eicon_urls: HashSet::new(),
-            pinned_eicon_names: Vec::new(),
             current_frame: 1,
             last_sweep_at: Instant::now(),
         }
@@ -259,22 +259,6 @@ impl ImageCache {
 
     pub fn set_show_custom_name_colors(&mut self, enabled: bool) {
         self.show_custom_name_colors = enabled;
-    }
-
-    /// Register the current set of pinned eicon names so their textures (both animated and static
-    /// variants) are protected from eviction. Pinned eicons never expire and never count toward the
-    /// RAM byte/count ceilings, so a character with thousands of favorites keeps them all cached.
-    pub fn set_pinned_eicons(&mut self, names: &[String]) {
-        if names == self.pinned_eicon_names.as_slice() {
-            return;
-        }
-        self.pinned_eicon_names = names.to_vec();
-        let mut urls = HashSet::with_capacity(names.len() * 2);
-        for name in names {
-            urls.insert(eicon_url(name, false));
-            urls.insert(eicon_url(name, true));
-        }
-        self.pinned_eicon_urls = urls;
     }
 
     /// Set the fetch priority for subsequent `get_or_load*` calls during this frame.
@@ -384,8 +368,10 @@ impl ImageCache {
                     self.failed_until.remove(&url);
                     if frames.is_empty() {
                         slot_freed |= self.in_flight.remove(&url);
-                        self.failed_until
-                            .insert(url, Instant::now() + STATIC_RETRY_COOLDOWN);
+                        self.failed_until.insert(url, FailedPreview {
+                            until: Instant::now() + STATIC_RETRY_COOLDOWN,
+                            missing_ffmpeg: false,
+                        });
                         continue;
                     }
                     let mut tex_frames = Vec::with_capacity(frames.len());
@@ -417,9 +403,12 @@ impl ImageCache {
                 LoadResult::RevalidateDone { url } => {
                     slot_freed |= self.in_flight.remove(&url);
                 }
-                LoadResult::NotMedia { url, retry_after } => {
+                LoadResult::NotMedia { url, retry_after, missing_ffmpeg } => {
                     slot_freed |= self.in_flight.remove(&url);
-                    self.failed_until.insert(url, Instant::now() + retry_after);
+                    self.failed_until.insert(url, FailedPreview {
+                        until: Instant::now() + retry_after,
+                        missing_ffmpeg,
+                    });
                 }
             }
         }
@@ -449,7 +438,6 @@ impl ImageCache {
                 bytes: v.bytes,
                 last_used_frame: v.last_used_frame,
                 last_used_at: v.last_used_at,
-                pinned: self.pinned_eicon_urls.contains(k.as_str()),
             })
             .collect();
         let to_evict = crate::cache::evict::select_evictions(
@@ -473,6 +461,10 @@ impl ImageCache {
         }
     }
 
+    pub fn missing_ffmpeg(&self, url: &str) -> bool {
+        self.failed_until.get(url).is_some_and(|failure| failure.missing_ffmpeg)
+    }
+
     /// Get or asynchronously fetch/decode an image or video link (resolves YouTube/X/Redgifs/Imgur/direct media).
     pub fn get_or_load_media(&mut self, ctx: &egui::Context, url: &str) -> MediaStatus {
         let frame = self.current_frame;
@@ -489,7 +481,7 @@ impl ImageCache {
                 is_video: entry.is_video,
             };
         }
-        if let Some(&until) = self.failed_until.get(url) {
+        if let Some(&FailedPreview { until, .. }) = self.failed_until.get(url) {
             if Instant::now() < until {
                 return MediaStatus::NotMedia;
             }
@@ -543,10 +535,12 @@ impl ImageCache {
                                 still_revalidating: false,
                             });
                         }
-                        _ => {
+                        result => {
+                            let missing_ffmpeg = result.is_err_and(|e| e.is::<video::MissingFfmpeg>());
                             let _ = tx.send(LoadResult::NotMedia {
                                 url: url_owned,
                                 retry_after: EXTERNAL_RETRY_COOLDOWN,
+                                missing_ffmpeg,
                             });
                         }
                     }
@@ -944,6 +938,7 @@ async fn load_with_disk_cache(
                 let _ = tx.send(LoadResult::NotMedia {
                     url: url.to_string(),
                     retry_after: STATIC_RETRY_COOLDOWN,
+                    missing_ffmpeg: false,
                 });
             }
         }
@@ -956,6 +951,7 @@ async fn load_with_disk_cache(
                 let _ = tx.send(LoadResult::NotMedia {
                     url: url.to_string(),
                     retry_after: STATIC_RETRY_COOLDOWN,
+                    missing_ffmpeg: false,
                 });
             }
         }
@@ -1260,94 +1256,6 @@ async fn decode_image_bytes(
     })
     .await
     .map_err(|e| e.to_string())?
-}
-
-/// Decode a looping preview clip from video bytes (MP4/WebM/MOV) via system `ffmpeg`.
-async fn decode_video_with_ffmpeg(
-    video_bytes: &[u8],
-) -> Result<(Vec<DecodedFrame>, [u32; 2]), Box<dyn std::error::Error + Send + Sync>> {
-    // Write to a temp file because MP4 moov atoms often live at EOF and require seeking
-    let tmp_path = std::env::temp_dir().join(format!("feather_vid_{}.bin", uuid::Uuid::new_v4()));
-    {
-        let mut f = tokio::fs::File::create(&tmp_path).await?;
-        f.write_all(video_bytes).await?;
-        f.flush().await?;
-    }
-
-    let output = Command::new("ffmpeg")
-        .args([
-            "-v",
-            "error",
-            "-i",
-            tmp_path.to_str().unwrap_or(""),
-            "-t",
-            "6",
-            "-vf",
-            "fps=10,scale='min(420,iw)':-2",
-            "-frames:v",
-            &MAX_VIDEO_FRAMES.to_string(),
-            "-f",
-            "image2pipe",
-            "-vcodec",
-            "png",
-            "-",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .output()
-        .await;
-
-    let _ = tokio::fs::remove_file(&tmp_path).await;
-    let out = output?;
-    if !out.status.success() || out.stdout.is_empty() {
-        return Err("ffmpeg failed to decode video preview".into());
-    }
-
-    let png_stream = out.stdout;
-    let decoded =
-        tokio::task::spawn_blocking(move || -> Result<(Vec<DecodedFrame>, [u32; 2]), String> {
-            // Split concatenated PNG stream by PNG signature (`\x89PNG\r\n\x1a\n`)
-            const SIG: &[u8] = b"\x89PNG\r\n\x1a\n";
-            let mut offsets = Vec::new();
-            let mut i = 0;
-            while i + SIG.len() <= png_stream.len() {
-                if &png_stream[i..i + SIG.len()] == SIG {
-                    offsets.push(i);
-                    i += SIG.len();
-                } else {
-                    i += 1;
-                }
-            }
-            let mut frames = Vec::with_capacity(offsets.len());
-            let mut dims = [0u32; 2];
-            for idx in 0..offsets.len() {
-                let start = offsets[idx];
-                let end = offsets.get(idx + 1).copied().unwrap_or(png_stream.len());
-                if let Ok(img) = image::load_from_memory_with_format(
-                    &png_stream[start..end],
-                    image::ImageFormat::Png,
-                ) {
-                    let rgba = img.to_rgba8();
-                    dims = [rgba.width(), rgba.height()];
-                    frames.push(DecodedFrame {
-                        image: ColorImage::from_rgba_unmultiplied(
-                            [rgba.width() as usize, rgba.height() as usize],
-                            rgba.as_raw(),
-                        ),
-                        delay: Duration::from_millis(100), // 10 fps
-                    });
-                }
-            }
-            if frames.is_empty() {
-                return Err("No video frames decoded".into());
-            }
-            Ok((frames, dims))
-        })
-        .await
-        .map_err(|e| e.to_string())??;
-
-    Ok(decoded)
 }
 
 #[cfg(test)]

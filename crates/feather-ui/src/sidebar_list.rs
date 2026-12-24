@@ -846,3 +846,7 @@ pub fn render_pm_card(
     ui.add_space(3.0);
     event
 }
+
+pub(crate) fn cancel_drag(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<SidebarDragState>(egui::Id::new(DRAG_STATE_ID)));
+}

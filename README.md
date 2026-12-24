@@ -9,7 +9,11 @@ Grab the latest prebuilt binary from the [GitHub Releases](https://github.com/Ja
 - **Windows**: `Feather-<version>-windows-x86_64.zip`
 - **macOS (Apple Silicon & Intel)**: `Feather-<version>-macos-universal.zip`
 
-> **macOS note**: Feather is ad-hoc signed (not notarized with a paid Apple Developer ID). On first launch after moving `Feather.app` to `/Applications`, if macOS Gatekeeper blocks it, run `xattr -cr /Applications/Feather.app` in Terminal or allow it in **System Settings → Privacy & Security**.
+> **Windows video previews** require extracting the entire ZIP. Keep `feather-ffmpeg.exe` and its license beside `feather.exe`. If upgrading from v0.9.9 or earlier, extract the ZIP manually once because the old updater only installs the main executable. Later in-app updates include the helper.
+
+The Windows release uses a preview-only FFmpeg build for common formats including H.264, HEVC, VP8 and VP9. The [build script](scripts/build-windows-ffmpeg.sh) and matching FFmpeg and zlib sources are included in the separate `Feather-ffmpeg-source.tar` release asset. Local builds without the helper use FFmpeg on `PATH`.
+
+**macOS note**: Feather is ad-hoc signed (not notarized with a paid Apple Developer ID). On first launch after moving `Feather.app` to `/Applications`, if macOS Gatekeeper blocks it, run `xattr -cr /Applications/Feather.app` in Terminal or allow it in **System Settings → Privacy & Security**.
 
 ## Features
 

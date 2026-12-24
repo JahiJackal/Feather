@@ -120,8 +120,8 @@ pub fn render_friend_modal(
     // Darkened click-outside backdrop on Order::Middle (moved to top of Middle, above ProfileViewer,
     // while still strictly below egui::ComboBox's Order::Foreground popup!)
     let mut close_requested = false;
-    let backdrop_id = egui::Id::new("friend_modal_backdrop");
-    let dialog_id = egui::Id::new("friend_modal_dialog");
+    let backdrop_id = crate::modals::state::scoped_id(ctx, "friend_modal_backdrop");
+    let dialog_id = crate::modals::state::scoped_id(ctx, "friend_modal_dialog");
     ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, backdrop_id));
     ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, dialog_id));
 

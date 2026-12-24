@@ -1,8 +1,7 @@
+use crate::settings::preferences::Preferences;
 use crate::audio;
-use crate::bbcode_render::{
-    extract_urls, intercept_bbcode_url_paste, render_bbcode, render_dm_media_embeds,
-    wrap_selection_with_bbcode, BBCodeAction, BBCodeRenderCtx,
-};
+use crate::bbcode::editor::{eicon, intercept_bbcode_url_paste, Toolbar};
+use crate::bbcode_render::{BBCodeAction, BBCodeRenderCtx};
 use crate::char_select::{render_character_select, CharSelectAction, CharacterSelectState};
 use crate::fonts::{apply_fonts, bold_font_family, discover_system_fonts};
 use crate::hover_card::{
@@ -29,9 +28,8 @@ use crate::user_list::{
 use chrono::Local;
 use std::sync::atomic::Ordering;
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
-use fchat_bbcode::{truncate_bbcode_safe, BBCodeColor, BBCodeParser};
 use fchat_core::{
-    ChatMessage, ChatSession, ConnectionStatus, ConversationKind, GlobalAdCoordinator,
+    ChatSession, ConnectionStatus, ConversationKind, GlobalAdCoordinator,
     UnreadState, CONSOLE_KEY,
 };
 use fchat_protocol::{
@@ -40,8 +38,8 @@ use fchat_protocol::{
 };
 use fchat_storage::{
     default_data_dir, detect_horizon_data_dirs, import_horizon_backup, inspect_horizon_backup,
-    BackupImportOptions, BackupImportReport, BackupInspection, ChannelGroup, ChatLayoutMode,
-    GeneralSettings, LogMessageType, LogStore, SettingsStore,
+    BackupImportOptions, BackupImportReport, BackupInspection, ChannelGroup,
+    GeneralSettings, LogStore, SettingsStore,
 };
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -82,16 +80,19 @@ enum BgResult {
         error: String,
     },
     GuestbookLoaded {
+        tab_id: usize,
         character_id: u64,
         page: u32,
         result: Result<fchat_protocol::GuestbookPage, String>,
     },
     MemoOk {
+        tab_id: usize,
         name: String,
         target_id: u64,
         note: String,
     },
     MemoErr {
+        tab_id: usize,
         name: String,
         error: String,
     },
@@ -125,6 +126,7 @@ enum BgResult {
         manual: bool,
     },
     PickedImageToUpload {
+        tab_id: usize,
         conv_key: String,
         path: PathBuf,
     },
@@ -134,6 +136,7 @@ enum BgResult {
         updated_general: GeneralSettings,
     },
     CharacterFriendsLoaded {
+        tab_id: usize,
         target_name: String,
         target_id: u64,
         status_msg: Option<String>,
@@ -147,60 +150,21 @@ enum BgResult {
     SiteCountsLoaded(Result<fchat_protocol::SiteNoteCounts, String>),
 }
 
-enum TabMode {
-    Login(LoginForm),
-    CharacterSelect(CharacterSelectState),
-    Connected(Box<ChatSession>),
-}
-
-struct AppTab {
-    id: usize,
-    mode: TabMode,
-}
-
-impl AppTab {
-    fn title(&self) -> String {
-        match &self.mode {
-            TabMode::Login(_) => "New Tab".into(),
-            TabMode::CharacterSelect(s) => format!("Select ({})", s.account),
-            TabMode::Connected(sess) => sess.own_character.clone(),
-        }
-    }
-
-    fn connected_character(&self) -> Option<&str> {
-        match &self.mode {
-            TabMode::Connected(s) => Some(&s.own_character),
-            _ => None,
-        }
-    }
-
-    fn unread_mentions(&self) -> usize {
-        match &self.mode {
-            TabMode::Connected(s) => s.total_unread_mentions(),
-            _ => 0,
-        }
-    }
-
-    fn has_unread(&self) -> bool {
-        match &self.mode {
-            TabMode::Connected(s) => s.has_any_unread(),
-            _ => false,
-        }
-    }
-}
+mod tabs;
+use tabs::{AppTab, ChatUi, TabMode};
 
 pub struct FeatherApp {
     rt: tokio::runtime::Runtime,
     api: ApiClient,
     settings_store: SettingsStore,
     log_store: LogStore,
-    general: GeneralSettings,
+    general: Preferences,
     ad_coordinator: GlobalAdCoordinator,
     /// Shared per-host server state (`characters` & `user_ads`) reused across all character tabs.
     shared_servers: HashMap<String, fchat_core::SharedServerState>,
     images: ImageCache,
     emoji_cache: std::sync::Arc<crate::emoji::cache::EmojiCache>,
-    uploader: ImageUploadManager,
+    test_uploader: ImageUploadManager,
 
     tabs: Vec<AppTab>,
     active_tab_idx: usize,
@@ -208,25 +172,7 @@ pub struct FeatherApp {
 
     // UI transient state
     modals: ModalStates,
-    show_bbcode_toolbar: bool,
-    show_bbcode_preview: bool,
-    show_color_picker: bool,
-    color_picker_buffer: String,
-    show_find_bar: bool,
-    find_query: String,
-    right_tab: usize, // 0=Friends, 1=Members/AllFriends
-    member_filter: String,
-    member_sort: MemberSortMode,
-    member_filter_statuses: HashSet<Status>,
-    member_filter_genders: HashSet<Gender>,
-    show_member_filter_panel: bool,
-    new_group_name: String,
-    show_new_group_input: bool,
-    new_pm_group_name: String,
-    show_new_pm_group_input: bool,
-    expanded_ads: HashSet<u64>,
-    revealed_spoilers: HashSet<String>,
-    collapsed_embeds: HashSet<String>,
+    feed_cache: crate::chat::feed::FeedCache,
     #[cfg(any(debug_assertions, feature = "dev-tools"))]
     dev_tools: crate::dev_tools::DevToolsState,
 
@@ -251,14 +197,13 @@ pub struct FeatherApp {
     auto_login_triggered: bool,
     last_theme: Option<(fchat_storage::ThemeKind, u32)>,
     last_font_path: Option<Option<PathBuf>>,
-    last_saved_general_json: String,
     ime_preedit_active: bool,
     last_auto_backup_check: Instant,
     attention_requested: bool,
     last_window_title: String,
     suppress_close_confirm: bool,
     tray: Option<tray_icon::TrayIcon>,
-    last_tray_chars: Vec<String>,
+    last_tray_chars: Vec<(usize, String)>,
 }
 
 impl FeatherApp {
@@ -299,6 +244,8 @@ impl FeatherApp {
         };
 
         let initial_tab = AppTab {
+            ui: ChatUi::default(),
+            parked: None,
             id: 1,
             mode: TabMode::Login(LoginForm {
                 account: general.account.clone(),
@@ -329,43 +276,25 @@ impl FeatherApp {
 
         let (cached_eicon_as_of, cached_eicons) =
             settings_store.load_eicon_cache().unwrap_or((0, Vec::new()));
-        let initial_general_json = serde_json::to_string(&general).unwrap_or_default();
         let mut modals = ModalStates::default();
+        modals.tab_id = initial_tab.id;
         modals.font_error = init_font_err;
         let mut app = Self {
             rt,
             api,
             settings_store,
             log_store,
-            general,
+            general: Preferences::new(general),
             ad_coordinator: GlobalAdCoordinator::new(),
             shared_servers: HashMap::new(),
             images,
             emoji_cache,
-            uploader: ImageUploadManager::new(),
+            test_uploader: ImageUploadManager::new(),
             tabs: vec![initial_tab],
             active_tab_idx: 0,
             next_tab_id: 2,
             modals,
-            show_bbcode_toolbar: true,
-            show_bbcode_preview: false,
-            show_color_picker: false,
-            color_picker_buffer: String::new(),
-            show_find_bar: false,
-            find_query: String::new(),
-            right_tab: 1,
-            member_filter: String::new(),
-            member_sort: MemberSortMode::Normal,
-            member_filter_statuses: HashSet::new(),
-            member_filter_genders: HashSet::new(),
-            show_member_filter_panel: false,
-            new_group_name: String::new(),
-            show_new_group_input: false,
-            new_pm_group_name: String::new(),
-            show_new_pm_group_input: false,
-            expanded_ads: HashSet::new(),
-            revealed_spoilers: HashSet::new(),
-            collapsed_embeds: HashSet::new(),
+            feed_cache: Default::default(),
             #[cfg(any(debug_assertions, feature = "dev-tools"))]
             dev_tools: crate::dev_tools::DevToolsState::default(),
             profiles: HashMap::new(),
@@ -387,7 +316,6 @@ impl FeatherApp {
             auto_login_triggered: false,
             last_theme: Some(init_theme_key),
             last_font_path: Some(init_font_path),
-            last_saved_general_json: initial_general_json,
             ime_preedit_active: false,
             last_auto_backup_check: Instant::now() - Duration::from_secs(50),
             attention_requested: false,
@@ -405,64 +333,6 @@ impl FeatherApp {
             app.spawn_update_check(false);
         }
         app
-    }
-
-    fn spawn_new_tab(&mut self) {
-        if self.tabs.len() >= MAX_TABS {
-            return;
-        }
-        let pw = if self.general.save_login && !self.general.account.is_empty() {
-            self.settings_store
-                .load_password(&self.general.account)
-                .unwrap_or_default()
-        } else {
-            String::new()
-        };
-        let id = self.next_tab_id;
-        self.next_tab_id += 1;
-        self.tabs.push(AppTab {
-            id,
-            mode: TabMode::Login(LoginForm {
-                account: self.general.account.clone(),
-                password: pw,
-                host: if self.general.host.is_empty() {
-                    DEFAULT_WS_URL.to_string()
-                } else {
-                    self.general.host.clone()
-                },
-                save_login: self.general.save_login,
-                auto_login: self.general.auto_login,
-                logging_in: false,
-                error: None,
-            }),
-        });
-        self.active_tab_idx = self.tabs.len() - 1;
-    }
-
-    fn close_tab(&mut self, idx: usize) {
-        if idx >= self.tabs.len() {
-            return;
-        }
-        if let TabMode::Connected(mut sess) = std::mem::replace(
-            &mut self.tabs[idx].mode,
-            TabMode::Login(LoginForm {
-                account: String::new(),
-                password: String::new(),
-                host: DEFAULT_WS_URL.into(),
-                save_login: false,
-                auto_login: false,
-                logging_in: false,
-                error: None,
-            }),
-        ) {
-            sess.disconnect();
-        }
-        self.tabs.remove(idx);
-        if self.tabs.is_empty() {
-            self.spawn_new_tab();
-        } else if self.active_tab_idx >= self.tabs.len() {
-            self.active_tab_idx = self.tabs.len() - 1;
-        }
     }
 
     fn start_login(&mut self, tab_idx: usize) {
@@ -492,7 +362,6 @@ impl FeatherApp {
         self.general.host = host.clone();
         self.general.save_login = save_login;
         self.general.auto_login = auto_login;
-        self.settings_store.save_general(&self.general);
         if save_login {
             self.settings_store.save_password(&account, &password);
         } else {
@@ -568,6 +437,7 @@ impl FeatherApp {
             session.unread_notes_count = counts.unread_notes;
         }
         tab.mode = TabMode::Connected(Box::new(session));
+        self.feed_cache = Default::default();
         // Fetch own profile immediately to apply any Horizon/Rising Portrait override
         self.auto_fetched_profiles.insert(own_char.to_lowercase());
         self.fetch_profile(own_char);
@@ -649,6 +519,7 @@ impl FeatherApp {
             return;
         };
         self.loading_memos.insert(low);
+        let tab_id = self.tabs[self.active_tab_idx].id;
         let api = self.api.clone();
         let tx = self.bg_tx.clone();
         let ctx = self.egui_ctx.clone();
@@ -656,6 +527,7 @@ impl FeatherApp {
             match api.get_memo(&account, &password, &name).await {
                 Ok((target_id, note)) => {
                     let _ = tx.send(BgResult::MemoOk {
+                        tab_id,
                         name,
                         target_id,
                         note,
@@ -663,6 +535,7 @@ impl FeatherApp {
                 }
                 Err(e) => {
                     let _ = tx.send(BgResult::MemoErr {
+                        tab_id,
                         name,
                         error: e.to_string(),
                     });
@@ -677,9 +550,9 @@ impl FeatherApp {
             || self.modals.profile_history.get(self.modals.profile_history_idx) != Some(&name)
         {
             if self.modals.profile_history_idx + 1 < self.modals.profile_history.len() {
-                self.modals
+                self.modals.character
                     .profile_history
-                    .truncate(self.modals.profile_history_idx + 1);
+                    .truncate(self.modals.character.profile_history_idx + 1);
             }
             self.modals.profile_history.push(name.clone());
             if self.modals.profile_history.len() > 30 {
@@ -717,25 +590,6 @@ impl FeatherApp {
         }
         None
     }
-
-    /// Tell the image cache which eicons are pinned (global pins + every connected character's
-    /// per-character favorites) so those textures are never evicted and don't count against the
-    /// RAM cache budget.
-    fn sync_pinned_eicons_to_cache(&mut self) {
-        let mut names: Vec<String> = self.general.pinned_eicons.clone();
-        let mut seen: HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
-        for tab in &self.tabs {
-            if let TabMode::Connected(sess) = &tab.mode {
-                for name in &sess.char_settings.favorite_eicons {
-                    if seen.insert(name.to_lowercase()) {
-                        names.push(name.clone());
-                    }
-                }
-            }
-        }
-        self.images.set_pinned_eicons(&names);
-    }
-
     fn poll_background(&mut self, ctx: &egui::Context) {
         let mut any = false;
         while let Ok(msg) = self.bg_rx.try_recv() {
@@ -793,53 +647,64 @@ impl FeatherApp {
                     self.loading_profiles.remove(&name.to_lowercase());
                 }
                 BgResult::GuestbookLoaded {
+                    tab_id,
                     character_id,
                     page,
                     result,
                 } => {
-                    if self.modals.profile_guestbook.character_id == character_id
-                        && self.modals.profile_guestbook.page == page
+                    let Some(dialogs) = AppTab::dialogs_for(
+                        &mut self.tabs, &mut self.modals.character, tab_id,
+                    ) else { continue };
+                    if dialogs.profile_guestbook.character_id == character_id
+                        && dialogs.profile_guestbook.page == page
                     {
-                        self.modals.profile_guestbook.loading = false;
+                        dialogs.profile_guestbook.loading = false;
                         match result {
                             Ok(gb) => {
-                                self.modals.profile_guestbook.loaded_for =
+                                dialogs.profile_guestbook.loaded_for =
                                     Some((character_id, page));
-                                self.modals.profile_guestbook.data = Some(gb);
-                                self.modals.profile_guestbook.error = None;
+                                dialogs.profile_guestbook.data = Some(gb);
+                                dialogs.profile_guestbook.error = None;
                             }
                             Err(err) => {
-                                self.modals.profile_guestbook.error = Some(err);
+                                dialogs.profile_guestbook.error = Some(err);
                             }
                         }
                     }
                 }
                 BgResult::MemoOk {
+                    tab_id,
                     name,
                     target_id,
                     note,
                 } => {
                     let low = name.to_lowercase();
                     self.loading_memos.remove(&low);
-                    if self.modals.memo_target.eq_ignore_ascii_case(&name) {
-                        self.modals.memo_error = None;
+                    if let Some(dialogs) = AppTab::dialogs_for(
+                        &mut self.tabs, &mut self.modals.character, tab_id,
+                    ).filter(|d| d.memo_target.eq_ignore_ascii_case(&name)) {
+                        dialogs.memo_error = None;
                     }
                     self.memos.insert(low.clone(), (target_id, note.clone()));
                     if let Some(prof) = self.profiles.get_mut(&low) {
                         prof.memo = if note.is_empty() { None } else { Some(note) };
                     }
                 }
-                BgResult::MemoErr { name, error } => {
+                BgResult::MemoErr { tab_id, name, error } => {
                     tracing::warn!("Failed to load memo for {name}: {error}");
                     self.loading_memos.remove(&name.to_lowercase());
-                    if self.modals.memo_target.eq_ignore_ascii_case(&name) {
-                        self.modals.memo_error = Some(error);
+                    if let Some(dialogs) = AppTab::dialogs_for(
+                        &mut self.tabs, &mut self.modals.character, tab_id,
+                    ).filter(|d| d.memo_target.eq_ignore_ascii_case(&name)) {
+                        dialogs.memo_error = Some(error);
                     }
                 }
                 BgResult::MappingsOk(map) => {
                     self.mappings = Some(map);
                 }
                 BgResult::EIconIndexOk(data) => {
+                    // Cached picker results reference positions in the previous index.
+                    self.modals.eicon_search = Default::default();
                     self.eicon_index = data.names;
                     self.eicon_as_of = data.as_of;
                     self.eicon_syncing = false;
@@ -991,7 +856,6 @@ impl FeatherApp {
                         Ok(rep) => {
                             self.general.auto_backup.last_backup_unix =
                                 Some(chrono::Utc::now().timestamp());
-                            self.settings_store.save_general(&self.general);
                             if manual {
                                 self.modals.auto_backup_status = Some((
                                     format!(
@@ -1014,14 +878,15 @@ impl FeatherApp {
                         }
                     }
                 }
-                BgResult::PickedImageToUpload { conv_key, path } => {
+                BgResult::PickedImageToUpload { tab_id, conv_key, path } => {
+                    let Some(tab) = self.tabs.iter_mut().find(|tab| tab.id == tab_id) else { continue };
                     if let Ok(bytes) = std::fs::read(&path) {
                         let fname = path
                             .file_name()
                             .and_then(|s| s.to_str())
                             .unwrap_or("image.png")
                             .to_string();
-                        self.uploader.start_upload(
+                        tab.ui.uploader.start_upload(
                             self.rt.handle(),
                             ctx.clone(),
                             conv_key,
@@ -1052,12 +917,12 @@ impl FeatherApp {
                     match result {
                         Ok(rep) => {
                             if rep.general_settings_imported {
-                                self.general = updated_general;
+                                self.general = Preferences::new(updated_general);
                             }
                             self.modals.backup_report = Some(rep);
                             self.modals.backup_error = None;
                             // Refresh LogViewer cache so newly imported logs appear immediately
-                            self.modals.log_loaded_key.clear();
+                            self.invalidate_log_views();
                             // Reload active character settings in any connected tabs
                             for tab in &mut self.tabs {
                                 if let TabMode::Connected(sess) = &mut tab.mode {
@@ -1072,15 +937,12 @@ impl FeatherApp {
                     }
                 }
                 BgResult::CharacterFriendsLoaded {
+                    tab_id,
                     target_name,
                     target_id,
                     status_msg,
                     result,
                 } => {
-                    if self.modals.friend_modal.target_id == target_id {
-                        self.modals.friend_modal.loading = false;
-                        self.modals.friend_modal.busy = false;
-                    }
                     match result {
                         Ok((data, our_chars)) => {
                             let low = target_name.to_lowercase();
@@ -1109,16 +971,24 @@ impl FeatherApp {
                                     sess.set_character_friend(&target_name, is_char_f);
                                 }
                             }
-                            if self.modals.friend_modal.target_id == target_id {
-                                self.modals.friend_modal.data = data;
-                                self.modals.friend_modal.our_characters = our_chars;
-                                self.modals.friend_modal.status_msg =
+                            if let Some(dialogs) = AppTab::dialogs_for(
+                                &mut self.tabs, &mut self.modals.character, tab_id,
+                            ).filter(|d| d.friend_modal.target_id == target_id) {
+                                dialogs.friend_modal.loading = false;
+                                dialogs.friend_modal.busy = false;
+                                dialogs.friend_modal.data = data;
+                                dialogs.friend_modal.our_characters = our_chars;
+                                dialogs.friend_modal.status_msg =
                                     status_msg.map(|m| (m, false));
                             }
                         }
                         Err(err) => {
-                            if self.modals.friend_modal.target_id == target_id {
-                                self.modals.friend_modal.status_msg = Some((err, true));
+                            if let Some(dialogs) = AppTab::dialogs_for(
+                                &mut self.tabs, &mut self.modals.character, tab_id,
+                            ).filter(|d| d.friend_modal.target_id == target_id) {
+                                dialogs.friend_modal.loading = false;
+                                dialogs.friend_modal.busy = false;
+                                dialogs.friend_modal.status_msg = Some((err, true));
                             }
                         }
                     }
@@ -1236,28 +1106,8 @@ impl FeatherApp {
         });
     }
 
-    fn logout_active_tab(&mut self) {
-        let active_idx = self.active_tab_idx;
-        if let TabMode::Connected(mut sess) = std::mem::replace(
-            &mut self.tabs[active_idx].mode,
-            TabMode::Login(LoginForm {
-                account: self.general.account.clone(),
-                password: self
-                    .settings_store
-                    .load_password(&self.general.account)
-                    .unwrap_or_default(),
-                host: self.general.host.clone(),
-                save_login: self.general.save_login,
-                auto_login: self.general.auto_login,
-                logging_in: false,
-                error: None,
-            }),
-        ) {
-            sess.disconnect();
-        }
-    }
-
     fn execute_modal_actions(&mut self, ctx: &egui::Context, actions: Vec<ModalAction>) {
+        let tab_id = self.tabs[self.active_tab_idx].id;
         for act in actions {
             match act {
                 ModalAction::FetchProfile(name) => self.fetch_profile(name),
@@ -1272,6 +1122,7 @@ impl FeatherApp {
                                 .await
                                 .map_err(|e| e.to_string());
                             let _ = tx.send(BgResult::GuestbookLoaded {
+                                tab_id,
                                 character_id,
                                 page,
                                 result,
@@ -1325,7 +1176,6 @@ impl FeatherApp {
                             } else {
                                 self.general.pinned_eicons.push(trimmed);
                             }
-                            self.settings_store.save_general(&self.general);
                         } else if let Some(TabMode::Connected(sess)) =
                             self.tabs.get_mut(self.active_tab_idx).map(|t| &mut t.mode)
                         {
@@ -1508,26 +1358,27 @@ impl FeatherApp {
                     }
                 }
                 ModalAction::SaveGeneralSettings => {
-                    self.settings_store.save_general(&self.general);
                     let new_log_root = self
                         .general
                         .custom_log_dir
                         .clone()
                         .unwrap_or_else(default_data_dir);
-                    self.log_store = LogStore::new(new_log_root);
-                    self.modals.log_loaded_key.clear();
+                    if self.log_store.root_dir() != new_log_root {
+                        self.log_store = LogStore::new(new_log_root);
+                        self.invalidate_log_views();
+                    }
                 }
                 ModalAction::ConfirmLogout => {
                     self.logout_active_tab();
                 }
                 ModalAction::ConfirmCloseTab => {
-                    if let Some((idx, _)) = self.modals.pending_close_tab.take() {
+                    if let Some(idx) = self.modals.pending_close_tab.take().and_then(|(id, _)| self.tabs.iter().position(|tab| tab.id == id)) {
                         self.close_tab(idx);
                     }
                 }
                 ModalAction::ConfirmQuit => {
+                    self.general.flush(&self.settings_store);
                     self.suppress_close_confirm = true;
-                    self.settings_store.save_general(&self.general);
                     for tab in &mut self.tabs {
                         if let TabMode::Connected(sess) = &mut tab.mode {
                             sess.save_char_settings();
@@ -1637,7 +1488,7 @@ impl FeatherApp {
                 ModalAction::TestImageUploader(provider_override) => {
                     self.modals.uploader_test_busy = true;
                     self.modals.uploader_test_result = None;
-                    self.uploader.start_test_upload(
+                    self.test_uploader.start_test_upload(
                         self.rt.handle(),
                         ctx.clone(),
                         self.general.image_uploader.clone(),
@@ -1655,6 +1506,7 @@ impl FeatherApp {
                             .await
                         {
                             let _ = tx.send(BgResult::PickedImageToUpload {
+                                tab_id,
                                 conv_key,
                                 path: file.path().to_path_buf(),
                             });
@@ -1744,15 +1596,6 @@ impl FeatherApp {
                     self.trigger_auto_backup(ctx, true);
                 }
                 ModalAction::FetchMappings => self.fetch_mappings(),
-                ModalAction::InsertIntoInput(snippet) => {
-                    if let Some(TabMode::Connected(sess)) =
-                        self.tabs.get_mut(self.active_tab_idx).map(|t| &mut t.mode)
-                    {
-                        sess.active_conversation_mut()
-                            .entered_text_mut()
-                            .push_str(&snippet);
-                    }
-                }
                 ModalAction::SaveMemo {
                     target_name,
                     target_id,
@@ -1802,6 +1645,7 @@ impl FeatherApp {
                                 .await
                                 .map_err(|e| e.to_string());
                             let _ = tx.send(BgResult::CharacterFriendsLoaded {
+                                tab_id,
                                 target_name,
                                 target_id,
                                 status_msg: None,
@@ -1833,6 +1677,7 @@ impl FeatherApp {
                                 Err(e) => Err(e.to_string()),
                             };
                             let _ = tx.send(BgResult::CharacterFriendsLoaded {
+                                tab_id,
                                 target_name,
                                 target_id,
                                 status_msg: Some(format!("Friend request sent from {source_name}!")),
@@ -1864,6 +1709,7 @@ impl FeatherApp {
                                 Err(e) => Err(e.to_string()),
                             };
                             let _ = tx.send(BgResult::CharacterFriendsLoaded {
+                                tab_id,
                                 target_name,
                                 target_id,
                                 status_msg: Some(format!(
@@ -1896,6 +1742,7 @@ impl FeatherApp {
                                 Err(e) => Err(e.to_string()),
                             };
                             let _ = tx.send(BgResult::CharacterFriendsLoaded {
+                                tab_id,
                                 target_name,
                                 target_id,
                                 status_msg: Some("Friend request cancelled.".into()),
@@ -1926,6 +1773,7 @@ impl FeatherApp {
                                 Err(e) => Err(e.to_string()),
                             };
                             let _ = tx.send(BgResult::CharacterFriendsLoaded {
+                                tab_id,
                                 target_name,
                                 target_id,
                                 status_msg: Some("Friend request accepted!".into()),
@@ -1956,6 +1804,7 @@ impl FeatherApp {
                                 Err(e) => Err(e.to_string()),
                             };
                             let _ = tx.send(BgResult::CharacterFriendsLoaded {
+                                tab_id,
                                 target_name,
                                 target_id,
                                 status_msg: Some("Friend request ignored.".into()),
@@ -2129,7 +1978,8 @@ impl FeatherApp {
             self.modals.active = ActiveModal::QuickJump;
         }
         if find_bar {
-            self.show_find_bar = !self.show_find_bar;
+            let ui = &mut self.tabs[self.active_tab_idx].ui;
+            ui.show_find_bar = !ui.show_find_bar;
         }
         if let Some(TabMode::Connected(sess)) = self.tabs.get_mut(self.active_tab_idx).map(|t| &mut t.mode) {
             if nav_back {
@@ -2168,23 +2018,21 @@ impl eframe::App for FeatherApp {
                 crate::tray::TrayEvent::Quit => {
                     self.modals.active = ActiveModal::ConfirmQuit;
                 }
-                crate::tray::TrayEvent::FocusTab(idx) => {
-                    if self
-                        .tabs
-                        .get(idx)
-                        .is_some_and(|t| t.connected_character().is_some())
-                    {
-                        self.active_tab_idx = idx;
+                crate::tray::TrayEvent::FocusTab(tab_id) => {
+                    if let Some(idx) = self.tabs.iter().position(|tab| {
+                        tab.id == tab_id && tab.connected_character().is_some()
+                    }) {
+                        self.select_tab(idx);
                         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
                     }
                 }
             }
         }
         // Keep the tray menu in sync with connected characters.
-        let tray_chars: Vec<String> = self
+        let tray_chars: Vec<_> = self
             .tabs
             .iter()
-            .filter_map(|t| t.connected_character().map(|s| s.to_string()))
+            .filter_map(|t| t.connected_character().map(|s| (t.id, s.to_string())))
             .collect();
         if tray_chars != self.last_tray_chars {
             if let Some(tray) = &self.tray {
@@ -2274,48 +2122,16 @@ impl eframe::App for FeatherApp {
             .set_show_custom_portraits(self.general.show_custom_portraits);
         self.images
             .set_show_custom_name_colors(self.general.show_custom_name_colors);
-        self.sync_pinned_eicons_to_cache();
         self.images.poll(ctx);
         self.poll_background(ctx);
         // Poll active image uploads and insert completed links into target conversations
-        let completed_uploads = self.uploader.poll();
-        self.modals.uploader_test_busy = self.uploader.has_active_test();
-        if let Some(res) = self.uploader.last_test_result.take() {
+        self.test_uploader.poll();
+        self.modals.uploader_test_busy = self.test_uploader.has_active_test();
+        if let Some(res) = self.test_uploader.last_test_result.take() {
             self.modals.uploader_test_result = Some(res);
         }
-        for done in completed_uploads {
-            let snippet = if done.wrap_in_url_tag {
-                format!("[url={}]Image[/url]", done.url)
-            } else {
-                done.url
-            };
-            let mut inserted = false;
-            if let Some(TabMode::Connected(sess)) =
-                self.tabs.get_mut(self.active_tab_idx).map(|t| &mut t.mode)
-            {
-                if let Some(conv) = sess.conversation_mut(&done.target_conv_key) {
-                    let buf = conv.entered_text_mut();
-                    if !buf.is_empty() && !buf.ends_with(char::is_whitespace) {
-                        buf.push(' ');
-                    }
-                    buf.push_str(&snippet);
-                    inserted = true;
-                }
-            }
-            if !inserted {
-                for tab in &mut self.tabs {
-                    if let TabMode::Connected(sess) = &mut tab.mode {
-                        if let Some(conv) = sess.conversation_mut(&done.target_conv_key) {
-                            let buf = conv.entered_text_mut();
-                            if !buf.is_empty() && !buf.ends_with(char::is_whitespace) {
-                                buf.push(' ');
-                            }
-                            buf.push_str(&snippet);
-                            break;
-                        }
-                    }
-                }
-            }
+        for tab in &mut self.tabs {
+            tab.poll_uploads();
         }
         // Auto-fetch active DM partner's profile once per session so their Horizon Portrait & memo appear automatically
         if let Some(TabMode::Connected(sess)) = self.tabs.get(self.active_tab_idx).map(|t| &t.mode)
@@ -2404,6 +2220,7 @@ impl eframe::App for FeatherApp {
 
         // Top Multi-Character Tab Bar (matches Horizon's Window.vue `#window-tabs`)
         let mut close_tab_req = None;
+        let mut select_tab_req = None;
         let mut open_settings_req = false;
         let mut open_logs_req = false;
         let mut open_import_req = false;
@@ -2559,7 +2376,7 @@ impl eframe::App for FeatherApp {
                             if close_resp.clicked() {
                                 close_tab_req = Some(idx);
                             } else if frame_resp.clicked() {
-                                self.active_tab_idx = idx;
+                                select_tab_req = Some(idx);
                             }
                             if frame_resp.middle_clicked() || close_resp.middle_clicked() {
                                 close_tab_req = Some(idx);
@@ -2705,6 +2522,7 @@ impl eframe::App for FeatherApp {
             .max
             .y;
 
+        if let Some(idx) = select_tab_req { self.select_tab(idx); }
         if let Some(idx) = close_tab_req {
             let is_connected = self
                 .tabs
@@ -2712,7 +2530,7 @@ impl eframe::App for FeatherApp {
                 .is_some_and(|t| t.connected_character().is_some());
             if is_connected {
                 let name = self.tabs[idx].title();
-                self.modals.pending_close_tab = Some((idx, name));
+                self.modals.pending_close_tab = Some((self.tabs[idx].id, name));
                 self.modals.active = ActiveModal::ConfirmCloseTab;
             } else {
                 self.close_tab(idx);
@@ -2734,6 +2552,8 @@ impl eframe::App for FeatherApp {
 
         // Main Body: Login | CharacterSelect | Connected 3-column ChatView
         let active_idx = self.active_tab_idx;
+        let tab_id = self.tabs[active_idx].id;
+        crate::modals::state::set_tab_scope(ctx, tab_id);
         let is_login = matches!(self.tabs[active_idx].mode, TabMode::Login(_));
         let is_char_select = matches!(self.tabs[active_idx].mode, TabMode::CharacterSelect(_));
 
@@ -2743,21 +2563,20 @@ impl eframe::App for FeatherApp {
         let mut logout_to_chars = false;
 
         if is_login {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show(ctx, |ui| ui.push_id(tab_id, |ui| {
                 if let TabMode::Login(form) = &mut self.tabs[active_idx].mode {
                     if render_login_view(ui, form, &palette) {
                         do_login = true;
                     }
                 }
-            });
+            }));
         } else if is_char_select {
-            egui::CentralPanel::default().show(ctx, |ui| {
+            egui::CentralPanel::default().show(ctx, |ui| ui.push_id(tab_id, |ui| {
                 if let TabMode::CharacterSelect(sel) = &mut self.tabs[active_idx].mode {
                     match render_character_select(
                         ui,
                         sel,
                         &mut self.general,
-                        &self.settings_store,
                         &palette,
                         &mut self.images,
                     ) {
@@ -2768,39 +2587,22 @@ impl eframe::App for FeatherApp {
                         CharSelectAction::None => {}
                     }
                 }
-            });
+            }));
         } else {
             // Connected 3-column Horizon Chat View!
-            if let TabMode::Connected(sess) = &mut self.tabs[active_idx].mode {
+            let tab = &mut self.tabs[active_idx];
+            if let TabMode::Connected(sess) = &mut tab.mode {
                 let acts = render_chat_view(
                     ctx,
                     sess,
                     &mut self.general,
                     &palette,
                     &mut self.images,
-                    &mut self.uploader,
+                    &mut tab.ui,
                     self.rt.handle(),
                     &mut self.modals,
                     &self.memos,
-                    &mut self.show_bbcode_toolbar,
-                    &mut self.show_bbcode_preview,
-                    &mut self.show_color_picker,
-                    &mut self.color_picker_buffer,
-                    &mut self.show_find_bar,
-                    &mut self.find_query,
-                    &mut self.right_tab,
-                    &mut self.member_filter,
-                    &mut self.member_sort,
-                    &mut self.member_filter_statuses,
-                    &mut self.member_filter_genders,
-                    &mut self.show_member_filter_panel,
-                    &mut self.new_group_name,
-                    &mut self.show_new_group_input,
-                    &mut self.new_pm_group_name,
-                    &mut self.show_new_pm_group_input,
-                    &mut self.expanded_ads,
-                    &mut self.revealed_spoilers,
-                    &mut self.collapsed_embeds,
+                    &mut self.feed_cache,
                 );
                 pending_actions.extend(acts);
 
@@ -2910,7 +2712,8 @@ impl eframe::App for FeatherApp {
             self.open_settings_modal();
         }
         let modal_actions = {
-            let active_sess = match &mut self.tabs[self.active_tab_idx].mode {
+            let tab = &mut self.tabs[self.active_tab_idx];
+            let active_sess = match &mut tab.mode {
                 TabMode::Connected(s) => Some(s.as_mut()),
                 _ => None,
             };
@@ -2929,7 +2732,7 @@ impl eframe::App for FeatherApp {
                 &self.eicon_index,
                 self.eicon_syncing,
                 &self.log_store,
-                &mut self.revealed_spoilers,
+                &mut tab.ui.revealed_spoilers,
             )
         };
         pending_actions.extend(modal_actions);
@@ -3005,7 +2808,7 @@ impl eframe::App for FeatherApp {
                 });
             }
             crate::updater::UpdateModalAction::RestartNow(relaunch_path) => {
-                self.settings_store.save_general(&self.general);
+                self.general.flush(&self.settings_store);
                 for tab in &mut self.tabs {
                     if let TabMode::Connected(sess) = &mut tab.mode {
                         sess.save_char_settings();
@@ -3035,9 +2838,8 @@ impl eframe::App for FeatherApp {
             )
         {
             if let Some((hovered_name, source_order, hover_hint)) = get_hovered_character(ctx) {
-                if let Some(TabMode::Connected(sess)) =
-                    self.tabs.get(self.active_tab_idx).map(|t| &t.mode)
-                {
+                let tab = &mut self.tabs[self.active_tab_idx];
+                if let TabMode::Connected(sess) = &tab.mode {
                     render_character_hover_card(
                         ctx,
                         &hovered_name,
@@ -3048,7 +2850,7 @@ impl eframe::App for FeatherApp {
                         &self.general,
                         &palette,
                         &mut self.images,
-                        &mut self.revealed_spoilers,
+                        &mut tab.ui.revealed_spoilers,
                     );
                     hover_card_shown = true;
                 }
@@ -3085,13 +2887,7 @@ impl eframe::App for FeatherApp {
             Some(ctx.clone()),
         );
 
-        // Auto-save general_settings.json immediately whenever any preference changes
-        if let Ok(cur_json) = serde_json::to_string(&self.general) {
-            if cur_json != self.last_saved_general_json {
-                self.settings_store.save_general(&self.general);
-                self.last_saved_general_json = cur_json;
-            }
-        }
+        self.general.autosave(&self.settings_store);
     }
 }
 
@@ -3099,35 +2895,38 @@ impl eframe::App for FeatherApp {
 fn render_chat_view(
     ctx: &egui::Context,
     sess: &mut ChatSession,
-    general: &mut GeneralSettings,
+    general: &mut Preferences,
     palette: &ThemePalette,
     images: &mut ImageCache,
-    uploader: &mut ImageUploadManager,
+    chat_ui: &mut ChatUi,
     rt_handle: &tokio::runtime::Handle,
     modals: &mut ModalStates,
     memos: &HashMap<String, (u64, String)>,
-    show_bbcode_toolbar: &mut bool,
-    show_bbcode_preview: &mut bool,
-    show_color_picker: &mut bool,
-    color_picker_buffer: &mut String,
-    show_find_bar: &mut bool,
-    find_query: &mut String,
-    right_tab: &mut usize,
-    member_filter: &mut String,
-    member_sort: &mut MemberSortMode,
-    member_filter_statuses: &mut HashSet<Status>,
-    member_filter_genders: &mut HashSet<Gender>,
-    show_member_filter_panel: &mut bool,
-    new_group_name: &mut String,
-    show_new_group_input: &mut bool,
-    new_pm_group_name: &mut String,
-    show_new_pm_group_input: &mut bool,
-    expanded_ads: &mut HashSet<u64>,
-    revealed_spoilers: &mut HashSet<String>,
-    collapsed_embeds: &mut HashSet<String>,
+    feed_cache: &mut crate::chat::feed::FeedCache,
 ) -> Vec<ModalAction> {
+    let ChatUi {
+        uploader,
+        show_bbcode_toolbar,
+        chat_toolbar,
+        show_find_bar,
+        find_query,
+        right_tab,
+        member_filter,
+        member_sort,
+        member_filter_statuses,
+        member_filter_genders,
+        show_member_filter_panel,
+        new_group_name,
+        show_new_group_input,
+        new_pm_group_name,
+        show_new_pm_group_input,
+        expanded_ads,
+        revealed_spoilers,
+        collapsed_embeds,
+    } = chat_ui;
     let mut actions = Vec::new();
     clear_hovered_character(ctx);
+    let tab_id = modals.tab_id;
 
     // ─── LEFT SIDEBAR ───────────────────────────────────────────────
     egui::SidePanel::left("feather_left_sidebar")
@@ -3140,7 +2939,7 @@ fn render_chat_view(
                 .inner_margin(egui::Margin::same(8))
                 .stroke(Stroke::new(1.0_f32, palette.border)),
         )
-        .show(ctx, |ui| {
+        .show(ctx, |ui| ui.push_id(tab_id, |ui| {
             // Own Character Header (`#sidebarUserInfo` — clean borderless Horizon style)
             ui.horizontal(|ui| {
                 if general.show_avatars {
@@ -4158,7 +3957,7 @@ fn render_chat_view(
                     sess.save_char_settings();
                 }
             });
-        });
+        }));
 
     // ─── RIGHT SIDEBAR (Friends / Members / Inline Profile) ─────────
     let active_kind = sess.active_conversation().kind;
@@ -4174,7 +3973,7 @@ fn render_chat_view(
                 .inner_margin(egui::Margin::same(8))
                 .stroke(Stroke::new(1.0_f32, palette.border)),
         )
-        .show(ctx, |ui| {
+        .show(ctx, |ui| ui.push_id(tab_id, |ui| {
             let tab1_label = match active_kind {
                 ConversationKind::Channel => {
                     let total = active_chan_id
@@ -4466,7 +4265,7 @@ fn render_chat_view(
                     }
                 }
             }
-        });
+        }));
 
     // ─── MAIN CONVERSATION AREA ─────────────────────────────────────
     egui::CentralPanel::default()
@@ -4475,8 +4274,9 @@ fn render_chat_view(
                 .fill(palette.body_bg)
                 .inner_margin(egui::Margin::same(10)),
         )
-        .show(ctx, |ui| {
+        .show(ctx, |ui| ui.push_id(tab_id, |ui| {
             let conv_key = sess.selected_key.clone();
+            feed_cache.begin_view(&sess.own_character, &conv_key, general);
             let conv_kind = sess.active_conversation().kind;
             let conv_name = sess.active_conversation().name.clone();
             let conv_chan_id = sess.active_conversation().channel_id.clone();
@@ -4742,13 +4542,10 @@ fn render_chat_view(
                                         // Custom status directly below the name (full width, BBCode + hover preview).
                                         // Collapsible so a very long status message doesn't inflate the header.
                                         if status_open {
-                                            let status_info = sess.with_character(partner, |c| (c.status, c.status_text.clone()));
-                                            if let Some((st, status_txt)) = status_info {
-                                                if !status_txt.is_empty() {
-                                                    let st_parser = BBCodeParser::chat()
-                                                        .with_disallowed(general.disallowed_tags.clone());
-                                                    let st_nodes = st_parser.parse(&status_txt);
-                                                    let chars = sess.characters_read();
+                                            let chars = sess.characters_read();
+                                            if let Some(character) = chars.get(&partner.to_lowercase()) {
+                                                if !character.status_text.is_empty() {
+                                                    let status = feed_cache.header(&character.status_text);
                                                     let mut rctx = BBCodeRenderCtx {
                                                         palette,
                                                         colorblind: general.colorblind_mode,
@@ -4765,12 +4562,12 @@ fn render_chat_view(
                                                         pinned_eicons: &general.pinned_eicons,
                                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                                                     };
-                                                    if let Some(act) = render_bbcode(ui, &st_nodes, &mut rctx) {
+                                                    if let Some(act) = status.render(ui, &mut rctx) {
                                                         push_bbcode_action(act, &mut actions);
                                                     }
                                                 } else {
                                                     ui.label(
-                                                        RichText::new(st.display_name())
+                                                        RichText::new(character.status.display_name())
                                                             .small()
                                                             .color(palette.text_muted),
                                                     );
@@ -4963,15 +4760,13 @@ fn render_chat_view(
                     // Expandable Channel Description Panel
                     if conv_kind == ConversationKind::Channel && sess.active_conversation().show_description {
                         if let Some(cid) = &conv_chan_id {
-                            if let Some(desc) = sess.channels.get(&cid.to_lowercase()).map(|c| c.description.clone()) {
+                            if let Some(desc) = sess.channels.get(&cid.to_lowercase()).map(|c| c.description.as_str()) {
                                 ui.separator();
                                 ScrollArea::vertical()
                                     .max_height(150.0)
                                     .drag_to_scroll(false)
                                     .show(ui, |ui| {
-                                    let parser = BBCodeParser::chat()
-                                        .with_disallowed(general.disallowed_tags.clone());
-                                    let nodes = parser.parse(&desc);
+                                    let description = feed_cache.header(desc);
                                     let chars = sess.characters_read();
                                     let mut rctx = BBCodeRenderCtx {
                                         palette,
@@ -4989,7 +4784,7 @@ fn render_chat_view(
                                         pinned_eicons: &general.pinned_eicons,
                                         char_pinned_eicons: &sess.char_settings.favorite_eicons,
                                     };
-                                    if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
+                                    if let Some(act) = description.render(ui, &mut rctx) {
                                         push_bbcode_action(act, &mut actions);
                                     }
                                 });
@@ -5069,267 +4864,22 @@ fn render_chat_view(
             };
             let target_input_h = (measured_text_h + 28.0).clamp(base_input_h, max_input_h);
             let input_box_h = ctx.animate_value_with_time(
-                egui::Id::new(("chat_input_box_h", &conv_key)),
+                modals.widget_id(("chat_input_box_h", &conv_key)),
                 target_input_h,
                 0.08,
             );
 
             let bottom_reserved = 54.0
                 + input_box_h
-                + if *show_bbcode_preview { 64.0 } else { 0.0 }
-                + if *show_color_picker { 68.0 } else { 0.0 };
+                + if chat_toolbar.preview { 64.0 } else { 0.0 }
+                + if chat_toolbar.picking_color() { 68.0 } else { 0.0 };
             let feed_height = (ui.available_height() - bottom_reserved).max(120.0);
 
-            let messages_snapshot: Vec<ChatMessage> = sess
-                .active_conversation()
-                .visible_messages()
-                .iter()
-                .cloned()
-                .collect();
-            let last_read_id = sess.active_conversation().last_read_id;
-            let parser = BBCodeParser::chat().with_disallowed(general.disallowed_tags.clone());
-            let find_low = find_query.to_lowercase();
-
-            crate::chat_overlays::track_conversation_switch(
-                ctx,
-                &sess.own_character,
-                &conv_key,
-                conv_kind,
+            let modal_open = modals.active != ActiveModal::None || modals.media_lightbox_url.is_some();
+            crate::chat::feed::show(
+                ui, feed_cache, sess, general, palette, images, feed_height, find_query,
+                modal_open, expanded_ads, revealed_spoilers, collapsed_embeds, &mut actions,
             );
-            let force_scroll_bottom = crate::chat_overlays::take_scroll_to_bottom(
-                ctx,
-                &sess.own_character,
-                &conv_key,
-            );
-
-            let scroll_reserve = ui.spacing().scroll.bar_width
-                + ui.spacing().scroll.bar_inner_margin
-                + ui.spacing().scroll.bar_outer_margin
-                + 6.0;
-            let feed_inner_w = (ui.available_width() - scroll_reserve).max(200.0);
-            let viewport_top_y = ui.cursor().min.y;
-            let mut anchor_tracker: Option<crate::chat_overlays::ScrollAnchorTracker> = None;
-
-            let scroll_out = ScrollArea::vertical()
-                .id_salt(format!("msg_scroll:{}:{conv_key}", sess.own_character))
-                .max_height(feed_height)
-                .stick_to_bottom(true)
-                .drag_to_scroll(false)
-                .auto_shrink([false, false])
-                .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
-                .show(ui, |ui| {
-                    // Strictly lock inner feed width so BBCode/eicons never cause reflow jitter
-                    ui.set_min_width(feed_inner_w);
-                    ui.set_max_width(feed_inner_w);
-
-                    let mut tracker = crate::chat_overlays::ScrollAnchorTracker::begin(
-                        ctx,
-                        &sess.own_character,
-                        &conv_key,
-                        ui.min_rect().min.y,
-                        viewport_top_y,
-                    );
-
-                    let mut groups: Vec<Vec<&ChatMessage>> = Vec::new();
-                    let can_group_mode =
-                        general.layout_mode == ChatLayoutMode::Modern && general.message_grouping;
-
-                    for msg in &messages_snapshot {
-                        if msg.msg_type == LogMessageType::Ad && general.is_vanished(&msg.sender) {
-                            continue;
-                        }
-                        if !find_low.is_empty()
-                            && !msg.text.to_lowercase().contains(&find_low)
-                            && !msg.sender.to_lowercase().contains(&find_low)
-                        {
-                            continue;
-                        }
-
-                        let fuse_with_prev = can_group_mode
-                            && matches!(
-                                msg.msg_type,
-                                LogMessageType::Message | LogMessageType::Action
-                            )
-                            && !msg.sender.is_empty()
-                            && groups
-                                .last()
-                                .and_then(|g| g.last().copied())
-                                .map(|prev| {
-                                    last_read_id != Some(prev.id)
-                                        && prev.msg_type == msg.msg_type
-                                        && prev.sender == msg.sender
-                                        && prev.is_highlight == msg.is_highlight
-                                        && prev.is_own == msg.is_own
-                                        && prev.time.with_timezone(&Local).date_naive()
-                                            == msg.time.with_timezone(&Local).date_naive()
-                                })
-                                .unwrap_or(false);
-
-                        if fuse_with_prev {
-                            groups.last_mut().unwrap().push(msg);
-                        } else {
-                            groups.push(vec![msg]);
-                        }
-                    }
-
-                    let today = Local::now().date_naive();
-                    let show_date_dividers = conv_kind != ConversationKind::Console;
-                    let mut prev_date: Option<chrono::NaiveDate> = None;
-                    let mut prev_sender: Option<&str> = None;
-                    let mut just_drew_last_read = false;
-                    let viewport_bot_y = viewport_top_y + feed_height;
-                    for (group_idx, group) in groups.iter().enumerate() {
-                        let mut drew_date_divider = false;
-                        if show_date_dividers {
-                            if let Some(first) = group.first() {
-                                let msg_date = first.time.with_timezone(&Local).date_naive();
-                                let crossed_date = prev_date.is_some_and(|d| d != msg_date);
-                                let first_non_today = prev_date.is_none() && msg_date != today;
-                                if crossed_date || first_non_today {
-                                    crate::chat_overlays::render_date_divider(
-                                        ui, msg_date, today, palette,
-                                    );
-                                    drew_date_divider = true;
-                                }
-                                prev_date = Some(msg_date);
-                            }
-                        }
-                        if let Some(first) = group.first() {
-                            let is_user_msg =
-                                first.msg_type != LogMessageType::Event && !first.sender.is_empty();
-                            if general.show_user_message_dividers
-                                && conv_kind != ConversationKind::Console
-                                && is_user_msg
-                                && !drew_date_divider
-                                && !just_drew_last_read
-                            {
-                                if let Some(prev_s) = prev_sender {
-                                    if !prev_s.eq_ignore_ascii_case(&first.sender) {
-                                        let w = ui.available_width();
-                                        let (rect, _) = ui.allocate_exact_size(
-                                            Vec2::new(w, 6.0),
-                                            Sense::hover(),
-                                        );
-                                        let y = rect.center().y;
-                                        let line_col = Color32::from_rgba_unmultiplied(
-                                            palette.border.r(),
-                                            palette.border.g(),
-                                            palette.border.b(),
-                                            if palette.dark { 150 } else { 180 },
-                                        );
-                                        ui.painter().line_segment(
-                                            [
-                                                egui::pos2(rect.min.x + 8.0, y),
-                                                egui::pos2(rect.max.x - 8.0, y),
-                                            ],
-                                            Stroke::new(1.0_f32, line_col),
-                                        );
-                                    }
-                                }
-                            }
-                            prev_sender = if is_user_msg {
-                                Some(first.sender.as_str())
-                            } else {
-                                None
-                            };
-                        }
-                        just_drew_last_read = false;
-
-                        let group_top_y = ui.cursor().min.y;
-                        let is_visible = group_top_y >= viewport_top_y - 400.0
-                            && group_top_y <= viewport_bot_y + 120.0;
-                        let prio = if is_visible {
-                            100_000_u32.saturating_add(group_idx as u32)
-                        } else {
-                            group_idx as u32
-                        };
-                        images.set_fetch_priority(prio);
-
-                        render_chat_message_group(
-                            ui,
-                            group,
-                            today,
-                            conv_kind == ConversationKind::Private,
-                            conv_kind == ConversationKind::Console,
-                            &parser,
-                            sess,
-                            general,
-                            palette,
-                            images,
-                            expanded_ads,
-                            revealed_spoilers,
-                            collapsed_embeds,
-                            &mut actions,
-                        );
-                        let group_bot_y = ui.cursor().min.y;
-                        if let Some(first) = group.first() {
-                            tracker.observe_group(first.id, group_top_y, group_bot_y);
-                        }
-
-                        if group
-                            .last()
-                            .map(|m| last_read_id == Some(m.id))
-                            .unwrap_or(false)
-                        {
-                            ui.add(egui::Separator::default().spacing(4.0));
-                            just_drew_last_read = true;
-                        }
-                    }
-                    images.reset_fetch_priority();
-                    // Reserve bottom dead space below the newest message for breathing room
-                    // and the gradient typing indicator bar in DMs.
-                    ui.add_space(crate::chat::widgets::CHAT_BOTTOM_DEAD_SPACE);
-                    if force_scroll_bottom {
-                        ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
-                    }
-                    anchor_tracker = Some(tracker);
-                });
-
-            ui.separator();
-
-            // 3. Floating Overlays (Scroll-to-Bottom Button + DM Typing Indicator)
-            let modal_open =
-                modals.active != ActiveModal::None || modals.media_lightbox_url.is_some();
-            let max_scroll_y =
-                (scroll_out.content_size.y - scroll_out.inner_rect.height()).max(0.0);
-            let dist_from_bottom = (max_scroll_y - scroll_out.state.offset.y).max(0.0);
-            if let Some(tracker) = anchor_tracker {
-                tracker.finish(
-                    ctx,
-                    scroll_out.id,
-                    scroll_out.state,
-                    max_scroll_y,
-                    dist_from_bottom,
-                    force_scroll_bottom,
-                );
-            }
-            if crate::chat_overlays::render_scroll_to_bottom_button(
-                ctx,
-                &sess.own_character,
-                &conv_key,
-                scroll_out.inner_rect,
-                dist_from_bottom,
-                modal_open,
-                palette,
-            ) {
-                crate::chat_overlays::request_scroll_to_bottom(
-                    ctx,
-                    &sess.own_character,
-                    &conv_key,
-                    2,
-                );
-            }
-            if conv_kind == ConversationKind::Private {
-                crate::chat::widgets::render_typing_gradient_bar(
-                    ctx,
-                    &conv_key,
-                    &conv_name,
-                    sess.active_conversation().typing_status,
-                    scroll_out.inner_rect,
-                    modal_open,
-                    palette,
-                );
-            }
             if let Some(info) = sess.active_conversation().info_text.clone() {
                 ui.horizontal(|ui| {
                     ui.colored_label(palette.accent_hover, info);
@@ -5348,7 +4898,7 @@ fn render_chat_view(
             }
 
             // 4. BBCode Keyboard Shortcuts, Ctrl+D Color Autocomplete, & Icon Formatting Toolbar
-            let text_edit_id = egui::Id::new(format!("chat_input:{conv_key}"));
+            let text_edit_id = eicon::chat_id(modals, &conv_key);
             crate::chat_overlays::apply_pending_input_focus(
                 ctx,
                 &sess.own_character,
@@ -5358,216 +4908,11 @@ fn render_chat_view(
                 text_edit_id,
             );
             let mut input_changed = false;
-            let mut apply_color_choice: Option<BBCodeColor> = None;
-            let mut wrap_tag: Option<(&str, &str)> = None;
-
-            // Handle Ctrl+D color type-to-autocomplete mode (consumes keys before TextEdit)
-            if *show_color_picker {
-                let mut close_picker = false;
-                let mut enter_pick = false;
-                let mut typed_chars = Vec::new();
-                let mut backspace = false;
-
-                ctx.input_mut(|i| {
-                    if i.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
-                        close_picker = true;
-                    }
-                    if i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace) {
-                        backspace = true;
-                    }
-                    if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
-                        enter_pick = true;
-                    }
-                    i.events.retain(|ev| match ev {
-                        egui::Event::Text(s) => {
-                            for ch in s.chars() {
-                                if ch.is_ascii_alphabetic() {
-                                    typed_chars.push(ch.to_ascii_lowercase());
-                                }
-                            }
-                            false
-                        }
-                        _ => true,
-                    });
-                });
-
-                if close_picker {
-                    *show_color_picker = false;
-                    color_picker_buffer.clear();
-                    ctx.memory_mut(|m| m.request_focus(text_edit_id));
-                } else {
-                    if backspace {
-                        color_picker_buffer.pop();
-                    }
-                    for ch in typed_chars {
-                        color_picker_buffer.push(ch);
-                    }
-                    let prefix = color_picker_buffer.to_ascii_lowercase();
-                    let matches: Vec<BBCodeColor> = BBCodeColor::ALL
-                        .iter()
-                        .copied()
-                        .filter(|c| prefix.is_empty() || c.as_str().starts_with(&prefix))
-                        .collect();
-
-                    if !prefix.is_empty() {
-                        if matches.len() == 1 {
-                            apply_color_choice = Some(matches[0]);
-                        } else if let Some(&exact) = matches.iter().find(|c| c.as_str() == prefix) {
-                            apply_color_choice = Some(exact);
-                        } else if enter_pick {
-                            if let Some(&first) = matches.first() {
-                                apply_color_choice = Some(first);
-                            }
-                        }
-                    } else if enter_pick {
-                        if let Some(&first) = matches.first() {
-                            apply_color_choice = Some(first);
-                        }
-                    }
-                }
-            } else if modals.active == ActiveModal::None
-                && ctx.memory(|m| m.has_focus(text_edit_id))
-            {
-                // Horizon BBCode keyboard shortcuts (Ctrl/Cmd + key)
-                let mut open_color = false;
-                let mut open_eicon = false;
-                let mut toggle_preview = false;
-                ctx.input_mut(|i| {
-                    let cmd_only = egui::Modifiers::COMMAND;
-                    let cmd_shift = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
-                    if i.consume_key(cmd_shift, egui::Key::P) {
-                        toggle_preview = true;
-                    } else if i.consume_key(cmd_only, egui::Key::B) {
-                        wrap_tag = Some(("[b]", "[/b]"));
-                    } else if i.consume_key(cmd_only, egui::Key::I) {
-                        wrap_tag = Some(("[i]", "[/i]"));
-                    } else if i.consume_key(cmd_only, egui::Key::U) {
-                        wrap_tag = Some(("[u]", "[/u]"));
-                    } else if i.consume_key(cmd_only, egui::Key::S) {
-                        wrap_tag = Some(("[s]", "[/s]"));
-                    } else if i.consume_key(cmd_only, egui::Key::D) {
-                        open_color = true;
-                    } else if i.consume_key(cmd_only, egui::Key::ArrowUp) {
-                        wrap_tag = Some(("[sup]", "[/sup]"));
-                    } else if i.consume_key(cmd_only, egui::Key::ArrowDown) {
-                        wrap_tag = Some(("[sub]", "[/sub]"));
-                    } else if i.consume_key(cmd_only, egui::Key::L) {
-                        wrap_tag = Some(("[url=]", "[/url]"));
-                    } else if i.consume_key(cmd_only, egui::Key::R) {
-                        wrap_tag = Some(("[user]", "[/user]"));
-                    } else if i.consume_key(cmd_only, egui::Key::O) {
-                        wrap_tag = Some(("[icon]", "[/icon]"));
-                    } else if i.consume_key(cmd_only, egui::Key::E) {
-                        open_eicon = true;
-                    } else if i.consume_key(cmd_only, egui::Key::K) {
-                        wrap_tag = Some(("[spoiler]", "[/spoiler]"));
-                    } else if i.consume_key(cmd_only, egui::Key::N) {
-                        wrap_tag = Some(("[noparse]", "[/noparse]"));
-                    }
-                });
-                if toggle_preview {
-                    *show_bbcode_preview = !*show_bbcode_preview;
-                }
-                if open_color {
-                    *show_color_picker = true;
-                    color_picker_buffer.clear();
-                }
-                if open_eicon {
-                    modals.active = ActiveModal::EIconPicker;
-                }
-            }
-
-            // Color Autocomplete Popover (opens above toolbar via Ctrl+D or Eyedropper button)
-            if *show_color_picker {
-                let prefix = color_picker_buffer.to_ascii_lowercase();
-                let matches: Vec<BBCodeColor> = BBCodeColor::ALL
-                    .iter()
-                    .copied()
-                    .filter(|c| prefix.is_empty() || c.as_str().starts_with(&prefix))
-                    .collect();
-
-                egui::Frame::new()
-                    .fill(palette.panel_bg)
-                    .stroke(Stroke::new(1.0_f32, palette.accent))
-                    .corner_radius(6.0)
-                    .inner_margin(egui::Margin::symmetric(10, 6))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            if prefix.is_empty() {
-                                ui.label(
-                                    RichText::new("🎨 Pick a color or start typing (e.g. r=red, blu=blue, pu=purple) • Esc to cancel")
-                                        .small()
-                                        .color(palette.text_muted),
-                                );
-                            } else if matches.is_empty() {
-                                ui.label(
-                                    RichText::new(format!("No color matches \"{prefix}\" (Backspace to edit)"))
-                                        .small()
-                                        .color(palette.danger),
-                                );
-                            } else {
-                                ui.label(
-                                    RichText::new(format!("Color: \"{prefix}\" →"))
-                                        .small()
-                                        .strong()
-                                        .color(palette.text_primary),
-                                );
-                                for m in &matches {
-                                    let (r, g, b) = m.rgb(palette.dark);
-                                    if ui
-                                        .small_button(
-                                            RichText::new(m.as_str())
-                                                .strong()
-                                                .color(Color32::from_rgb(r, g, b)),
-                                        )
-                                        .clicked()
-                                    {
-                                        apply_color_choice = Some(*m);
-                                    }
-                                }
-                            }
-                            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                if ui.small_button("×").clicked() {
-                                    *show_color_picker = false;
-                                    color_picker_buffer.clear();
-                                    ctx.memory_mut(|m| m.request_focus(text_edit_id));
-                                }
-                            });
-                        });
-                        ui.add_space(4.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing.x = 5.0;
-                            for c in BBCodeColor::ALL {
-                                let is_match = prefix.is_empty() || c.as_str().starts_with(&prefix);
-                                let (r, g, b) = c.rgb(palette.dark);
-                                let fill = if is_match {
-                                    Color32::from_rgb(r, g, b)
-                                } else {
-                                    Color32::from_rgba_unmultiplied(r, g, b, 45)
-                                };
-                                let (rect, resp) = ui
-                                    .allocate_exact_size(Vec2::splat(22.0), Sense::click());
-                                let resp = resp.on_hover_text(c.as_str());
-                                let stroke = if resp.hovered() || (!prefix.is_empty() && is_match) {
-                                    Stroke::new(2.0_f32, Color32::WHITE)
-                                } else {
-                                    Stroke::new(1.0_f32, palette.border)
-                                };
-                                ui.painter().rect(
-                                    rect,
-                                    4.0,
-                                    fill,
-                                    stroke,
-                                    egui::StrokeKind::Inside,
-                                );
-                                if resp.clicked() {
-                                    apply_color_choice = Some(c);
-                                }
-                            }
-                        });
-                    });
-                ui.add_space(4.0);
-            }
+            let mut formatting = if modal_open {
+                None
+            } else {
+                chat_toolbar.begin(ui, text_edit_id, palette, false)
+            };
 
             let is_sending_ads = conv_kind == ConversationKind::Channel && sess.active_conversation().is_sending_ads;
             let max_bytes = match conv_kind {
@@ -5600,185 +4945,7 @@ fn render_chat_view(
                 }
 
                 if *show_bbcode_toolbar {
-                    if toolbar_glyph_button(
-                        ui,
-                        RichText::new("B").strong().size(14.5).color(hov_fg),
-                        "Bold (Ctrl+B)",
-                        hov_bg,
-                    )
-                    .clicked()
-                    {
-                        wrap_tag = Some(("[b]", "[/b]"));
-                    }
-                    if toolbar_glyph_button(
-                        ui,
-                        RichText::new("I").italics().size(14.5).color(hov_fg),
-                        "Italic (Ctrl+I)",
-                        hov_bg,
-                    )
-                    .clicked()
-                    {
-                        wrap_tag = Some(("[i]", "[/i]"));
-                    }
-                    if toolbar_glyph_button(
-                        ui,
-                        RichText::new("U").underline().size(14.0).color(hov_fg),
-                        "Underline (Ctrl+U)",
-                        hov_bg,
-                    )
-                    .clicked()
-                    {
-                        wrap_tag = Some(("[u]", "[/u]"));
-                    }
-                    if toolbar_glyph_button(
-                        ui,
-                        RichText::new("S").strikethrough().size(14.0).color(hov_fg),
-                        "Strikethrough (Ctrl+S)",
-                        hov_bg,
-                    )
-                    .clicked()
-                    {
-                        wrap_tag = Some(("[s]", "[/s]"));
-                    }
-                    if toolbar_icon_button(
-                        ui,
-                        IconKind::Eyedropper,
-                        "Text Color (Ctrl+D — type to autocomplete)",
-                        *show_color_picker,
-                        rest,
-                        hov_bg,
-                        palette.accent,
-                        hov_fg,
-                    )
-                    .clicked()
-                    {
-                        *show_color_picker = !*show_color_picker;
-                        color_picker_buffer.clear();
-                    }
-                    if toolbar_glyph_button(
-                        ui,
-                        RichText::new("x²").size(13.0).color(rest),
-                        "Superscript (Ctrl+Up)",
-                        hov_bg,
-                    )
-                    .clicked()
-                    {
-                        wrap_tag = Some(("[sup]", "[/sup]"));
-                    }
-                    if toolbar_glyph_button(
-                        ui,
-                        RichText::new("x₂").size(13.0).color(rest),
-                        "Subscript (Ctrl+Down)",
-                        hov_bg,
-                    )
-                    .clicked()
-                    {
-                        wrap_tag = Some(("[sub]", "[/sub]"));
-                    }
-
-                    ui.separator();
-
-                    if toolbar_icon_button(
-                        ui,
-                        IconKind::Link,
-                        "Insert URL (Ctrl+L)",
-                        false,
-                        rest,
-                        hov_bg,
-                        palette.accent,
-                        hov_fg,
-                    )
-                    .clicked()
-                    {
-                        wrap_tag = Some(("[url=]", "[/url]"));
-                    }
-                    if toolbar_icon_button(
-                        ui,
-                        IconKind::User,
-                        "Character Link [user] (Ctrl+R)",
-                        false,
-                        rest,
-                        hov_bg,
-                        palette.accent,
-                        hov_fg,
-                    )
-                    .clicked()
-                    {
-                        wrap_tag = Some(("[user]", "[/user]"));
-                    }
-                    if toolbar_icon_button(
-                        ui,
-                        IconKind::UserCircle,
-                        "Character Avatar [icon] (Ctrl+O)",
-                        false,
-                        rest,
-                        hov_bg,
-                        palette.accent,
-                        hov_fg,
-                    )
-                    .clicked()
-                    {
-                        wrap_tag = Some(("[icon]", "[/icon]"));
-                    }
-                    if toolbar_icon_button(
-                        ui,
-                        IconKind::Smile,
-                        "EIcon Picker (Ctrl+E)",
-                        false,
-                        rest,
-                        hov_bg,
-                        palette.accent,
-                        hov_fg,
-                    )
-                    .clicked()
-                    {
-                        modals.active = ActiveModal::EIconPicker;
-                    }
-                    if toolbar_icon_button(
-                        ui,
-                        IconKind::EyeSlash,
-                        "Spoiler (Ctrl+K)",
-                        false,
-                        rest,
-                        hov_bg,
-                        palette.accent,
-                        hov_fg,
-                    )
-                    .clicked()
-                    {
-                        wrap_tag = Some(("[spoiler]", "[/spoiler]"));
-                    }
-                    if toolbar_icon_button(
-                        ui,
-                        IconKind::Ban,
-                        "No-Parse (Ctrl+N)",
-                        false,
-                        rest,
-                        hov_bg,
-                        palette.accent,
-                        hov_fg,
-                    )
-                    .clicked()
-                    {
-                        wrap_tag = Some(("[noparse]", "[/noparse]"));
-                    }
-
-                    ui.separator();
-
-                    if toolbar_icon_button(
-                        ui,
-                        IconKind::Eye,
-                        "Toggle BBCode Preview (Ctrl+Shift+P)",
-                        *show_bbcode_preview,
-                        rest,
-                        hov_bg,
-                        palette.accent,
-                        hov_fg,
-                    )
-                    .clicked()
-                    {
-                        *show_bbcode_preview = !*show_bbcode_preview;
-                    }
+                    formatting = chat_toolbar.buttons(ui, palette).or(formatting);
                     if toolbar_icon_button(
                         ui,
                         IconKind::HelpCircle,
@@ -5849,40 +5016,24 @@ fn render_chat_view(
                 });
             });
 
-            // Apply chosen color or BBCode tag wrapping selection cleanly
-            if let Some(color) = apply_color_choice {
-                let open = format!("[color={}]", color.as_str());
-                wrap_selection_with_bbcode(
-                    ctx,
-                    text_edit_id,
-                    sess.active_conversation_mut().entered_text_mut(),
-                    &open,
-                    "[/color]",
+            if let Some(action) = formatting {
+                let result = chat_toolbar.apply(
+                    ctx, text_edit_id, sess.active_conversation_mut().entered_text_mut(), action,
                 );
-                *show_color_picker = false;
-                color_picker_buffer.clear();
-                input_changed = true;
-            }
-            if let Some((open_t, close_t)) = wrap_tag {
-                wrap_selection_with_bbcode(
-                    ctx,
-                    text_edit_id,
-                    sess.active_conversation_mut().entered_text_mut(),
-                    open_t,
-                    close_t,
-                );
-                input_changed = true;
+                input_changed = result.changed;
+                if result.open_picker {
+                    eicon::open(modals);
+                }
             }
 
-            if *show_bbcode_preview {
-                let preview_text = sess.active_conversation().entered_text().to_string();
+            if chat_toolbar.preview {
+                let preview = feed_cache.preview(sess.active_conversation().entered_text());
                 egui::Frame::new()
                     .fill(palette.panel_bg)
                     .inner_margin(egui::Margin::symmetric(8, 4))
                     .corner_radius(4.0)
                     .show(ui, |ui| {
                         ScrollArea::vertical().max_height(52.0).show(ui, |ui| {
-                            let nodes = parser.parse(&preview_text);
                             let chars = sess.characters_read();
                             let mut rctx = BBCodeRenderCtx {
                                 palette,
@@ -5900,7 +5051,7 @@ fn render_chat_view(
                                 pinned_eicons: &general.pinned_eicons,
                                         char_pinned_eicons: &sess.char_settings.favorite_eicons,
                             };
-                            let _ = render_bbcode(ui, &nodes, &mut rctx);
+                            let _ = preview.render(ui, &mut rctx);
                         });
                     });
             }
@@ -6110,7 +5261,7 @@ fn render_chat_view(
                     }
                 }
             }
-            let enter_only = !*show_color_picker
+            let enter_only = !chat_toolbar.picking_color()
                 && general.enter_send
                 && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
 
@@ -6137,66 +5288,12 @@ fn render_chat_view(
                         .max_height((rem_h - 14.0).max(56.0))
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
-                            let spellcheck_on =
-                                general.spellcheck_enabled && conv_kind != ConversationKind::Console;
-                            let custom_dict_snap = general.custom_dictionary.clone();
-                            let mut layouter = |ui: &egui::Ui, text: &str, wrap_width: f32| {
-                                let active_cursor = crate::spellcheck::active_edit_cursor(
-                                    ui.ctx(),
-                                    text_edit_id,
-                                    text,
-                                );
-                                let job = crate::spellcheck::build_spellcheck_layout_job(
-                                    ui,
-                                    text,
-                                    wrap_width,
-                                    palette,
-                                    spellcheck_on,
-                                    &custom_dict_snap,
-                                    active_cursor,
-                                );
-                                ui.fonts(|f| f.layout_job(job))
-                            };
                             let buf = sess.active_conversation_mut().entered_text_mut();
-                            let return_key = if general.enter_send {
-                                Some(egui::KeyboardShortcut::new(
-                                    egui::Modifiers::SHIFT,
-                                    egui::Key::Enter,
-                                ))
-                            } else {
-                                Some(egui::KeyboardShortcut::new(
-                                    egui::Modifiers::NONE,
-                                    egui::Key::Enter,
-                                ))
-                            };
-                            let output = egui::TextEdit::multiline(buf)
-                                .id(text_edit_id)
-                                .frame(false)
-                                .desired_width(input_inner_w)
-                                .min_size(Vec2::new(input_inner_w, (rem_h - 16.0).max(54.0)))
-                                .return_key(return_key)
-                                .layouter(&mut layouter)
-                                .hint_text(if conv_kind == ConversationKind::Console {
-                                    "Type a /command (e.g. /join Frontpage, /uptime)..."
-                                } else if is_sending_ads {
-                                    "Write your Roleplay Ad (LRP)..."
-                                } else {
-                                    "Type a message or /command..."
-                                })
-                                .show(ui);
-
-                            if crate::spellcheck::attach_text_edit_context_menu(
-                                ctx,
-                                &output,
-                                buf,
-                                spellcheck_on,
-                                &mut general.custom_dictionary,
-                                true,
-                            ) {
-                                input_changed = true;
-                            }
-
-                            let resp = output.response;
+                            let resp = crate::bbcode::editor::Input::Chat {
+                                size: Vec2::new(input_inner_w, (rem_h - 16.0).max(54.0)),
+                                console: conv_kind == ConversationKind::Console,
+                                sending_ads: is_sending_ads,
+                            }.show(ui, text_edit_id, buf, general, palette);
                             if resp.changed() {
                                 input_changed = true;
                             }
@@ -6252,7 +5349,7 @@ fn render_chat_view(
             if should_send {
                 sess.send_input(&conv_key, general);
             }
-        });
+        }));
 
     actions
 }
@@ -6371,537 +5468,7 @@ fn render_console_card(
     resp
 }
 
-#[allow(clippy::too_many_arguments)]
-fn render_chat_message_group(
-    ui: &mut egui::Ui,
-    group: &[&ChatMessage],
-    today: chrono::NaiveDate,
-    is_dm: bool,
-    is_console: bool,
-    parser: &BBCodeParser,
-    sess: &ChatSession,
-    general: &GeneralSettings,
-    palette: &ThemePalette,
-    images: &mut ImageCache,
-    expanded_ads: &mut HashSet<u64>,
-    revealed_spoilers: &mut HashSet<String>,
-    collapsed_embeds: &mut HashSet<String>,
-    actions: &mut Vec<ModalAction>,
-) {
-    let Some(&first) = group.first() else {
-        return;
-    };
-
-    let first_ts = crate::chat_overlays::format_message_timestamp(
-        first.time.with_timezone(&Local),
-        today,
-        general.use_12_hour_time,
-        general.show_seconds,
-    );
-
-    let bg = if first.msg_type == LogMessageType::Warn || first.msg_type == LogMessageType::Bcast {
-        palette.warn_bg
-    } else if first.is_highlight {
-        palette.highlight_bg
-    } else if first.msg_type == LogMessageType::Ad {
-        palette.ad_bg
-    } else if first.is_own {
-        palette.own_msg_bg
-    } else if is_console {
-        palette.panel_bg
-    } else {
-        Color32::TRANSPARENT
-    };
-    let card_stroke = if is_console {
-        Stroke::new(1.0_f32, palette.border)
-    } else {
-        Stroke::NONE
-    };
-    let card_margin = if is_console {
-        egui::Margin::symmetric(10, 6)
-    } else {
-        egui::Margin::symmetric(8, 4)
-    };
-
-    let chars = sess.characters_read();
-    let (partner_is_friend, partner_is_bookmarked) = if is_dm {
-        sess.active_conversation()
-            .partner
-            .as_deref()
-            .map(|p| {
-                let ch = chars.get(&p.to_lowercase());
-                let is_friend =
-                    sess.is_character_friend(p) || ch.map(|c| c.is_friend).unwrap_or(false);
-                let is_bookmarked = ch.map(|c| c.is_bookmarked).unwrap_or(false);
-                (is_friend, is_bookmarked)
-            })
-            .unwrap_or((false, false))
-    } else {
-        (false, false)
-    };
-    let default_embeds = general.media_embed_policy.allows_by_default(
-        is_dm,
-        is_console,
-        partner_is_friend,
-        partner_is_bookmarked,
-    );
-    let allow_dm_embeds = sess
-        .char_settings
-        .conversation_settings
-        .get(&sess.active_conversation().key)
-        .map(|s| s.media_embeds)
-        .unwrap_or(fchat_storage::TriState::Default)
-        .resolve(default_embeds);
-
-    // Render in-conversation system/status events as unmistakable, themed status cards
-    // (works in both Modern and Classic layouts; Console keeps its own compact log cards).
-    if !is_console && first.msg_type == LogMessageType::Event {
-        for msg in group {
-            let ts = crate::chat_overlays::format_message_timestamp(
-                msg.time.with_timezone(&Local),
-                today,
-                general.use_12_hour_time,
-                general.show_seconds,
-            );
-            if let Some(act) = crate::chat::status_card::render_status_event_card(
-                ui,
-                msg.id,
-                &msg.text,
-                &ts,
-                &chars,
-                general,
-                palette,
-                images,
-                parser,
-                revealed_spoilers,
-                allow_dm_embeds,
-                &sess.char_settings.favorite_eicons,
-                actions,
-            ) {
-                push_bbcode_action(act, actions);
-            }
-        }
-        return;
-    }
-
-    let sender_vanished = !first.sender.is_empty() && general.is_vanished(&first.sender);
-    let sender_display = crate::theme::format_character_display_name_with_prefix(
-        &first.sender,
-        sender_vanished,
-        if first.sender.is_empty() {
-            None
-        } else {
-            general.character_prefix(&first.sender)
-        },
-    );
-    let sender_color = if sender_vanished {
-        palette.vanished_name_color()
-    } else if let Some(cc) = images.effective_name_color_override(&first.sender) {
-        palette.character_name_color(
-            Gender::None,
-            Some(cc),
-            general.colorblind_mode,
-            general.show_custom_name_colors,
-        )
-    } else {
-        chars
-            .get(&first.sender.to_lowercase())
-            .map(|c| palette.gender_color(c.effective_gender(), general.colorblind_mode))
-            .unwrap_or(palette.text_primary)
-    };
-
-    egui::Frame::new()
-        .fill(bg)
-        .stroke(card_stroke)
-        .inner_margin(card_margin)
-        .corner_radius(5.0)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-
-            match general.layout_mode {
-                ChatLayoutMode::Classic => {
-                    for msg in group {
-                        let ts = crate::chat_overlays::format_message_timestamp(
-                            msg.time.with_timezone(&Local),
-                            today,
-                            general.use_12_hour_time,
-                            general.show_seconds,
-                        );
-                        let truncated_ad = if msg.msg_type == LogMessageType::Ad {
-                            truncate_bbcode_safe(&msg.text, 240)
-                        } else {
-                            None
-                        };
-                        let is_long_ad = truncated_ad.is_some();
-                        let is_ad_collapsed = is_long_ad && !expanded_ads.contains(&msg.id);
-                        let body_text: String = if is_ad_collapsed {
-                            truncated_ad.unwrap()
-                        } else {
-                            msg.text.clone()
-                        };
-                        let nodes = parser.parse(&body_text);
-                        let scope = format!("m:{}", msg.id);
-
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new(format!("[{ts}]"))
-                                    .small()
-                                    .background_color(palette.timestamp_bg)
-                                    .color(palette.timestamp_fg),
-                            );
-                            match msg.msg_type {
-                                LogMessageType::Event => {
-                                    let mut rctx = BBCodeRenderCtx {
-                                        palette,
-                                        colorblind: general.colorblind_mode,
-                                        show_gender_markers: general.show_gender_markers,
-                                        animated_eicons: general.animated_eicons,
-                                        base_font_size: general.font_size * 0.92,
-                                        characters: &chars,
-                                        images,
-                                        revealed_spoilers,
-                                        scope_id: &scope,
-                                        hover_preview_links: !allow_dm_embeds,
-                                        inlines: None,
-                                        underline_users: !is_console,
-                                        pinned_eicons: &general.pinned_eicons,
-                                        char_pinned_eicons: &sess.char_settings.favorite_eicons,
-                                    };
-                                    if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                                        push_bbcode_action(act, actions);
-                                    }
-                                }
-                                LogMessageType::Action => {
-                                    let mut rctx = BBCodeRenderCtx {
-                                        palette,
-                                        colorblind: general.colorblind_mode,
-                                        show_gender_markers: general.show_gender_markers,
-                                        animated_eicons: general.animated_eicons,
-                                        base_font_size: general.font_size,
-                                        characters: &chars,
-                                        images,
-                                        revealed_spoilers,
-                                        scope_id: &scope,
-                                        hover_preview_links: !allow_dm_embeds,
-                                        inlines: None,
-                                        underline_users: !is_console,
-                                        pinned_eicons: &general.pinned_eicons,
-                                        char_pinned_eicons: &sess.char_settings.favorite_eicons,
-                                    };
-                                    if let Some(act) = crate::bbcode_render::render_action_bbcode(
-                                        ui,
-                                        &sender_display,
-                                        sender_color,
-                                        &body_text,
-                                        &nodes,
-                                        &mut rctx,
-                                    ) {
-                                        push_bbcode_action(act, actions);
-                                    }
-                                }
-                                _ => {
-                                    if !msg.sender.is_empty() {
-                                        let prefix = match msg.msg_type {
-                                            LogMessageType::Ad => "[AD] ",
-                                            LogMessageType::Warn => "[WARN] ",
-                                            LogMessageType::Roll => "[ROLL] ",
-                                            LogMessageType::Bcast => "[BROADCAST] ",
-                                            _ => "",
-                                        };
-                                        if !prefix.is_empty() {
-                                            ui.label(
-                                                RichText::new(prefix)
-                                                    .small()
-                                                    .strong()
-                                                    .color(palette.warning),
-                                            );
-                                        }
-                                        let resp = crate::chat::widgets::clickable_character_name(
-                                            ui,
-                                            &format!("{sender_display}:"),
-                                            sender_color,
-                                            general.font_size,
-                                            false,
-                                            false,
-                                        );
-                                        check_character_hover(ui, &resp, &msg.sender);
-                                        if resp.clicked() {
-                                            actions.push(ModalAction::OpenProfile(
-                                                msg.sender.clone(),
-                                            ));
-                                        } else if resp.secondary_clicked() {
-                                            actions.push(ModalAction::OpenUserMenu(
-                                                msg.sender.clone(),
-                                            ));
-                                        }
-                                    }
-                                    let mut rctx = BBCodeRenderCtx {
-                                        palette,
-                                        colorblind: general.colorblind_mode,
-                                        show_gender_markers: general.show_gender_markers,
-                                        animated_eicons: general.animated_eicons,
-                                        base_font_size: general.font_size,
-                                        characters: &chars,
-                                        images,
-                                        revealed_spoilers,
-                                        scope_id: &scope,
-                                        hover_preview_links: !allow_dm_embeds,
-                                        inlines: None,
-                                        underline_users: !is_console,
-                                        pinned_eicons: &general.pinned_eicons,
-                                        char_pinned_eicons: &sess.char_settings.favorite_eicons,
-                                    };
-                                    if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                                        push_bbcode_action(act, actions);
-                                    }
-                                }
-                            }
-                        });
-
-                        if allow_dm_embeds && msg.msg_type != LogMessageType::Event {
-                            let urls = extract_urls(&nodes);
-                            if !urls.is_empty() {
-                                if let Some(act) = render_dm_media_embeds(
-                                    ui,
-                                    &urls,
-                                    &scope,
-                                    palette,
-                                    images,
-                                    collapsed_embeds,
-                                ) {
-                                    push_bbcode_action(act, actions);
-                                }
-                            }
-                        }
-
-                        if is_ad_collapsed {
-                            if ui.small_button("▼ Expand full ad").clicked() {
-                                expanded_ads.insert(msg.id);
-                            }
-                        } else if is_long_ad {
-                            if ui.small_button("▲ Collapse ad").clicked() {
-                                expanded_ads.remove(&msg.id);
-                            }
-                        }
-                    }
-                }
-                ChatLayoutMode::Modern => {
-                    if first.msg_type == LogMessageType::Event {
-                        let nodes = parser.parse(&first.text);
-                        let scope = format!("m:{}", first.id);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new(format!("[{first_ts}]"))
-                                    .small()
-                                    .color(palette.text_muted),
-                            );
-                            let mut rctx = BBCodeRenderCtx {
-                                palette,
-                                colorblind: general.colorblind_mode,
-                                show_gender_markers: general.show_gender_markers,
-                                animated_eicons: general.animated_eicons,
-                                base_font_size: general.font_size * 0.9,
-                                characters: &chars,
-                                images,
-                                revealed_spoilers,
-                                scope_id: &scope,
-                                hover_preview_links: !allow_dm_embeds,
-                                inlines: None,
-                                underline_users: !is_console,
-                                pinned_eicons: &general.pinned_eicons,
-                                        char_pinned_eicons: &sess.char_settings.favorite_eicons,
-                            };
-                            if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                                push_bbcode_action(act, actions);
-                            }
-                        });
-                    } else {
-                        ui.horizontal_top(|ui| {
-                            if general.show_avatars && !first.sender.is_empty() {
-                                if let Some((tex, sz)) =
-                                    images.get_or_load_avatar(ui.ctx(), &first.sender)
-                                {
-                                    let resp = add_avatar_image(
-                                        ui,
-                                        &tex,
-                                        sz,
-                                        36.0,
-                                        5.0,
-                                        Sense::click(),
-                                    );
-                                    check_character_hover(ui, &resp, &first.sender);
-                                    if resp.clicked() {
-                                        actions.push(ModalAction::OpenProfile(first.sender.clone()));
-                                    } else if resp.secondary_clicked() {
-                                        actions.push(ModalAction::OpenUserMenu(first.sender.clone()));
-                                    }
-                                } else {
-                                    // Reserve exact 36x36 box while loading so short messages never change height
-                                    let (rect, resp) =
-                                        ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
-                                    ui.painter().rect_filled(rect, 5.0, palette.panel_bg);
-                                    check_character_hover(ui, &resp, &first.sender);
-                                    if resp.clicked() {
-                                        actions.push(ModalAction::OpenProfile(first.sender.clone()));
-                                    } else if resp.secondary_clicked() {
-                                        actions.push(ModalAction::OpenUserMenu(first.sender.clone()));
-                                    }
-                                }
-                            }
-
-                            ui.vertical(|ui| {
-                                ui.set_width(ui.available_width());
-
-                                // Header rendered once for the whole fused card
-                                if !first.sender.is_empty() {
-                                    ui.horizontal(|ui| {
-                                        let resp = crate::chat::widgets::clickable_character_name(
-                                            ui,
-                                            &sender_display,
-                                            sender_color,
-                                            general.font_size,
-                                            false,
-                                            false,
-                                        );
-                                        check_character_hover(ui, &resp, &first.sender);
-                                        if resp.clicked() {
-                                            actions
-                                                .push(ModalAction::OpenProfile(first.sender.clone()));
-                                        } else if resp.secondary_clicked() {
-                                            actions.push(ModalAction::OpenUserMenu(
-                                                first.sender.clone(),
-                                            ));
-                                        }
-                                        let tag = match first.msg_type {
-                                            LogMessageType::Ad => "AD",
-                                            LogMessageType::Warn => "WARN",
-                                            LogMessageType::Roll => "ROLL",
-                                            LogMessageType::Bcast => "BROADCAST",
-                                            LogMessageType::Action => "ACTION",
-                                            _ => "",
-                                        };
-                                        if !tag.is_empty() {
-                                            ui.label(
-                                                RichText::new(format!("[{tag}]"))
-                                                    .small()
-                                                    .color(palette.warning),
-                                            );
-                                        }
-                                        ui.label(
-                                            RichText::new(&first_ts)
-                                                .small()
-                                                .color(palette.text_muted),
-                                        );
-                                    });
-                                }
-
-                                // Every consecutive message from this sender fused into the same card
-                                for (idx, msg) in group.iter().enumerate() {
-                                    if idx > 0 {
-                                        ui.add_space(2.0);
-                                        let prev_ts_secs = group[idx - 1].time.timestamp();
-                                        if (msg.time.timestamp() - prev_ts_secs).abs() >= 300 {
-                                            let sub_ts =
-                                                crate::chat_overlays::format_message_timestamp(
-                                                    msg.time.with_timezone(&Local),
-                                                    today,
-                                                    general.use_12_hour_time,
-                                                    general.show_seconds,
-                                                );
-                                            ui.label(
-                                                RichText::new(sub_ts)
-                                                    .small()
-                                                    .color(palette.text_muted),
-                                            );
-                                        }
-                                    }
-
-                                    let truncated_ad = if msg.msg_type == LogMessageType::Ad {
-                                        truncate_bbcode_safe(&msg.text, 240)
-                                    } else {
-                                        None
-                                    };
-                                    let is_long_ad = truncated_ad.is_some();
-                                    let is_ad_collapsed =
-                                        is_long_ad && !expanded_ads.contains(&msg.id);
-                                    let body_text: String = if is_ad_collapsed {
-                                        truncated_ad.unwrap()
-                                    } else {
-                                        msg.text.clone()
-                                    };
-                                    let nodes = parser.parse(&body_text);
-                                    let scope = format!("m:{}", msg.id);
-
-                                    let mut rctx = BBCodeRenderCtx {
-                                        palette,
-                                        colorblind: general.colorblind_mode,
-                                        show_gender_markers: general.show_gender_markers,
-                                        animated_eicons: general.animated_eicons,
-                                        base_font_size: general.font_size,
-                                        characters: &chars,
-                                        images,
-                                        revealed_spoilers,
-                                        scope_id: &scope,
-                                        hover_preview_links: !allow_dm_embeds,
-                                        inlines: None,
-                                        underline_users: !is_console,
-                                        pinned_eicons: &general.pinned_eicons,
-                                        char_pinned_eicons: &sess.char_settings.favorite_eicons,
-                                    };
-                                    let act = if msg.msg_type == LogMessageType::Action {
-                                        crate::bbcode_render::render_action_bbcode(
-                                            ui,
-                                            &msg.sender,
-                                            sender_color,
-                                            &body_text,
-                                            &nodes,
-                                            &mut rctx,
-                                        )
-                                    } else {
-                                        render_bbcode(ui, &nodes, &mut rctx)
-                                    };
-                                    if let Some(act) = act {
-                                        push_bbcode_action(act, actions);
-                                    }
-
-                                    if allow_dm_embeds && msg.msg_type != LogMessageType::Event {
-                                        let urls = extract_urls(&nodes);
-                                        if !urls.is_empty() {
-                                            if let Some(act) = render_dm_media_embeds(
-                                                ui,
-                                                &urls,
-                                                &scope,
-                                                palette,
-                                                images,
-                                                collapsed_embeds,
-                                            ) {
-                                                push_bbcode_action(act, actions);
-                                            }
-                                        }
-                                    }
-
-                                    if is_ad_collapsed {
-                                        if ui.small_button("▼ Expand full ad").clicked() {
-                                            expanded_ads.insert(msg.id);
-                                        }
-                                    } else if is_long_ad {
-                                        if ui.small_button("▲ Collapse ad").clicked() {
-                                            expanded_ads.remove(&msg.id);
-                                        }
-                                    }
-                                }
-                            });
-                        });
-                    }
-                }
-            }
-        });
-    if is_console {
-        ui.add_space(3.0);
-    }
-}
-
-fn push_bbcode_action(act: BBCodeAction, actions: &mut Vec<ModalAction>) {
+pub(crate) fn push_bbcode_action(act: BBCodeAction, actions: &mut Vec<ModalAction>) {
     match act {
         BBCodeAction::LeftClickUser(u) => actions.push(ModalAction::OpenProfile(u)),
         BBCodeAction::RightClickUser(u) => actions.push(ModalAction::OpenUserMenu(u)),

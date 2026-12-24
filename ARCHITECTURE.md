@@ -39,6 +39,9 @@ When multiple character tabs are open (up to 3):
   - `shared_servers: HashMap<String, SharedServerState>` (keyed by server host): online `characters` map and `user_ads` cache. Only marks characters offline when the *last* connected tab on that host disconnects.
   - `images: ImageCache` (decoded GPU textures + disk cache metadata).
   - `profiles`, `memos`, `mappings`, `eicon_index`, `ad_coordinator`, `general` settings.
+- **Per-character UI in `app/tabs.rs` and `modals/state.rs`**:
+  - Each tab owns its chat controls, sidebar filters, spoiler and embed visibility, and conversation upload queue. The active tab's dialogs live in `ModalStates.character`. Switching tabs parks those dialogs on the outgoing tab and restores the incoming tab's drafts. Settings, backup jobs and update checks stay shared.
+  - Use the stable tab ID for widget state, tray actions and asynchronous dialog results. Reordering preserves this ID and logout replaces it. The feed cache keeps only the active view.
 - **Per-character on `ChatSession`**:
   - `own_character`, `channels` (joined rooms & members), `channel_convs`, `private_convs`, `console`.
   - `character_friend_list` & `character_friends_set` (O(1) `sess.is_character_friend(name)`), `friend_sources` (for `"★ Friend of <characters>"`), `ignore_list`, `char_settings`, `pending_notifications`.
@@ -51,6 +54,7 @@ When multiple character tabs are open (up to 3):
 
 ## Key Invariants & Gotchas
 
+- **General preferences (`settings/preferences.rs`)**: `Preferences` tracks mutable access. Pass read-only views a `&GeneralSettings` so normal repaints skip change detection. The end-of-frame autosave compares potentially edited settings with the last successful save and writes JSON only for real changes. Quit and restart flush pending edits.
 - **Click-through hover cards (`hover_card.rs`)**: `egui::Area::interactable(false)` and `Ui::new(Order::Tooltip)` still register `WidgetRect`s that can swallow clicks or cause hover-blinking. Keep hover cards painted purely via `ctx.layer_painter(LayerId::new(Order::Tooltip, ...))`.
 - **Inline BBCode layout (`bbcode/inline_layout.rs`)**: Consecutive inline styled runs (`[b]`, `[i]`, `[color]`, etc.) must be batched into a single `LayoutJob` so closing tags never cause spurious line breaks while preserving drag-select BBCode reconstruction.
 - **On-demand Visualiser presets (`visualiser/preset_cache.rs`)**: Custom preset textures load lazily only while the Visualiser modal or **Settings → Visualiser** tab is open, and are purged immediately on close so presets use 0 RAM/VRAM while chatting.

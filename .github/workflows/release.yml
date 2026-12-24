@@ -105,7 +105,34 @@ jobs:
           name: linux-appimage
           path: Feather-*-x86_64.AppImage
 
+  windows-preview:
+    name: Build Windows video preview helper
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cross-compile static FFmpeg and prepare corresponding source
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-mingw-w64-x86-64 nasm ffmpeg
+          mkdir preview
+          cd preview
+          ../scripts/build-windows-ffmpeg.sh
+          cp ../scripts/build-windows-ffmpeg.sh .
+          tar -cf Feather-ffmpeg-source.tar ffmpeg-*.tar.xz zlib-*.tar.gz build-windows-ffmpeg.sh
+          ffmpeg -v error -f lavfi -i color=size=64x48:duration=1 -c:v libx264 sample.mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview-build
+          path: |
+            preview/bundle/
+            preview/sample.mp4
+            preview/Feather-ffmpeg-source.tar
+          if-no-files-found: error
+
   build-windows:
+    needs: windows-preview
     name: Build Windows (x86_64)
     runs-on: windows-latest
     steps:
@@ -122,41 +149,68 @@ jobs:
       - name: Build release binary
         run: cargo build --release
 
-      - name: Package Windows ZIP
+      - uses: actions/download-artifact@v4
+        with:
+          name: preview-build
+          path: preview
+
+      - name: Package and test Windows ZIP
         shell: pwsh
+        env:
+          VERSION: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
-          $version = "${{ github.ref_name }}"
-          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
-            $version = "${{ github.event.inputs.tag }}"
+          $zipName = "Feather-$env:VERSION-windows-x86_64.zip"
+          Compress-Archive -LiteralPath @("target/release/feather.exe", "preview/bundle/feather-ffmpeg.exe", "preview/bundle/feather-ffmpeg-LICENSE.txt") -DestinationPath $zipName -Force
+          Expand-Archive -LiteralPath $zipName -DestinationPath smoke
+          Copy-Item preview/sample.mp4 smoke/sample.bin
+          & ./smoke/feather-ffmpeg.exe -v error -i smoke/sample.bin -t 6 -vf "fps=10,scale='min(420,iw)':-2" -frames:v 60 -f image2pipe -vcodec png smoke/frames.png
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path smoke/frames.png) -or (Get-Item smoke/frames.png).Length -eq 0) {
+            throw "Bundled FFmpeg failed the video preview smoke test"
           }
-          $zipName = "Feather-$version-windows-x86_64.zip"
-          Compress-Archive -Path "target/release/feather.exe" -DestinationPath $zipName -Force
+          Move-Item preview/Feather-ffmpeg-source.tar .
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-x86_64
-          path: Feather-*-windows-x86_64.zip
+          path: |
+            Feather-*-windows-x86_64.zip
+            Feather-ffmpeg-source.tar
 
   publish-release:
     name: Publish GitHub Release
     needs: [build-linux-appimage, build-windows]
     runs-on: ubuntu-latest
     steps:
-      - name: Download all artifacts
+      - uses: actions/checkout@v4
+
+      - name: Extract release notes from the changelog
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+        run: |
+          awk -v version="[${TAG#v}]" '
+            /^## / { if (found) exit; found = ($2 == version); next }
+            found { print }
+          ' CHANGELOG.md > release-notes.md
+          if ! grep -q '[^[:space:]]' release-notes.md; then
+            echo "See the [Feather changelog](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/CHANGELOG.md)." > release-notes.md
+          fi
+
+      - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: "{linux-appimage,windows-x86_64}"
           path: dist
           merge-multiple: true
 
       - name: Generate SHA-256 checksums
         working-directory: dist
-        run: sha256sum Feather-* > SHA256SUMS.txt
+        run: sha256sum Feather-*.AppImage Feather-*-windows-x86_64.zip Feather-ffmpeg-source.tar > SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
           name: Feather ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
-          generate_release_notes: true
+          body_path: release-notes.md
           files: dist/*

@@ -118,7 +118,7 @@ pub fn flatten_inline_items<'a>(
     }
 }
 
-fn text_format_for_style(
+pub(crate) fn text_format_for_style(
     style: TextStyleState,
     palette: &ThemePalette,
     base_size: f32,
@@ -334,12 +334,14 @@ fn render_plain_styled_text_run(
 pub fn layout_inline_bbcode_title(
     ui: &Ui,
     bbcode: &str,
+    inherited: TextStyleState,
     palette: &ThemePalette,
     base_font_size: f32,
     max_width: f32,
 ) -> std::sync::Arc<egui::text::Galley> {
     let nodes = BBCodeParser::standard().parse(bbcode);
     let mut base = TextStyleState::default();
+    base.tags.color = inherited.tags.color;
     base.tags.bold = true;
     let mut items = Vec::new();
     flatten_inline_items(&nodes, base, &mut items);

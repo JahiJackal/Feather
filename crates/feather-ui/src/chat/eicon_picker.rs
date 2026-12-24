@@ -13,93 +13,11 @@ use egui::{Color32, RichText, ScrollArea, Vec2};
 use fchat_core::ChatSession;
 use fchat_protocol::eicon_url;
 use fchat_storage::GeneralSettings;
-use std::collections::HashSet;
+mod search;
+pub use search::Search;
 
-const MAX_SEARCH_RESULTS: usize = 96;
-
-/// Build the ordered list of eicon names to display for `query`.
-///
-/// - Empty query: returns character pins followed by non-duplicate global pins.
-/// - Non-empty query: prioritizes:
-///   1. Exact match (always included even if not yet in `eicon_index`, so typing any exact name works)
-///   2. Matching character-pinned eicons
-///   3. Matching global-pinned eicons
-///   4. Prefix matches from `eicon_index`
-///   5. Substring matches from `eicon_index`
-pub fn build_eicon_search_results(
-    query: &str,
-    char_pinned: &[String],
-    global_pinned: &[String],
-    eicon_index: &[String],
-    limit: usize,
-) -> Vec<String> {
-    let q = query.trim().to_lowercase();
-    let mut out = Vec::with_capacity(limit.min(64));
-    let mut seen: HashSet<String> = HashSet::new();
-
-    let mut push_unique = |name: String| -> bool {
-        if out.len() >= limit {
-            return false;
-        }
-        let key = name.to_lowercase();
-        if seen.insert(key) {
-            out.push(name);
-        }
-        out.len() < limit
-    };
-
-    if q.is_empty() {
-        for name in char_pinned {
-            let _ = push_unique(name.clone());
-        }
-        for name in global_pinned {
-            let _ = push_unique(name.clone());
-        }
-        return out;
-    }
-
-    // 1. Exact match (prefer canonical casing from pins/index, or fall back to typed name)
-    if let Some(exact) = char_pinned
-        .iter()
-        .find(|n| n.eq_ignore_ascii_case(&q))
-        .or_else(|| global_pinned.iter().find(|n| n.eq_ignore_ascii_case(&q)))
-        .or_else(|| eicon_index.iter().find(|n| n.eq_ignore_ascii_case(&q)))
-    {
-        push_unique(exact.clone());
-    } else {
-        push_unique(q.clone());
-    }
-
-    // 2. Character-pinned substring matches
-    for name in char_pinned {
-        if name.to_lowercase().contains(&q) && !push_unique(name.clone()) {
-            return out;
-        }
-    }
-
-    // 3. Global-pinned substring matches
-    for name in global_pinned {
-        if name.to_lowercase().contains(&q) && !push_unique(name.clone()) {
-            return out;
-        }
-    }
-
-    // 4. Prefix matches from index
-    for name in eicon_index {
-        if name.starts_with(&q) && !push_unique(name.clone()) {
-            return out;
-        }
-    }
-
-    // 5. Remaining substring matches from index
-    for name in eicon_index {
-        if name.contains(&q) && !push_unique(name.clone()) {
-            return out;
-        }
-    }
-
-    out
-}
+const EICON_TILE_SIZE: f32 = 50.0;
+const EICON_TILE_GAP: f32 = 6.0;
 
 #[allow(clippy::too_many_arguments)]
 fn render_eicon_tile(
@@ -126,38 +44,37 @@ fn render_eicon_tile(
         "{name}{badge_note}\nClick: Insert • Shift+Click: Keep open • Right-click: Pin options"
     );
 
-    let resp = if let Some(tex) = images.get_or_load(ui.ctx(), &url) {
-        let r = ui
-            .add(
-                egui::Image::new((tex.id(), Vec2::splat(50.0)))
-                    .corner_radius(0.0)
-                    .sense(egui::Sense::click()),
-            )
-            .on_hover_text(&tooltip);
-        if show_pin_border && (is_char_pinned || is_global_pinned) {
-            let stroke_col = if is_char_pinned {
-                palette.accent
-            } else {
-                Color32::from_rgb(235, 190, 75)
-            };
-            ui.painter().rect_stroke(
-                r.rect,
-                0.0,
-                egui::Stroke::new(2.0_f32, stroke_col),
-                egui::StrokeKind::Inside,
-            );
-        }
-        r
+    // Fixed 50x50 cell (uniform size so the grid can be virtualized and only visible tiles load).
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(50.0), egui::Sense::click());
+    let resp = resp.on_hover_text(&tooltip);
+
+    if let Some(tex) = images.get_or_load(ui.ctx(), &url) {
+        egui::Image::new((tex.id(), Vec2::splat(50.0)))
+            .corner_radius(0.0)
+            .paint_at(ui, rect);
     } else {
-        let btn_lbl = if show_pin_border && is_char_pinned {
-            format!("📌 :{name}:")
-        } else if show_pin_border && is_global_pinned {
-            format!("🌐 :{name}:")
+        ui.painter().rect_filled(rect, 4.0, palette.sidebar_bg);
+        ui.painter().rect_stroke(
+            rect,
+            4.0,
+            egui::Stroke::new(1.0_f32, palette.border),
+            egui::StrokeKind::Inside,
+        );
+    }
+
+    if show_pin_border && (is_char_pinned || is_global_pinned) {
+        let stroke_col = if is_char_pinned {
+            palette.accent
         } else {
-            format!(":{name}:")
+            Color32::from_rgb(235, 190, 75)
         };
-        ui.button(btn_lbl).on_hover_text(&tooltip)
-    };
+        ui.painter().rect_stroke(
+            rect,
+            0.0,
+            egui::Stroke::new(2.0_f32, stroke_col),
+            egui::StrokeKind::Inside,
+        );
+    }
 
     if resp.clicked() {
         let keep_open = ui.input(|i| i.modifiers.shift);
@@ -188,6 +105,46 @@ fn render_eicon_tile(
     });
 }
 
+fn grid_columns(width: f32) -> (usize, f32) {
+    const MIN_GAP: f32 = 4.0;
+    let cols = ((width + MIN_GAP) / (EICON_TILE_SIZE + MIN_GAP))
+        .floor()
+        .max(1.0);
+    let gap = (width - cols * EICON_TILE_SIZE) / (cols - 1.0).max(1.0);
+    (cols as usize, gap.max(0.0))
+}
+
+/// Render a virtualized grid of eicon tiles so only the visible rows are laid out and their
+/// textures loaded. This keeps RAM bounded even when a character has thousands of pinned eicons.
+fn render_eicon_grid(
+    ui: &mut egui::Ui,
+    count: usize,
+    offset: Option<f32>,
+    mut tile: impl FnMut(&mut egui::Ui, usize),
+) {
+    // Reserve the expanded scrollbar width even while it is hidden so columns stay put.
+    let scroll = ui.spacing().scroll;
+    let width = ui.available_width() - scroll.allocated_width().max(scroll.bar_width + 2.0);
+    let (cols, gap) = grid_columns(width);
+    let rows = count.div_ceil(cols);
+    ui.spacing_mut().item_spacing = Vec2::new(gap, EICON_TILE_GAP);
+    let mut area = ScrollArea::vertical().id_salt("eicon_picker_grid");
+    if let Some(y) = offset {
+        area = area.vertical_scroll_offset(y);
+    }
+    area.show_rows(ui, EICON_TILE_SIZE, rows, |ui, row_range| {
+        for row in row_range {
+            ui.horizontal(|ui| {
+                let start = row * cols;
+                let end = ((row + 1) * cols).min(count);
+                for idx in start..end {
+                    tile(ui, idx);
+                }
+            });
+        }
+    });
+}
+
 const EICON_PICKER_LAST_FRAME_ID: &str = "fchat_rs_eicon_picker_last_frame";
 
 #[allow(clippy::too_many_arguments)]
@@ -204,25 +161,21 @@ pub fn show_eicon_picker(
 ) {
     let cur_frame = ctx.cumulative_pass_nr();
     let last_frame = ctx
-        .data(|d| d.get_temp::<u64>(egui::Id::new(EICON_PICKER_LAST_FRAME_ID)))
+        .data(|d| d.get_temp::<u64>(modals.widget_id(EICON_PICKER_LAST_FRAME_ID)))
         .unwrap_or(0);
     let just_opened = last_frame == 0 || cur_frame > last_frame + 1;
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new(EICON_PICKER_LAST_FRAME_ID), cur_frame));
+    ctx.data_mut(|d| d.insert_temp(modals.widget_id(EICON_PICKER_LAST_FRAME_ID), cur_frame));
 
     let mut open = true;
     let mut picked_eicon: Option<(String, bool)> = None;
     let mut toggle_pin: Option<(String, bool)> = None;
 
-    let char_name = session
-        .as_deref()
-        .map(|s| s.own_character.clone())
-        .unwrap_or_default();
     let has_character = session.is_some();
-    let char_pins: Vec<String> = session
+    let char_pins = session
         .as_deref()
-        .map(|s| s.char_settings.favorite_eicons.clone())
+        .map(|s| s.char_settings.favorite_eicons.as_slice())
         .unwrap_or_default();
-    let global_pins: Vec<String> = general.pinned_eicons.clone();
+    let global_pins = &general.pinned_eicons;
 
     show_centered_modal(
         ctx,
@@ -285,18 +238,10 @@ pub fn show_eicon_picker(
 
             ui.add_space(4.0);
             let is_searching = !modals.eicon_query.trim().is_empty();
-            let list = build_eicon_search_results(
-                &modals.eicon_query,
-                &char_pins,
-                &global_pins,
-                eicon_index,
-                MAX_SEARCH_RESULTS,
-            );
-
-            if enter_pressed {
-                if let Some(first) = list.first() {
-                    picked_eicon = Some((first.clone(), shift_held_on_enter));
-                }
+            let list = &mut modals.character.eicon_search;
+            let reset = list.update(&modals.character.eicon_query, char_pins, global_pins, eicon_index);
+            if enter_pressed && list.len() > 0 {
+                picked_eicon = Some((list.item(0, eicon_index).0.to_owned(), shift_held_on_enter));
             }
 
             // Context header + interaction hint
@@ -322,7 +267,7 @@ pub fn show_eicon_picker(
             });
             ui.separator();
 
-            if !is_searching && list.is_empty() {
+            if list.len() == 0 {
                 ui.add_space(16.0);
                 ui.label(
                     RichText::new(
@@ -330,112 +275,24 @@ pub fn show_eicon_picker(
                     )
                     .color(palette.text_muted),
                 );
-            } else if !is_searching {
-                // Default view: show Character Pins section first, then Global Pins section
-                ScrollArea::vertical()
-                    .id_salt("eicon_picker_scroll")
-                    .show(ui, |ui| {
-                        if !char_pins.is_empty() {
-                            let hdr = if char_name.is_empty() {
-                                format!("📌 Character Pins ({})", char_pins.len())
-                            } else {
-                                format!("📌 {char_name}'s Pins ({})", char_pins.len())
-                            };
-                            ui.label(
-                                RichText::new(hdr)
-                                    .small()
-                                    .strong()
-                                    .color(palette.accent_hover),
-                            );
-                            ui.add_space(4.0);
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                                for name in &char_pins {
-                                    let is_global = global_pins
-                                        .iter()
-                                        .any(|p| p.eq_ignore_ascii_case(name));
-                                    render_eicon_tile(
-                                        ui,
-                                        name,
-                                        true,
-                                        is_global,
-                                        false,
-                                        has_character,
-                                        general.animated_eicons,
-                                        palette,
-                                        images,
-                                        &mut picked_eicon,
-                                        &mut toggle_pin,
-                                    );
-                                }
-                            });
-                            if !global_pins.is_empty() {
-                                ui.add_space(10.0);
-                                ui.separator();
-                                ui.add_space(4.0);
-                            }
-                        }
-
-                        if !global_pins.is_empty() {
-                            ui.label(
-                                RichText::new(format!("🌐 All Characters ({})", global_pins.len()))
-                                    .small()
-                                    .strong()
-                                    .color(Color32::from_rgb(235, 190, 75)),
-                            );
-                            ui.add_space(4.0);
-                            ui.horizontal_wrapped(|ui| {
-                                ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                                for name in &global_pins {
-                                    let is_char = char_pins
-                                        .iter()
-                                        .any(|p| p.eq_ignore_ascii_case(name));
-                                    render_eicon_tile(
-                                        ui,
-                                        name,
-                                        is_char,
-                                        true,
-                                        false,
-                                        has_character,
-                                        general.animated_eicons,
-                                        palette,
-                                        images,
-                                        &mut picked_eicon,
-                                        &mut toggle_pin,
-                                    );
-                                }
-                            });
-                        }
-                    });
             } else {
-                ScrollArea::vertical()
-                    .id_salt("eicon_picker_scroll")
-                    .show(ui, |ui| {
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-                            for name in &list {
-                                let is_char = char_pins
-                                    .iter()
-                                    .any(|p| p.eq_ignore_ascii_case(name));
-                                let is_global = global_pins
-                                    .iter()
-                                    .any(|p| p.eq_ignore_ascii_case(name));
-                                render_eicon_tile(
-                                    ui,
-                                    name,
-                                    is_char,
-                                    is_global,
-                                    true,
-                                    has_character,
-                                    general.animated_eicons,
-                                    palette,
-                                    images,
-                                    &mut picked_eicon,
-                                    &mut toggle_pin,
-                                );
-                            }
-                        });
-                    });
+                let offset = (reset || just_opened).then_some(0.0);
+                render_eicon_grid(ui, list.len(), offset, |ui, idx| {
+                    let (name, local, global) = list.item(idx, eicon_index);
+                    render_eicon_tile(
+                        ui,
+                        name,
+                        local,
+                        global,
+                        is_searching,
+                        has_character,
+                        general.animated_eicons,
+                        palette,
+                        images,
+                        &mut picked_eicon,
+                        &mut toggle_pin,
+                    );
+                });
             }
         },
     );
@@ -468,21 +325,18 @@ pub fn show_eicon_picker(
     }
 
     if let Some((name, keep_open)) = picked_eicon {
-        actions.push(ModalAction::InsertIntoInput(format!("[eicon]{name}[/eicon]")));
+        crate::bbcode::editor::eicon::pick(ctx, modals, session.as_deref_mut(), &name, keep_open);
         if let Some(sess) = session.as_deref_mut() {
             sess.char_settings.recent_eicons.retain(|e| e != &name);
             sess.char_settings.recent_eicons.insert(0, name);
             sess.char_settings.recent_eicons.truncate(30);
             sess.save_char_settings();
         }
-        if !keep_open {
-            modals.active = ActiveModal::None;
-        }
-        return;
+        open = keep_open;
     }
 
     if !open {
-        modals.active = ActiveModal::None;
+        modals.active = modals.return_to_modal.take().unwrap_or(ActiveModal::None);
     }
 }
 
@@ -491,40 +345,43 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_empty_query_returns_char_then_global_pinned_eicons() {
-        let char_pinned = vec!["smile".to_string(), "wave".to_string()];
-        let global_pinned = vec!["wave".to_string(), "party".to_string()];
-        let index = vec!["apple".to_string(), "banana".to_string(), "smile".to_string()];
-        assert_eq!(
-            build_eicon_search_results("", &char_pinned, &global_pinned, &index, 64),
-            vec!["smile", "wave", "party"]
-        );
-        assert_eq!(
-            build_eicon_search_results("   ", &char_pinned, &global_pinned, &index, 64),
-            vec!["smile", "wave", "party"]
-        );
+    fn full_rows_fill_the_grid_without_shrinking_tiles() {
+        for (width, expected) in [(540.0, 10), (536.0, 10), (535.0, 9), (240.0, 4)] {
+            let (cols, gap) = grid_columns(width);
+            assert_eq!(cols, expected);
+            assert!(gap >= 4.0);
+            let used = cols as f32 * EICON_TILE_SIZE + (cols - 1) as f32 * gap;
+            assert!((used - width).abs() < 0.001);
+        }
+        assert_eq!(grid_columns(40.0), (1, 0.0));
     }
 
     #[test]
-    fn test_search_prioritizes_exact_then_char_pin_then_global_pin_then_prefix_then_substring() {
-        let char_pinned = vec!["mycat".to_string()];
-        let global_pinned = vec!["supercat".to_string()];
-        let index = vec![
-            "bobcat".to_string(),
-            "catnip".to_string(),
-            "cat".to_string(),
-            "mycat".to_string(),
-        ];
-        let res = build_eicon_search_results("cat", &char_pinned, &global_pinned, &index, 64);
-        assert_eq!(res, vec!["cat", "mycat", "supercat", "catnip", "bobcat"]);
-    }
-
-    #[test]
-    fn test_search_includes_unindexed_exact_name() {
-        let char_pinned = vec!["smile".to_string()];
-        let global_pinned: Vec<String> = Vec::new();
-        let index = vec!["smile".to_string(), "wave".to_string()];
-        let res = build_eicon_search_results("brandneweicon", &char_pinned, &global_pinned, &index, 64);
-        assert_eq!(res, vec!["brandneweicon"]);
+    fn large_grid_only_visits_viewport_and_resets_to_top() {
+        let ctx = egui::Context::default();
+        let frame = |offset| {
+            let mut visited = Vec::new();
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(580., 500.),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    visited.clear();
+                    render_eicon_grid(ui, 100_000, Some(offset), |ui, idx| {
+                        visited.push(idx);
+                        ui.allocate_space(Vec2::splat(EICON_TILE_SIZE));
+                    });
+                });
+            });
+            assert!(visited.len() < 128);
+            visited[0]
+        };
+        assert_eq!(frame(0.), 0);
+        assert!(frame(56_000.) > 9_000);
+        assert_eq!(frame(0.), 0);
     }
 }

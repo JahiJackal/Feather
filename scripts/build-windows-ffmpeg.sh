@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Run in a dedicated build directory on Linux with mingw-w64 and nasm.
+set -euo pipefail
+ffmpeg=ffmpeg-8.1.4
+zlib=zlib-1.3.2
+fetch() {
+    local file=${1##*/}
+    if [[ ! -f "$file" ]]; then
+        curl --fail --location --retry 3 "$1" -o "$file"
+    fi
+    echo "$2  $file" | sha256sum -c -
+    tar xf "$file"
+}
+fetch "https://ffmpeg.org/releases/$ffmpeg.tar.xz" 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
+fetch "https://zlib.net/fossils/$zlib.tar.gz" bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
+
+cross=x86_64-w64-mingw32-
+jobs=$(nproc)
+make -C "$zlib" -f win32/Makefile.gcc PREFIX="$cross" -j"$jobs" libz.a
+zdir="$PWD/$zlib"
+(
+    cd "$ffmpeg"
+    ./configure --target-os=mingw32 --arch=x86_64 --cross-prefix="$cross" \
+        --disable-autodetect --disable-everything --disable-debug --disable-doc \
+        --disable-ffplay --disable-ffprobe --disable-network --disable-avdevice \
+        --extra-cflags="-I$zdir" --extra-ldflags="-L$zdir -static" --enable-zlib \
+        --enable-protocol=file,pipe --enable-demuxer=mov,matroska,avi,mpegts,flv,ogg \
+        --enable-decoder=h264,hevc,vp8,vp9,mpeg4,mpeg2video,mjpeg,prores,theora \
+        --enable-parser=h264,hevc,vp8,vp9,mpeg4video,mpegvideo,mjpeg \
+        --enable-filter=fps,scale,format,transpose,hflip,vflip \
+        --enable-encoder=png --enable-muxer=image2pipe "$@"
+    make -j"$jobs" ffmpeg.exe
+)
+mkdir -p bundle
+cp "$ffmpeg/ffmpeg.exe" bundle/feather-ffmpeg.exe
+cat "$ffmpeg/LICENSE.md" "$ffmpeg/COPYING.LGPLv2.1" "$zlib/LICENSE" > bundle/feather-ffmpeg-LICENSE.txt

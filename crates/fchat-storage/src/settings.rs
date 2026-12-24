@@ -225,7 +225,7 @@ impl TriState {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ShareXUploaderConfig {
     #[serde(rename = "Name", alias = "name")]
@@ -282,7 +282,7 @@ impl ShareXUploaderConfig {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ImageUploaderSettings {
     pub enabled: bool,
@@ -398,7 +398,7 @@ impl AutoBackupFrequency {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AutoBackupSettings {
     pub frequency: AutoBackupFrequency,
@@ -470,7 +470,7 @@ impl Default for CustomVisualiserPreset {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralSettings {
     pub account: String,
@@ -813,12 +813,10 @@ impl SettingsStore {
             .unwrap_or_default()
     }
 
-    pub fn save_general(&self, settings: &GeneralSettings) {
-        let _ = fs::create_dir_all(&self.data_dir);
-        let path = self.data_dir.join("general_settings.json");
-        if let Ok(json) = serde_json::to_string_pretty(settings) {
-            let _ = fs::write(path, json);
-        }
+    pub fn save_general(&self, settings: &GeneralSettings) -> std::io::Result<()> {
+        fs::create_dir_all(&self.data_dir)?;
+        let json = serde_json::to_vec_pretty(settings).map_err(std::io::Error::other)?;
+        fs::write(self.data_dir.join("general_settings.json"), json)
     }
 
     fn char_settings_path(&self, character: &str) -> PathBuf {

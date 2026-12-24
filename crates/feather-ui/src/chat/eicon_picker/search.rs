@@ -1,0 +1,160 @@
+use std::collections::HashSet;
+
+/// Keep only one query. The protocol index is already lowercase and deduplicated.
+#[derive(Default)]
+pub struct Search {
+    query: String,
+    character: Vec<String>,
+    global: Vec<String>,
+    leading: Vec<(String, bool, bool)>,
+    matches: Vec<usize>,
+}
+
+impl Search {
+    pub(super) fn update(
+        &mut self,
+        query: &str,
+        character: &[String],
+        global: &[String],
+        index: &[String],
+    ) -> bool {
+        let reset = self.query != query;
+        if !reset && self.character == character && self.global == global {
+            return false;
+        }
+        let q = query.trim().to_lowercase();
+        let keys = |pins: &[String]| {
+            pins.iter()
+                .map(|s| s.to_lowercase())
+                .collect::<HashSet<_>>()
+        };
+        let local = keys(character);
+        let shared = keys(global);
+        let mut leading = Vec::new();
+        let mut seen = HashSet::new();
+        if !q.is_empty() {
+            let exact = character
+                .iter()
+                .chain(global)
+                .find(|s| s.to_lowercase() == q)
+                .unwrap_or(&q);
+            leading.push((exact.clone(), local.contains(&q), shared.contains(&q)));
+            seen.insert(q.clone());
+        }
+        for name in character.iter().chain(global) {
+            let key = name.to_lowercase();
+            if key.contains(&q) && seen.insert(key.clone()) {
+                leading.push((name.clone(), local.contains(&key), shared.contains(&key)));
+            }
+        }
+        let mut matches = Vec::new();
+        if !q.is_empty() {
+            for prefix in [true, false] {
+                matches.extend(index.iter().enumerate().filter_map(|(i, name)| {
+                    let hit = if prefix {
+                        name.starts_with(&q)
+                    } else {
+                        !name.starts_with(&q) && name.contains(&q)
+                    };
+                    (hit && !seen.contains(name)).then_some(i)
+                }));
+            }
+        }
+        *self = Self {
+            query: query.to_owned(),
+            character: character.to_vec(),
+            global: global.to_vec(),
+            leading,
+            matches,
+        };
+        reset
+    }
+
+    pub(super) fn len(&self) -> usize {
+        self.leading.len() + self.matches.len()
+    }
+
+    pub(super) fn item<'a>(&'a self, i: usize, index: &'a [String]) -> (&'a str, bool, bool) {
+        if let Some((name, local, global)) = self.leading.get(i) {
+            (name, *local, *global)
+        } else {
+            (&index[self.matches[i - self.leading.len()]], false, false)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn build_eicon_search_results(
+        query: &str,
+        character: &[String],
+        global: &[String],
+        index: &[String],
+    ) -> Vec<String> {
+        let mut search = Search::default();
+        search.update(query, character, global, index);
+        (0..search.len())
+            .map(|i| search.item(i, index).0.to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn scroll_past_first_page_and_refresh_pins() {
+        let index: Vec<_> = (0..1000).map(|i| format!("cat{i}")).collect();
+        let mut search = Search::default();
+        assert!(search.update("cat", &[], &[], &index));
+        assert_eq!(search.item(1000, &index).0, "cat999");
+        let storage = search.matches.as_ptr();
+        assert!(!search.update("cat", &[], &[], &index));
+        assert_eq!(storage, search.matches.as_ptr());
+        let pins = ["Cat999".to_owned()];
+        assert!(!search.update("cat", &pins, &pins, &index));
+        assert_eq!(search.item(1, &index), ("Cat999", true, true));
+        assert_eq!(search.len(), 1001);
+        assert!(search.update("", &pins, &[], &index));
+        assert_eq!(search.len(), 1);
+    }
+    #[test]
+    fn test_empty_query_returns_char_then_global_pinned_eicons() {
+        let char_pinned = vec!["smile".to_string(), "wave".to_string()];
+        let global_pinned = vec!["wave".to_string(), "party".to_string()];
+        let index = vec![
+            "apple".to_string(),
+            "banana".to_string(),
+            "smile".to_string(),
+        ];
+        assert_eq!(
+            build_eicon_search_results("", &char_pinned, &global_pinned, &index),
+            vec!["smile", "wave", "party"]
+        );
+        assert_eq!(
+            build_eicon_search_results("   ", &char_pinned, &global_pinned, &index),
+            vec!["smile", "wave", "party"]
+        );
+    }
+
+    #[test]
+    fn test_search_prioritizes_exact_then_char_pin_then_global_pin_then_prefix_then_substring() {
+        let char_pinned = vec!["mycat".to_string()];
+        let global_pinned = vec!["supercat".to_string()];
+        let index = vec![
+            "bobcat".to_string(),
+            "catnip".to_string(),
+            "cat".to_string(),
+            "mycat".to_string(),
+        ];
+        let res = build_eicon_search_results("cat", &char_pinned, &global_pinned, &index);
+        assert_eq!(res, vec!["cat", "mycat", "supercat", "catnip", "bobcat"]);
+    }
+
+    #[test]
+    fn test_search_includes_unindexed_exact_name() {
+        let char_pinned = vec!["smile".to_string()];
+        let global_pinned: Vec<String> = Vec::new();
+        let index = vec!["smile".to_string(), "wave".to_string()];
+        let res = build_eicon_search_results("brandneweicon", &char_pinned, &global_pinned, &index);
+        assert_eq!(res, vec!["brandneweicon"]);
+    }
+}

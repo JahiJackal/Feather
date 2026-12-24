@@ -1,3 +1,4 @@
+use crate::settings::preferences::Preferences;
 use crate::bbcode_render::{
     render_bbcode, BBCodeAction, BBCodeRenderCtx,
 };
@@ -56,176 +57,8 @@ pub enum ActiveModal {
     EditCharacterPrefix,
 }
 
-#[derive(Default)]
-pub struct ModalStates {
-    pub active: ActiveModal,
-    /// Optional modal to keep rendered underneath and return to when closing ProfileViewer / UserMenu
-    /// (e.g. keeps Character Search open behind a profile opened from search results).
-    pub return_to_modal: Option<ActiveModal>,
-    /// Pending character-tab close awaiting confirmation: `(tab_index, tab_title)`.
-    pub pending_close_tab: Option<(usize, String)>,
-
-    // Channel browser
-    pub chan_tab_private: bool,
-    pub chan_filter: String,
-    pub chan_sort_count: bool,
-    pub new_room_name: String,
-
-    // Character search
-    pub search_genders: HashSet<String>,
-    pub search_orientations: HashSet<String>,
-    pub search_languages: HashSet<String>,
-    pub search_furryprefs: HashSet<String>,
-    pub search_roles: HashSet<String>,
-    pub search_positions: HashSet<String>,
-    pub search_kink_query: String,
-    pub search_selected_kinks: Vec<(u64, String)>,
-    pub search_filter_queries: [String; 6],
-    pub search_show_results: bool,
-    pub search_show_history: bool,
-    pub search_results_filter: String,
-    pub search_looking_only: bool,
-    pub search_mappings_requested: bool,
-
-    // Profile viewer
-    pub profile_target: String,
-    pub profile_history: Vec<String>,
-    pub profile_history_idx: usize,
-    pub profile_tab: usize, // 0=Overview, 1=Info, 2=Images, 3=Guestbook
-    pub profile_guestbook: crate::guestbook_tab::ProfileGuestbookState,
-    pub profile_memo_draft: String,
-    pub profile_memo_loaded_for: String,
-    pub expanded_kinks: HashSet<String>,
-    pub expand_all_kinks: bool,
-    pub compare_kinks: bool,
-    pub gallery_lightbox_idx: Option<usize>,
-    pub gallery_lightbox_zoom: Option<f32>,
-    pub gallery_selected_tab: Option<crate::profile::gallery_tabs::SelectedGallery>,
-    pub gallery_tab_for_char: String,
-    /// Standalone media lightbox (opened when clicking an inline DM embed or profile inline image).
-    pub media_lightbox_url: Option<String>,
-    pub media_lightbox_zoom: Option<f32>,
-    /// Inline friend-request status message for the currently open profile: `(target_low, msg, is_error)`.
-    pub profile_friend_status: Option<(String, String, bool)>,
-    /// Multi-character Friend Management modal state.
-    pub friend_modal: crate::friend_modal::FriendModalState,
-    /// GitHub Releases update checker state.
-    pub update_checker: crate::updater::UpdateCheckerState,
-
-    // Log viewer
-    pub log_char: String,
-    pub log_conv_key: String,
-    pub log_day: Option<u16>,
-    pub log_search: String,
-    pub log_records: Vec<LogRecord>,
-    pub log_days: Vec<u16>,
-    pub log_loaded_key: String,
-
-    // Status switcher
-    pub status_draft: Status,
-    pub status_msg_draft: String,
-
-    // Quick jump
-    pub quick_jump_query: String,
-    pub quick_jump_focus_req: bool,
-
-    // Ad center / launcher
-    pub ad_edit_id: Option<String>,
-    pub ad_edit_tags: String,
-    pub ad_edit_content: String,
-    pub launcher_tags: HashSet<String>,
-    pub launcher_channels: HashSet<String>,
-    pub launcher_random: bool,
-    pub launcher_timeout_mins: u64,
-    pub launcher_interval_mins: u64,
-
-    // Settings
-    pub settings_tab: usize,
-    pub fpm_ui: crate::settings::fpm_tab::FpmSettingsUiState,
-    pub hl_words_buf: String,
-    pub hl_users_buf: String,
-    pub disallowed_tags_buf: String,
-    pub custom_log_dir_buf: String,
-    pub detected_horizon_dirs: Vec<PathBuf>,
-    pub font_search: String,
-    pub show_all_fonts: bool,
-    pub system_fonts: Vec<SystemFont>,
-    pub font_error: Option<String>,
-    pub sxcu_paste_buf: String,
-    pub sxcu_status: Option<(String, bool)>,
-    pub spellcheck_status: Option<(String, bool)>,
-    pub uploader_test_busy: bool,
-    pub uploader_test_result: Option<Result<String, String>>,
-
-    // Import, Export & Automated Backups modal
-    pub backup_tab: usize, // 0=Import, 1=Export, 2=Automated Backups
-    pub backup_inventory_loaded: bool,
-    pub backup_path_input: String,
-    pub backup_inspection: Option<BackupInspection>,
-    pub backup_options: Option<BackupImportOptions>,
-    pub backup_error: Option<String>,
-    pub backup_in_progress: bool,
-    pub backup_report: Option<BackupImportReport>,
-    pub local_backup_inventory: Option<LocalBackupInventory>,
-    pub export_options: Option<BackupExportOptions>,
-    pub export_in_progress: bool,
-    pub export_report: Option<BackupExportReport>,
-    pub export_error: Option<String>,
-    pub auto_backup_in_progress: bool,
-    pub auto_backup_status: Option<(String, bool)>,
-    pub existing_backups: Vec<BackupArchiveEntry>,
-
-    // Eicon picker
-    pub eicon_query: String,
-
-    // Manage channel
-    pub manage_desc_draft: String,
-    pub manage_target_user: String,
-    pub manage_timeout_mins: u32,
-    pub manage_loaded_chan: String,
-
-    // Report dialog
-    pub report_user: String,
-    pub report_text: String,
-
-    // Add PM partner
-    pub pm_partner_input: String,
-
-    // User menu
-    pub user_menu_target: String,
-    pub user_menu_timeout_mins: u32,
-    pub user_menu_pos: Option<egui::Pos2>,
-    pub user_menu_opened_frame: u64,
-
-    // Per-conversation settings
-    pub conv_settings_key: String,
-    pub conv_settings_hl_words: String,
-    pub conv_settings_hl_users: String,
-
-    // DM helper modals: Ads, Shared Channels, Memo
-    pub user_ads_target: String,
-    pub shared_channels_target: String,
-    pub memo_target: String,
-    pub memo_draft: String,
-    pub memo_loaded_for: String,
-    pub memo_error: Option<String>,
-
-    // Recent conversations modal
-    pub recent_tab: usize, // 0=Private Messages, 1=Channels
-    pub recent_filter: String,
-
-    // Measurement Visualiser modal
-    pub visualize: crate::visualize_modal::VisualizeState,
-    pub vis_preset_draft: crate::visualize_presets::VisualiserPresetDraft,
-
-    // Vanish user confirmation modal
-    pub vanish_target: String,
-
-    // Character name prefix modal
-    pub prefix_target: String,
-    pub prefix_input: String,
-    pub prefix_focus_requested: bool,
-}
+pub(crate) mod state;
+pub use state::{CharacterDialogs, ModalStates};
 
 impl Default for ActiveModal {
     fn default() -> Self {
@@ -277,7 +110,6 @@ pub enum ModalAction {
         target_id: u64,
     },
     SubmitReport { character: String, report_text: String, channel: String, report_user: Option<String> },
-    InsertIntoInput(String),
     SaveGeneralSettings,
     FetchMappings,
     OpenProfile(String),
@@ -329,7 +161,7 @@ pub fn render_modals(
     ctx: &egui::Context,
     modals: &mut ModalStates,
     mut session: Option<&mut ChatSession>,
-    general: &mut GeneralSettings,
+    general: &mut Preferences,
     palette: &ThemePalette,
     images: &mut ImageCache,
     profiles: &HashMap<String, CharacterProfile>,
@@ -356,7 +188,17 @@ pub fn render_modals(
         } else if modals.friend_modal.open {
             modals.friend_modal.close();
         } else {
-            modals.active = modals.return_to_modal.take().unwrap_or(ActiveModal::None);
+            use crate::bbcode::editor::eicon::{AD_INPUT_ID, STATUS_INPUT_ID};
+            let ad_id = modals.widget_id(AD_INPUT_ID);
+            let status_id = modals.widget_id(STATUS_INPUT_ID);
+            let canceled_color = match modals.active {
+                ActiveModal::AdCenter => modals.ad_toolbar.cancel_color(ctx, ad_id),
+                ActiveModal::StatusSwitcher => modals.status_toolbar.cancel_color(ctx, status_id),
+                _ => false,
+            };
+            if !canceled_color {
+                modals.active = modals.return_to_modal.take().unwrap_or(ActiveModal::None);
+            }
         }
         return actions;
     }
@@ -403,7 +245,7 @@ pub fn render_modals(
                 }
                 ctx.move_to_top(egui::LayerId::new(
                     egui::Order::Middle,
-                    egui::Id::new("feather_profile_modal_layer"),
+                    modals.widget_id("feather_profile_modal_layer"),
                 ));
             }
             show_profile_viewer(
@@ -668,7 +510,7 @@ pub(crate) fn show_centered_modal(
         .round_ui();
     let title_str = title.into();
 
-    egui::Area::new(egui::Id::new(("feather_centered_modal", id_salt)))
+    egui::Area::new(state::scoped_id(ctx, ("feather_centered_modal", id_salt)))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
@@ -874,11 +716,9 @@ fn show_profile_viewer(
     let mut hovered_gallery: Option<(usize, egui::Rect)> = None;
 
     let screen = ctx.screen_rect();
-    let modal_w = (screen.width() * 0.92).min(screen.width() - 32.0).max(320.0);
-    let modal_h = (screen.height() * 0.92).min(screen.height() - 32.0).max(260.0);
-    let modal_rect = egui::Rect::from_center_size(screen.center(), Vec2::new(modal_w, modal_h));
+    let modal_rect = crate::profile::viewer_rect(screen);
 
-    egui::Area::new(egui::Id::new("feather_profile_modal_layer"))
+    egui::Area::new(modals.widget_id("feather_profile_modal_layer"))
         .order(egui::Order::Middle)
         .fixed_pos(screen.min)
         .show(ctx, |ui| {
@@ -1044,7 +884,6 @@ fn show_profile_viewer(
 
                     let total_body_h = ui.available_height().max(160.0);
                     let sidebar_w = 248.0_f32.min((inner_size.x * 0.30).max(200.0));
-                    let main_w = (inner_size.x - sidebar_w - 14.0).max(260.0);
 
                     ui.horizontal_top(|ui| {
                         ui.spacing_mut().item_spacing.x = 12.0;
@@ -1450,6 +1289,7 @@ fn show_profile_viewer(
                         }
 
                         // ─── RIGHT MAIN CONTENT AREA (Tabs: Overview / Info / Images / Guestbook) ───
+                        let main_w = ui.available_width().max(1.0);
                         ui.vertical(|ui| {
                             ui.set_width(main_w);
                             ui.horizontal(|ui| {
@@ -1564,6 +1404,8 @@ fn show_profile_viewer(
                                 .auto_shrink([false, false])
                                 .show(ui, |ui| match modals.profile_tab {
                 0 => {
+                    let overview_width = crate::profile::overview_width(ui, main_w);
+                    ui.set_width(overview_width);
                     let parser = BBCodeParser::standard();
                     let nodes = parser.parse(&prof.description);
                     let empty_chars = HashMap::new();
@@ -1717,7 +1559,7 @@ fn show_profile_viewer(
                             ("no", "✗ No", palette.danger),
                         ];
 
-                        ui.columns(4, |cols| {
+                        crate::profile::kink_columns(ui, overview_width, |cols| {
                             for (col_idx, (choice, title, color)) in kink_cols.iter().enumerate() {
                                 let ui = &mut cols[col_idx];
                                 let comparing = modals.compare_kinks && own_prof.is_some();
@@ -2647,7 +2489,7 @@ fn show_user_menu(
         raw_pos.y.min((screen.max.y - est_h - 12.0).max(screen.min.y + 6.0)),
     );
 
-    let area_resp = egui::Area::new(egui::Id::new("feather_user_context_menu"))
+    let area_resp = egui::Area::new(modals.widget_id("feather_user_context_menu"))
         .order(egui::Order::Foreground)
         .fixed_pos(clamped_pos)
         .show(ctx, |ui| {

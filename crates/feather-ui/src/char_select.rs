@@ -1,11 +1,12 @@
 //! Character Selection grid screen with a centered container card (~75% width,
 //! ~12.5% breathing room on each side) and single-button, zero-shift character tiles.
 
+use crate::settings::preferences::Preferences;
 use crate::fonts::bold_font_family;
 use crate::media::{add_avatar_image, ImageCache};
 use crate::theme::ThemePalette;
 use egui::{Color32, CornerRadius, RichText, ScrollArea, Sense, Stroke, Vec2};
-use fchat_storage::{GeneralSettings, SettingsStore};
+
 
 pub struct CharacterSelectState {
     pub account: String,
@@ -29,8 +30,7 @@ pub enum CharSelectAction {
 pub fn render_character_select(
     ui: &mut egui::Ui,
     sel: &mut CharacterSelectState,
-    general: &mut GeneralSettings,
-    settings_store: &SettingsStore,
+    general: &mut Preferences,
     palette: &ThemePalette,
     images: &mut ImageCache,
 ) -> CharSelectAction {
@@ -298,7 +298,6 @@ pub fn render_character_select(
                                                             .pinned_characters
                                                             .push(name.clone());
                                                     }
-                                                    settings_store.save_general(general);
                                                     ui.close_menu();
                                                 }
                                             });

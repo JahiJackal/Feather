@@ -1,7 +1,7 @@
 //! Distinct, theme-integrated system cards for in-chat status / sign-in / sign-out events
 //! so they look polished and can never be mistaken for regular chat messages.
 
-use crate::bbcode_render::{render_bbcode, BBCodeAction, BBCodeRenderCtx};
+use crate::bbcode_render::{BBCodeAction, BBCodeRenderCtx};
 use crate::chat::widgets::clickable_character_name;
 use crate::fonts::bold_font_family;
 use crate::hover_card::check_character_hover;
@@ -9,7 +9,7 @@ use crate::media::ImageCache;
 use crate::modals::ModalAction;
 use crate::theme::ThemePalette;
 use egui::{Color32, CornerRadius, Rect, RichText, Stroke, Ui, Vec2};
-use fchat_bbcode::BBCodeParser;
+use super::feed::Bodies;
 use fchat_protocol::{Character, Gender, Status};
 use fchat_storage::GeneralSettings;
 use std::collections::{HashMap, HashSet};
@@ -102,7 +102,7 @@ pub fn render_status_event_card(
     general: &GeneralSettings,
     palette: &ThemePalette,
     images: &mut ImageCache,
-    parser: &BBCodeParser,
+    bodies: &mut Bodies,
     revealed_spoilers: &mut HashSet<String>,
     allow_dm_embeds: bool,
     char_pinned_eicons: &[String],
@@ -247,7 +247,7 @@ pub fn render_status_event_card(
                 // Optional status message body rendered with full BBCode support
                 if let Some(status_bb) = body_bbcode {
                     ui.add_space(4.0);
-                    let nodes = parser.parse(status_bb);
+                    let nodes = bodies.event(msg_id, status_bb);
                     let scope = format!("m:{msg_id}");
                     let mut rctx = BBCodeRenderCtx {
                         palette,
@@ -265,13 +265,13 @@ pub fn render_status_event_card(
                         pinned_eicons: &general.pinned_eicons,
                         char_pinned_eicons,
                     };
-                    if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
+                    if let Some(act) = nodes.render(ui, &mut rctx) {
                         bb_action = Some(act);
                     }
                 }
             } else {
                 // Generic non-status system event in a conversation
-                let nodes = parser.parse(text);
+                let nodes = bodies.event(msg_id, text);
                 let scope = format!("m:{msg_id}");
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
@@ -295,7 +295,7 @@ pub fn render_status_event_card(
                         pinned_eicons: &general.pinned_eicons,
                         char_pinned_eicons,
                     };
-                    if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
+                    if let Some(act) = nodes.render(ui, &mut rctx) {
                         bb_action = Some(act);
                     }
                 });

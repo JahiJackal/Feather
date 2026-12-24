@@ -2,7 +2,6 @@
 
 pub mod center;
 pub mod launcher;
-pub mod toolbar;
 
 pub use center::show_ad_center;
 pub use launcher::show_ad_launcher;

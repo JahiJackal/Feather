@@ -1,6 +1,7 @@
 //! GitHub Releases update checker, changelog viewer, and in-app self-update modal.
 
 pub mod install;
+mod windows_zip;
 
 use crate::fonts::bold_font_family;
 use crate::modals::show_centered_modal;

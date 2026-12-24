@@ -6,7 +6,7 @@ use tray_icon::{Icon, TrayIcon, TrayIconBuilder};
 /// Actions requested by the tray menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrayEvent {
-    /// Focus/switch to the tab at this index.
+    /// Focus/switch to the tab with this stable ID.
     FocusTab(usize),
     /// Quit Feather.
     Quit,
@@ -36,7 +36,7 @@ pub fn build_tray(icon_rgba: Vec<u8>, width: u32, height: u32) -> Option<TrayIco
 }
 
 /// Replace the tray menu with one listing `names` (connected characters) plus Quit.
-pub fn update_menu(tray: &TrayIcon, names: &[String]) {
+pub fn update_menu(tray: &TrayIcon, names: &[(usize, String)]) {
     tray.set_menu(Some(Box::new(build_menu(names))));
 }
 
@@ -47,22 +47,22 @@ pub fn poll_events() -> Vec<TrayEvent> {
         let id = event.id.0;
         if id == "quit" {
             out.push(TrayEvent::Quit);
-        } else if let Some(idx) = id.strip_prefix("char:") {
-            if let Ok(idx) = idx.parse::<usize>() {
-                out.push(TrayEvent::FocusTab(idx));
+        } else if let Some(tab_id) = id.strip_prefix("char:") {
+            if let Ok(tab_id) = tab_id.parse::<usize>() {
+                out.push(TrayEvent::FocusTab(tab_id));
             }
         }
     }
     out
 }
 
-fn build_menu(names: &[String]) -> Menu {
+fn build_menu(names: &[(usize, String)]) -> Menu {
     let menu = Menu::new();
     if names.is_empty() {
         let _ = menu.append(&MenuItem::new("No characters connected", false, None));
     } else {
-        for (idx, name) in names.iter().enumerate() {
-            let item = MenuItem::with_id(format!("char:{idx}"), name.clone(), true, None);
+        for (tab_id, name) in names {
+            let item = MenuItem::with_id(format!("char:{tab_id}"), name.clone(), true, None);
             let _ = menu.append(&item);
         }
     }

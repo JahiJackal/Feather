@@ -121,7 +121,7 @@ pub fn format_action_sender_prefix(sender: &str, body: &str) -> String {
 /// while the partner is typing.
 pub fn render_typing_gradient_bar(
     ctx: &egui::Context,
-    conv_key: &str,
+    scroll_id: egui::Id,
     conv_name: &str,
     typing_state: TypingStatus,
     chat_rect: Rect,
@@ -129,8 +129,8 @@ pub fn render_typing_gradient_bar(
     palette: &ThemePalette,
 ) {
     let is_active = !modal_open && typing_state != TypingStatus::Clear;
-    let fade_id = egui::Id::new(("typing_gradient_fade", conv_key));
-    let last_label_id = egui::Id::new(("typing_gradient_last_lbl", conv_key));
+    let fade_id = scroll_id.with("typing_gradient_fade");
+    let last_label_id = scroll_id.with("typing_gradient_last_lbl");
     let fade = ctx.animate_bool_with_time(fade_id, is_active, 0.24);
 
     if is_active {
@@ -207,7 +207,7 @@ pub fn render_typing_gradient_bar(
         (200.0 * fade) as u8,
     );
 
-    egui::Area::new(egui::Id::new(("typing_gradient_area", conv_key)))
+    egui::Area::new(scroll_id.with("typing_gradient_area"))
         .order(egui::Order::Foreground)
         .fixed_pos(band_rect.min)
         .interactable(false)

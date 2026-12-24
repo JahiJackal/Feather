@@ -1,33 +1,26 @@
 //! Modernized Status Switcher modal: full BBCode formatting toolbar & shortcuts,
 //! live BBCode preview, pinned statuses, and rendered BBCode status history.
 
-use crate::bbcode_render::{
-    intercept_bbcode_url_paste, render_bbcode, wrap_selection_with_bbcode, BBCodeAction,
-    BBCodeRenderCtx,
-};
+use crate::settings::preferences::Preferences;
+use crate::bbcode::editor::eicon;
+use crate::bbcode_render::{render_bbcode, BBCodeAction, BBCodeRenderCtx};
 use crate::fonts::bold_font_family;
-use crate::icons::{toolbar_glyph_button, toolbar_icon_button, IconKind};
 use crate::media::ImageCache;
 use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
 use crate::theme::{status_glyph, ThemePalette};
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
-use fchat_bbcode::{BBCodeColor, BBCodeParser};
+use fchat_bbcode::BBCodeParser;
 use fchat_core::ChatSession;
 use fchat_protocol::{ClientCommand, Status};
 use fchat_storage::GeneralSettings;
 use std::collections::HashSet;
-
-const STATUS_INPUT_ID: &str = "status_switcher_bbcode_input";
-const STATUS_COLOR_PICKER_OPEN_ID: &str = "status_switcher_color_picker_open";
-const STATUS_COLOR_PICKER_BUF_ID: &str = "status_switcher_color_picker_buf";
-const STATUS_SHOW_PREVIEW_ID: &str = "status_switcher_show_preview";
 
 #[allow(clippy::too_many_arguments)]
 pub fn show_status_switcher(
     ctx: &egui::Context,
     modals: &mut ModalStates,
     sess: &mut ChatSession,
-    general: &mut GeneralSettings,
+    general: &mut Preferences,
     palette: &ThemePalette,
     images: &mut ImageCache,
     revealed_spoilers: &mut HashSet<String>,
@@ -37,18 +30,7 @@ pub fn show_status_switcher(
     let modal_w = (screen.width() * 0.72).clamp(620.0, 780.0);
     let modal_h = (screen.height() * 0.80).clamp(540.0, 700.0);
 
-    let mut show_color_picker: bool = ctx
-        .data(|d| d.get_temp(egui::Id::new(STATUS_COLOR_PICKER_OPEN_ID)))
-        .unwrap_or(false);
-    let mut color_buf: String = ctx
-        .data(|d| d.get_temp(egui::Id::new(STATUS_COLOR_PICKER_BUF_ID)))
-        .unwrap_or_default();
-    let mut show_preview: bool = ctx
-        .data(|d| d.get_temp(egui::Id::new(STATUS_SHOW_PREVIEW_ID)))
-        .unwrap_or(true);
-
     let mut open = true;
-    let mut submit_status = false;
 
     show_centered_modal(
         ctx,
@@ -58,10 +40,7 @@ pub fn show_status_switcher(
         palette,
         &mut open,
         |ui| {
-            let st_edit_id = egui::Id::new(STATUS_INPUT_ID);
-            let mut apply_color_choice: Option<BBCodeColor> = None;
-            let mut wrap_tag: Option<(&str, &str)> = None;
-
+            let st_edit_id = modals.widget_id(eicon::STATUS_INPUT_ID);
             // 1. Modern Status Selector Pill Bar
             ui.label(
                 RichText::new("Status")
@@ -106,401 +85,18 @@ pub fn show_status_switcher(
 
             ui.add_space(10.0);
 
-            // 2. Ctrl+D Color Picker keyboard handler (mirrors chat conversation input)
-            if show_color_picker {
-                let mut close_picker = false;
-                let mut enter_pick = false;
-                let mut typed_chars = Vec::new();
-                let mut backspace = false;
-
-                ctx.input_mut(|i| {
-                    if i.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
-                        close_picker = true;
-                    }
-                    if i.consume_key(egui::Modifiers::NONE, egui::Key::Backspace) {
-                        backspace = true;
-                    }
-                    if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
-                        enter_pick = true;
-                    }
-                    i.events.retain(|ev| match ev {
-                        egui::Event::Text(s) => {
-                            for ch in s.chars() {
-                                if ch.is_ascii_alphabetic() {
-                                    typed_chars.push(ch.to_ascii_lowercase());
-                                }
-                            }
-                            false
-                        }
-                        _ => true,
-                    });
-                });
-
-                if close_picker {
-                    show_color_picker = false;
-                    color_buf.clear();
-                    ctx.memory_mut(|m| m.request_focus(st_edit_id));
-                } else {
-                    if backspace {
-                        color_buf.pop();
-                    }
-                    for ch in typed_chars {
-                        color_buf.push(ch);
-                    }
-                    let q = color_buf.to_ascii_lowercase();
-                    let matches: Vec<BBCodeColor> = BBCodeColor::ALL
-                        .iter()
-                        .copied()
-                        .filter(|c| c.as_str().starts_with(&q))
-                        .collect();
-                    if enter_pick {
-                        if let Some(&first) = matches.first() {
-                            apply_color_choice = Some(first);
-                        }
-                        show_color_picker = false;
-                        color_buf.clear();
-                    } else if !q.is_empty() && matches.len() == 1 {
-                        apply_color_choice = Some(matches[0]);
-                        show_color_picker = false;
-                        color_buf.clear();
-                    }
-                }
-            }
-
-            // 3. Keyboard Shortcuts (when status input is focused)
-            if ctx.memory(|m| m.has_focus(st_edit_id)) && !show_color_picker {
-                ctx.input_mut(|i| {
-                    let cmd = i.modifiers.command_only();
-                    if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter) {
-                        submit_status = true;
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::D) {
-                        show_color_picker = true;
-                        color_buf.clear();
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::B) {
-                        wrap_tag = Some(("[b]", "[/b]"));
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::I) {
-                        wrap_tag = Some(("[i]", "[/i]"));
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::U) {
-                        wrap_tag = Some(("[u]", "[/u]"));
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::S) {
-                        wrap_tag = Some(("[s]", "[/s]"));
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::L) {
-                        wrap_tag = Some(("[url=]", "[/url]"));
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::R) {
-                        wrap_tag = Some(("[user]", "[/user]"));
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::O) {
-                        wrap_tag = Some(("[icon]", "[/icon]"));
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::K) {
-                        wrap_tag = Some(("[spoiler]", "[/spoiler]"));
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::N) {
-                        wrap_tag = Some(("[noparse]", "[/noparse]"));
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::ArrowUp) {
-                        wrap_tag = Some(("[sup]", "[/sup]"));
-                    } else if cmd && i.consume_key(egui::Modifiers::COMMAND, egui::Key::ArrowDown) {
-                        wrap_tag = Some(("[sub]", "[/sub]"));
-                    }
-                });
-            }
-
-            // 4. Inline Color Picker Strip (when Ctrl+D or Eyedropper is active)
-            if show_color_picker {
-                let q = color_buf.to_ascii_lowercase();
-                egui::Frame::new()
-                    .fill(palette.sidebar_bg)
-                    .stroke(Stroke::new(1.0_f32, palette.accent))
-                    .corner_radius(6.0)
-                    .inner_margin(egui::Margin::symmetric(8, 6))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            ui.label(
-                                RichText::new("Color (type name or click):")
-                                    .small()
-                                    .strong()
-                                    .color(palette.accent_hover),
-                            );
-                            if !color_buf.is_empty() {
-                                ui.label(
-                                    RichText::new(format!("'{color_buf}'"))
-                                        .small()
-                                        .strong()
-                                        .color(palette.text_primary),
-                                );
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.small_button("×").clicked() {
-                                        show_color_picker = false;
-                                        color_buf.clear();
-                                    }
-                                },
-                            );
-                        });
-                        ui.add_space(4.0);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-                            for col in BBCodeColor::ALL {
-                                let matches_q = q.is_empty() || col.as_str().starts_with(&q);
-                                let (r, g, b) = col.rgb(palette.dark);
-                                let rgb = Color32::from_rgb(r, g, b);
-                                let lbl = RichText::new(col.as_str()).small().color(if matches_q {
-                                    rgb
-                                } else {
-                                    palette.text_muted
-                                });
-                                if ui.small_button(lbl).clicked() {
-                                    apply_color_choice = Some(col);
-                                    show_color_picker = false;
-                                    color_buf.clear();
-                                }
-                            }
-                        });
-                    });
-                ui.add_space(4.0);
-            }
-
-            // 5. Chat-Style BBCode Icon Formatting Toolbar
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.0;
-                let rest = palette.text_muted;
-                let hov_bg = palette.panel_bg;
-                let hov_fg = palette.text_primary;
-
-                if toolbar_glyph_button(
-                    ui,
-                    RichText::new("B").strong().size(14.5).color(hov_fg),
-                    "Bold (Ctrl+B)",
-                    hov_bg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[b]", "[/b]"));
-                }
-                if toolbar_glyph_button(
-                    ui,
-                    RichText::new("I").italics().size(14.5).color(hov_fg),
-                    "Italic (Ctrl+I)",
-                    hov_bg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[i]", "[/i]"));
-                }
-                if toolbar_glyph_button(
-                    ui,
-                    RichText::new("U").underline().size(14.0).color(hov_fg),
-                    "Underline (Ctrl+U)",
-                    hov_bg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[u]", "[/u]"));
-                }
-                if toolbar_glyph_button(
-                    ui,
-                    RichText::new("S").strikethrough().size(14.0).color(hov_fg),
-                    "Strikethrough (Ctrl+S)",
-                    hov_bg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[s]", "[/s]"));
-                }
-                if toolbar_icon_button(
-                    ui,
-                    IconKind::Eyedropper,
-                    "Text Color (Ctrl+D — type to autocomplete)",
-                    show_color_picker,
-                    rest,
-                    hov_bg,
-                    palette.accent,
-                    hov_fg,
-                )
-                .clicked()
-                {
-                    show_color_picker = !show_color_picker;
-                    color_buf.clear();
-                }
-                if toolbar_glyph_button(
-                    ui,
-                    RichText::new("x²").size(13.0).color(rest),
-                    "Superscript (Ctrl+Up)",
-                    hov_bg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[sup]", "[/sup]"));
-                }
-                if toolbar_glyph_button(
-                    ui,
-                    RichText::new("x₂").size(13.0).color(rest),
-                    "Subscript (Ctrl+Down)",
-                    hov_bg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[sub]", "[/sub]"));
-                }
-
-                ui.separator();
-
-                if toolbar_icon_button(
-                    ui,
-                    IconKind::Link,
-                    "Insert URL (Ctrl+L)",
-                    false,
-                    rest,
-                    hov_bg,
-                    palette.accent,
-                    hov_fg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[url=]", "[/url]"));
-                }
-                if toolbar_icon_button(
-                    ui,
-                    IconKind::User,
-                    "Character Link [user] (Ctrl+R)",
-                    false,
-                    rest,
-                    hov_bg,
-                    palette.accent,
-                    hov_fg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[user]", "[/user]"));
-                }
-                if toolbar_icon_button(
-                    ui,
-                    IconKind::UserCircle,
-                    "Character Avatar [icon] (Ctrl+O)",
-                    false,
-                    rest,
-                    hov_bg,
-                    palette.accent,
-                    hov_fg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[icon]", "[/icon]"));
-                }
-                if toolbar_icon_button(
-                    ui,
-                    IconKind::Smile,
-                    "Insert [eicon] tag",
-                    false,
-                    rest,
-                    hov_bg,
-                    palette.accent,
-                    hov_fg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[eicon]", "[/eicon]"));
-                }
-                if toolbar_icon_button(
-                    ui,
-                    IconKind::EyeSlash,
-                    "Spoiler (Ctrl+K)",
-                    false,
-                    rest,
-                    hov_bg,
-                    palette.accent,
-                    hov_fg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[spoiler]", "[/spoiler]"));
-                }
-                if toolbar_icon_button(
-                    ui,
-                    IconKind::Ban,
-                    "NoParse (Ctrl+N)",
-                    false,
-                    rest,
-                    hov_bg,
-                    palette.accent,
-                    hov_fg,
-                )
-                .clicked()
-                {
-                    wrap_tag = Some(("[noparse]", "[/noparse]"));
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if toolbar_icon_button(
-                        ui,
-                        IconKind::Eye,
-                        "Toggle Live BBCode Preview",
-                        show_preview,
-                        rest,
-                        hov_bg,
-                        palette.accent,
-                        hov_fg,
-                    )
-                    .clicked()
-                    {
-                        show_preview = !show_preview;
-                    }
-                });
-            });
-
-            if let Some(col) = apply_color_choice {
-                let open_tag = format!("[color={}]", col.as_str());
-                wrap_selection_with_bbcode(
-                    ctx,
-                    st_edit_id,
-                    &mut modals.status_msg_draft,
-                    &open_tag,
-                    "[/color]",
-                );
-            }
-            if let Some((open_t, close_t)) = wrap_tag {
-                wrap_selection_with_bbcode(
-                    ctx,
-                    st_edit_id,
-                    &mut modals.status_msg_draft,
-                    open_t,
-                    close_t,
-                );
-            }
-
-            // 6. BBCode Multiline Input with Spellcheck Highlighting, Right-Click Menu & Byte Counter Overlay
-            intercept_bbcode_url_paste(ctx, st_edit_id, &mut modals.status_msg_draft);
-            let spellcheck_on = general.spellcheck_enabled;
-            let custom_dict_snap = general.custom_dictionary.clone();
-            let mut layouter = |ui: &egui::Ui, text: &str, wrap_width: f32| {
-                let active_cursor =
-                    crate::spellcheck::active_edit_cursor(ui.ctx(), st_edit_id, text);
-                let job = crate::spellcheck::build_spellcheck_layout_job(
-                    ui,
-                    text,
-                    wrap_width,
-                    palette,
-                    spellcheck_on,
-                    &custom_dict_snap,
-                    active_cursor,
-                );
-                ui.fonts(|f| f.layout_job(job))
-            };
-            let te_output = egui::TextEdit::multiline(&mut modals.status_msg_draft)
-                .id(st_edit_id)
-                .hint_text("Write your status message (BBCode supported, Ctrl+Enter to update)...")
-                .desired_rows(4)
-                .desired_width(f32::INFINITY)
-                .layouter(&mut layouter)
-                .show(ui);
-            crate::spellcheck::attach_text_edit_context_menu(
-                ctx,
-                &te_output,
-                &mut modals.status_msg_draft,
-                spellcheck_on,
-                &mut general.custom_dictionary,
-                true,
+            let result = modals.character.status_toolbar.modal(
+                ui, st_edit_id, &mut modals.character.status_msg_draft, palette,
             );
-            let te_resp = te_output.response;
+            if result.open_picker {
+                eicon::open(modals);
+            }
+            let mut submit_status = result.submit;
+            let show_preview = modals.status_toolbar.preview;
+
+            let te_resp = crate::bbcode::editor::Input::Status.show(
+                ui, st_edit_id, &mut modals.status_msg_draft, general, palette,
+            );
             let byte_len = modals.status_msg_draft.len();
             let over_limit = byte_len > 255;
             let counter_col = if over_limit {
@@ -765,12 +361,6 @@ pub fn show_status_switcher(
             }
         },
     );
-
-    ctx.data_mut(|d| {
-        d.insert_temp(egui::Id::new(STATUS_COLOR_PICKER_OPEN_ID), show_color_picker);
-        d.insert_temp(egui::Id::new(STATUS_COLOR_PICKER_BUF_ID), color_buf);
-        d.insert_temp(egui::Id::new(STATUS_SHOW_PREVIEW_ID), show_preview);
-    });
 
     if !open {
         modals.active = ActiveModal::None;

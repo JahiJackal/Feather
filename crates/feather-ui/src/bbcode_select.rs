@@ -668,3 +668,7 @@ mod tests {
         );
     }
 }
+
+pub(crate) fn clear_selection(ctx: &egui::Context) {
+    ctx.data_mut(|d| d.remove::<GlobalBBCodeSelection>(sel_state_id()));
+}

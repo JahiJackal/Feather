@@ -1,3 +1,6 @@
+#[path = "bbcode/blocks.rs"]
+mod blocks;
+
 use crate::bbcode::inline_layout::{
     flatten_inline_items, layout_inline_bbcode_title, render_styled_text_run, InlineItem,
     TextStyleState,
@@ -88,158 +91,6 @@ fn collect_urls(nodes: &[BBCodeNode], out: &mut Vec<String>, seen: &mut HashSet<
             _ => {}
         }
     }
-}
-
-/// Returns true if a pasted string is a single valid URL (`http(s)://`, `ftp(s)://`, `irc://`).
-pub fn is_pasteable_url(s: &str) -> bool {
-    let trimmed = s.trim();
-    if trimmed.is_empty() || trimmed.chars().any(char::is_whitespace) || trimmed.contains('"') {
-        return false;
-    }
-    let low = trimmed.to_ascii_lowercase();
-    let after = if let Some(r) = low.strip_prefix("https://") {
-        r
-    } else if let Some(r) = low.strip_prefix("http://") {
-        r
-    } else if let Some(r) = low.strip_prefix("ftps://") {
-        r
-    } else if let Some(r) = low.strip_prefix("ftp://") {
-        r
-    } else if let Some(r) = low.strip_prefix("irc://") {
-        r
-    } else {
-        return false;
-    };
-    let host = after.split('/').next().unwrap_or("");
-    host.contains('.') && !host.starts_with('.') && !host.ends_with('.')
-}
-
-fn char_idx_to_byte_idx(s: &str, char_idx: usize) -> usize {
-    s.char_indices()
-        .nth(char_idx)
-        .map(|(b, _)| b)
-        .unwrap_or(s.len())
-}
-
-/// Intercepts `Ctrl+V` paste of a URL inside a focused BBCode `TextEdit` and wraps it in
-/// `[url=<url>]<selected>[/url]` (holding Shift pastes the raw URL instead, matching Horizon).
-pub fn intercept_bbcode_url_paste(
-    ctx: &egui::Context,
-    text_edit_id: egui::Id,
-    buf: &mut String,
-) -> bool {
-    if !ctx.memory(|m| m.has_focus(text_edit_id)) {
-        return false;
-    }
-    let shift_held = ctx.input(|i| i.modifiers.shift);
-    if shift_held {
-        return false;
-    }
-
-    // Peek for a paste event containing a single URL
-    let pasted_url: Option<String> = ctx.input(|i| {
-        i.events.iter().find_map(|ev| match ev {
-            egui::Event::Paste(text) if is_pasteable_url(text) => Some(text.trim().to_string()),
-            _ => None,
-        })
-    });
-    let Some(raw_url) = pasted_url else {
-        return false;
-    };
-
-    let mut state = egui::TextEdit::load_state(ctx, text_edit_id).unwrap_or_default();
-    let total_chars = buf.chars().count();
-    let (sel_start_ch, sel_end_ch) = if let Some(range) = state.cursor.char_range() {
-        let a = range.primary.index.min(total_chars);
-        let b = range.secondary.index.min(total_chars);
-        (a.min(b), a.max(b))
-    } else {
-        (total_chars, total_chars)
-    };
-
-    let start_b = char_idx_to_byte_idx(buf, sel_start_ch);
-    let end_b = char_idx_to_byte_idx(buf, sel_end_ch);
-
-    // Don't double-wrap if cursor is directly after `[url=` with no selection
-    if sel_start_ch == sel_end_ch {
-        let before_low = buf[..start_b].to_ascii_lowercase();
-        if before_low.ends_with("[url=") {
-            return false;
-        }
-    }
-
-    // Consume the Paste event so egui doesn't also insert the raw URL
-    ctx.input_mut(|i| {
-        i.events.retain(|ev| !matches!(ev, egui::Event::Paste(_)));
-    });
-
-    let escaped = raw_url.replace('[', "%5B").replace(']', "%5D");
-    let open_tag = format!("[url={escaped}]");
-    let close_tag = "[/url]";
-    let selected_text = buf[start_b..end_b].to_string();
-    let replacement = format!("{open_tag}{selected_text}{close_tag}");
-
-    let new_cursor_ch = if selected_text.is_empty() {
-        // Place cursor right between `]` and `[/url]` so user can type optional link text immediately
-        sel_start_ch + open_tag.chars().count()
-    } else {
-        // Place cursor right after `[/url]`
-        sel_start_ch + replacement.chars().count()
-    };
-
-    buf.replace_range(start_b..end_b, &replacement);
-    state
-        .cursor
-        .set_char_range(Some(egui::text::CCursorRange::one(
-            egui::text::CCursor::new(new_cursor_ch),
-        )));
-    egui::TextEdit::store_state(ctx, text_edit_id, state);
-    true
-}
-
-/// Wrap the current selection (or insert at cursor) inside a BBCode `TextEdit`,
-/// placing the cursor cleanly between open/close tags if nothing was selected (or after close tag if wrapped).
-pub fn wrap_selection_with_bbcode(
-    ctx: &egui::Context,
-    text_edit_id: egui::Id,
-    buf: &mut String,
-    open_tag: &str,
-    close_tag: &str,
-) {
-    let mut state = egui::TextEdit::load_state(ctx, text_edit_id).unwrap_or_default();
-    let total_chars = buf.chars().count();
-    let (sel_start_ch, sel_end_ch) = if let Some(range) = state.cursor.char_range() {
-        let a = range.primary.index.min(total_chars);
-        let b = range.secondary.index.min(total_chars);
-        (a.min(b), a.max(b))
-    } else {
-        (total_chars, total_chars)
-    };
-
-    let start_b = char_idx_to_byte_idx(buf, sel_start_ch);
-    let end_b = char_idx_to_byte_idx(buf, sel_end_ch);
-    let selected = buf[start_b..end_b].to_string();
-    let replacement = format!("{open_tag}{selected}{close_tag}");
-
-    let new_cursor_ch = if open_tag == "[url=]" && !selected.is_empty() {
-        // Place cursor right after `=` in `[url=|]selected[/url]`
-        sel_start_ch + 5
-    } else if selected.is_empty() {
-        // Place cursor right inside `[tag]|[/tag]`
-        sel_start_ch + open_tag.chars().count()
-    } else {
-        // Place cursor right after `[/tag]`
-        sel_start_ch + replacement.chars().count()
-    };
-
-    buf.replace_range(start_b..end_b, &replacement);
-    state
-        .cursor
-        .set_char_range(Some(egui::text::CCursorRange::one(
-            egui::text::CCursor::new(new_cursor_ch),
-        )));
-    egui::TextEdit::store_state(ctx, text_edit_id, state);
-    ctx.memory_mut(|m| m.request_focus(text_edit_id));
 }
 
 fn contains_eicon(nodes: &[BBCodeNode]) -> bool {
@@ -376,7 +227,23 @@ pub fn render_bbcode(
     nodes: &[BBCodeNode],
     rctx: &mut BBCodeRenderCtx<'_>,
 ) -> Option<BBCodeAction> {
-    render_bbcode_inner(ui, nodes, rctx, None, false, true)
+    PreparedText::new(nodes).render(ui, rctx)
+}
+
+/// Only immutable BBCode structure is cached. Layout, media and selection remain live.
+pub(crate) struct PreparedText {
+    lines: Vec<Vec<BBCodeNode>>,
+    has_eicon: bool,
+}
+
+impl PreparedText {
+    pub fn new(nodes: &[BBCodeNode]) -> Self {
+        Self { lines: split_ast_lines(nodes), has_eicon: contains_eicon(nodes) }
+    }
+
+    pub fn render(&self, ui: &mut Ui, rctx: &mut BBCodeRenderCtx<'_>) -> Option<BBCodeAction> {
+        render_bbcode_inner(ui, self, rctx, None, false, true)
+    }
 }
 
 /// Render a `/me` action message with `<sender>` prepended inline in bold italic `sender_color`,
@@ -386,7 +253,7 @@ pub fn render_action_bbcode(
     sender: &str,
     sender_color: Color32,
     raw_body: &str,
-    nodes: &[BBCodeNode],
+    nodes: &PreparedText,
     rctx: &mut BBCodeRenderCtx<'_>,
 ) -> Option<BBCodeAction> {
     let prefix = if sender.is_empty() {
@@ -409,7 +276,7 @@ pub fn render_action_bbcode(
 
 fn render_bbcode_inner(
     ui: &mut Ui,
-    nodes: &[BBCodeNode],
+    nodes: &PreparedText,
     rctx: &mut BBCodeRenderCtx<'_>,
     action_prefix: Option<(&str, Color32)>,
     default_italic: bool,
@@ -418,8 +285,8 @@ fn render_bbcode_inner(
     let mut action = None;
     let mut spoiler_counter = 0usize;
     let mut atoms: Vec<SelectableAtom> = Vec::new();
-    let has_eicon = contains_eicon(nodes);
-    let lines = split_ast_lines(nodes);
+    let has_eicon = nodes.has_eicon;
+    let lines = &nodes.lines;
     let mut base_style = TextStyleState::default();
     if default_italic {
         base_style.tags.italic = true;
@@ -566,8 +433,16 @@ fn render_nodes_with_prefix(
     }
     flatten_inline_items(nodes, style, &mut items);
 
+    let mut rows = blocks::widget_rows(ui, &mut items, style.halign, rctx.base_font_size, rctx.palette)
+        .into_iter().peekable();
     let mut i = 0usize;
     while i < items.len() {
+        if let Some((_, pad)) = rows.next_if(|(start, _)| *start == i) {
+            if i > 0 {
+                ui.end_row();
+            }
+            ui.add_space(pad);
+        }
         match items[i] {
             InlineItem::TextSpan { .. } => {
                 let mut run: Vec<(&str, TextStyleState)> = Vec::new();
@@ -643,7 +518,7 @@ fn render_widget_node(
                     egui::Layout::top_down(egui::Align::Center),
                     |ui| {
                         ui.set_width(w);
-                        render_nodes(ui, c, s, rctx, spoiler_counter, atoms, action);
+                        blocks::aligned_lines(ui, c, s, rctx, spoiler_counter, atoms, action);
                     },
                 );
                 ui.end_row();
@@ -658,7 +533,7 @@ fn render_widget_node(
                     egui::Layout::top_down(egui::Align::Max),
                     |ui| {
                         ui.set_width(w);
-                        render_nodes(ui, c, s, rctx, spoiler_counter, atoms, action);
+                        blocks::aligned_lines(ui, c, s, rctx, spoiler_counter, atoms, action);
                     },
                 );
                 ui.end_row();
@@ -707,159 +582,7 @@ fn render_widget_node(
                 ui.end_row();
             }
             BBCodeNode::Collapse { title, children } => {
-                ui.end_row();
-                let cid = egui::Id::new(("bbcode_collapse_card", rctx.scope_id, *spoiler_counter));
-                *spoiler_counter += 1;
-                let mut is_open = ui.ctx().data(|d| d.get_temp::<bool>(cid).unwrap_or(false));
-                let card_w = ui.available_width().max(180.0);
-
-                // Noticeable bordered card for [collapse=Title]...[/collapse]
-                let card_stroke = if is_open {
-                    Stroke::new(1.2_f32, rctx.palette.accent)
-                } else {
-                    Stroke::new(1.0_f32, rctx.palette.border)
-                };
-                egui::Frame::new()
-                    .fill(rctx.palette.panel_bg)
-                    .stroke(card_stroke)
-                    .corner_radius(7.0)
-                    .inner_margin(egui::Margin::same(0))
-                    .show(ui, |ui| {
-                        ui.set_width(card_w);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = 0.0;
-                            // Clickable card header strip
-                            let (hdr_rect, hdr_resp) =
-                                ui.allocate_exact_size(Vec2::new(card_w, 30.0), Sense::click());
-                            let hdr_fill = if hdr_resp.hovered() {
-                                rctx.palette.panel_bg
-                            } else {
-                                rctx.palette.sidebar_bg
-                            };
-                            let corner = if is_open {
-                                egui::CornerRadius {
-                                    nw: 7,
-                                    ne: 7,
-                                    sw: 0,
-                                    se: 0,
-                                }
-                            } else {
-                                egui::CornerRadius::same(7)
-                            };
-                            ui.painter().rect_filled(hdr_rect, corner, hdr_fill);
-
-                            let chevron = if is_open { "▾" } else { "▸" };
-                            let chev_galley = ui.painter().layout_no_wrap(
-                                chevron.to_string(),
-                                egui::FontId::proportional(14.0),
-                                rctx.palette.accent_hover,
-                            );
-                            ui.painter().galley(
-                                egui::pos2(
-                                    hdr_rect.min.x + 10.0,
-                                    hdr_rect.center().y - chev_galley.size().y * 0.5,
-                                ),
-                                chev_galley,
-                                rctx.palette.accent_hover,
-                            );
-
-                            let title_text = if title.trim().is_empty() {
-                                "Details".to_string()
-                            } else {
-                                title.clone()
-                            };
-                            let title_max_w = (card_w - 34.0).max(80.0);
-                            let title_galley = layout_inline_bbcode_title(
-                                ui,
-                                &title_text,
-                                rctx.palette,
-                                rctx.base_font_size,
-                                title_max_w,
-                            );
-                            // Honor the enclosing [center]/[right]/[left] alignment for the title.
-                            let title_x = match style.halign {
-                                egui::Align::Center => {
-                                    hdr_rect.min.x + 26.0
-                                        + ((title_max_w - title_galley.size().x) * 0.5).max(0.0)
-                                }
-                                egui::Align::Max => {
-                                    hdr_rect.min.x + 26.0
-                                        + (title_max_w - title_galley.size().x).max(0.0)
-                                }
-                                _ => hdr_rect.min.x + 26.0,
-                            };
-                            ui.painter().galley(
-                                egui::pos2(
-                                    title_x,
-                                    hdr_rect.center().y - title_galley.size().y * 0.5,
-                                ),
-                                title_galley,
-                                rctx.palette.text_primary,
-                            );
-
-                            if hdr_resp.clicked() {
-                                is_open = !is_open;
-                                ui.ctx().data_mut(|d| d.insert_temp(cid, is_open));
-                            }
-
-                            if is_open {
-                                // Hairline divider between header and card body
-                                ui.painter().line_segment(
-                                    [
-                                        egui::pos2(hdr_rect.min.x + 1.0, hdr_rect.max.y),
-                                        egui::pos2(hdr_rect.max.x - 1.0, hdr_rect.max.y),
-                                    ],
-                                    Stroke::new(1.0_f32, rctx.palette.border),
-                                );
-                                egui::Frame::NONE
-                                    .inner_margin(egui::Margin::symmetric(12, 8))
-                                    .show(ui, |ui| {
-                                        ui.set_width((card_w - 24.0).max(120.0));
-                                        let sub_lines = split_ast_lines(children);
-                                        let sub_has_eicon = contains_eicon(children);
-                                        ui.vertical(|ui| {
-                                            if sub_has_eicon {
-                                                ui.spacing_mut().item_spacing.y = 0.0;
-                                            }
-                                            for (li, ln) in sub_lines.iter().enumerate() {
-                                                if li > 0 {
-                                                    atoms.push(SelectableAtom::Newline);
-                                                }
-                                                if ln.is_empty() {
-                                                    ui.add_space(
-                                                        (rctx.base_font_size * 0.65).max(8.0),
-                                                    );
-                                                    continue;
-                                                }
-                                                let ih = max_inline_icon_height(ln);
-                                                ui.scope(|ui| {
-                                                    if ih > 0.0 {
-                                                        ui.spacing_mut().interact_size.y = ih;
-                                                    }
-                                                    ui.horizontal_wrapped(|ui| {
-                                                        ui.spacing_mut().item_spacing.x = 0.0;
-                                                        if sub_has_eicon {
-                                                            ui.spacing_mut().item_spacing.y = 0.0;
-                                                        }
-                                                        render_nodes(
-                                                            ui,
-                                                            ln,
-                                                            style,
-                                                            rctx,
-                                                            spoiler_counter,
-                                                            atoms,
-                                                            action,
-                                                        );
-                                                    });
-                                                });
-                                            }
-                                        });
-                                    });
-                            }
-                        });
-                    });
-                ui.add_space(3.0);
-                ui.end_row();
+                blocks::collapse(ui, title, children, style, rctx, spoiler_counter, atoms, action);
             }
             BBCodeNode::Spoiler(children) => {
                 let sid = format!("{}:sp:{}", rctx.scope_id, *spoiler_counter);
@@ -1197,6 +920,7 @@ fn render_widget_node(
                         MediaStatus::Ready { texture, size, .. } => {
                             let max_w = (ui.available_width() - 16.0).clamp(160.0, 720.0);
                             let disp = fit_media_size(size, max_w, 560.0);
+                            ui.add_space(blocks::padding(style.halign, ui.available_width(), disp.x));
                             let hover = if alt.is_empty() {
                                 url.clone()
                             } else {

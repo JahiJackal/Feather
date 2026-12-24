@@ -4,9 +4,10 @@
 //! - Right panel: BBCode editor with full formatting toolbar, inline color picker,
 //!   keyboard shortcuts, spellcheck + right-click menu, byte counter, and live BBCode preview.
 
+use crate::settings::preferences::Preferences;
 use super::forward_bbcode_action;
-use super::toolbar::render_ad_bbcode_toolbar;
-use crate::bbcode_render::{intercept_bbcode_url_paste, render_bbcode, BBCodeRenderCtx};
+use crate::bbcode::editor::eicon;
+use crate::bbcode_render::{render_bbcode, BBCodeRenderCtx};
 use crate::fonts::bold_font_family;
 use crate::media::ImageCache;
 use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
@@ -14,13 +15,10 @@ use crate::theme::ThemePalette;
 use egui::{Color32, CornerRadius, RichText, ScrollArea, Stroke, Vec2};
 use fchat_bbcode::{truncate_bbcode_safe, BBCodeParser};
 use fchat_core::ChatSession;
-use fchat_storage::{AdEntry, GeneralSettings};
+use fchat_storage::AdEntry;
 use std::collections::HashSet;
 use uuid::Uuid;
 
-const AD_COLOR_PICKER_OPEN_ID: &str = "ad_center_color_picker_open";
-const AD_COLOR_PICKER_BUF_ID: &str = "ad_center_color_picker_buf";
-const AD_SHOW_PREVIEW_ID: &str = "ad_center_show_preview";
 const AD_FILTER_ID: &str = "ad_center_filter_text";
 const AD_SAVED_UNTIL_ID: &str = "ad_center_saved_until";
 
@@ -41,7 +39,7 @@ pub fn show_ad_center(
     ctx: &egui::Context,
     modals: &mut ModalStates,
     sess: &mut ChatSession,
-    general: &mut GeneralSettings,
+    general: &mut Preferences,
     palette: &ThemePalette,
     images: &mut ImageCache,
     revealed_spoilers: &mut HashSet<String>,
@@ -57,24 +55,12 @@ pub fn show_ad_center(
     }
 
     let mut open = true;
-    let mut show_color_picker = ctx.data(|d| {
-        d.get_temp::<bool>(egui::Id::new(AD_COLOR_PICKER_OPEN_ID))
-            .unwrap_or(false)
-    });
-    let mut color_buf = ctx.data(|d| {
-        d.get_temp::<String>(egui::Id::new(AD_COLOR_PICKER_BUF_ID))
-            .unwrap_or_default()
-    });
-    let mut show_preview = ctx.data(|d| {
-        d.get_temp::<bool>(egui::Id::new(AD_SHOW_PREVIEW_ID))
-            .unwrap_or(true)
-    });
     let mut filter_text = ctx.data(|d| {
-        d.get_temp::<String>(egui::Id::new(AD_FILTER_ID))
+        d.get_temp::<String>(modals.widget_id(AD_FILTER_ID))
             .unwrap_or_default()
     });
     let mut saved_until = ctx.data(|d| {
-        d.get_temp::<f64>(egui::Id::new(AD_SAVED_UNTIL_ID))
+        d.get_temp::<f64>(modals.widget_id(AD_SAVED_UNTIL_ID))
             .unwrap_or(0.0)
     });
     let now_secs = ctx.input(|i| i.time);
@@ -450,7 +436,7 @@ pub fn show_ad_center(
                                     return;
                                 };
 
-                                let ad_edit_id = egui::Id::new("ad_center_bbcode_input");
+                                let ad_edit_id = modals.widget_id(eicon::AD_INPUT_ID);
 
                                 // 1. Tags input row
                                 ui.horizontal(|ui| {
@@ -468,50 +454,18 @@ pub fn show_ad_center(
                                 ui.add_space(6.0);
 
                                 // 2. BBCode Formatting Toolbar, Color Picker & Keyboard Shortcuts
-                                let mut save_now = render_ad_bbcode_toolbar(
-                                    ui,
-                                    ad_edit_id,
-                                    &mut modals.ad_edit_content,
-                                    &mut show_color_picker,
-                                    &mut color_buf,
-                                    &mut show_preview,
-                                    palette,
+                                let result = modals.character.ad_toolbar.modal(
+                                    ui, ad_edit_id, &mut modals.character.ad_edit_content, palette,
                                 );
+                                if result.open_picker {
+                                    eicon::open(modals);
+                                }
+                                let mut save_now = result.submit;
+                                let show_preview = modals.ad_toolbar.preview;
 
                                 // 4. Multiline BBCode editor with spellcheck & context menu
-                                intercept_bbcode_url_paste(ctx, ad_edit_id, &mut modals.ad_edit_content);
-                                let spellcheck_on = general.spellcheck_enabled;
-                                let custom_dict_snap = general.custom_dictionary.clone();
-                                let mut layouter = |ui: &egui::Ui, text: &str, wrap_width: f32| {
-                                    let active_cursor =
-                                        crate::spellcheck::active_edit_cursor(ui.ctx(), ad_edit_id, text);
-                                    let job = crate::spellcheck::build_spellcheck_layout_job(
-                                        ui,
-                                        text,
-                                        wrap_width,
-                                        palette,
-                                        spellcheck_on,
-                                        &custom_dict_snap,
-                                        active_cursor,
-                                    );
-                                    ui.fonts(|f| f.layout_job(job))
-                                };
-
-                                let editor_rows = if show_preview { 9 } else { 16 };
-                                let te_output = egui::TextEdit::multiline(&mut modals.ad_edit_content)
-                                    .id(ad_edit_id)
-                                    .hint_text("Write your RP ad here (BBCode supported, Ctrl+Enter to save)...")
-                                    .desired_rows(editor_rows)
-                                    .desired_width(f32::INFINITY)
-                                    .layouter(&mut layouter)
-                                    .show(ui);
-                                crate::spellcheck::attach_text_edit_context_menu(
-                                    ctx,
-                                    &te_output,
-                                    &mut modals.ad_edit_content,
-                                    spellcheck_on,
-                                    &mut general.custom_dictionary,
-                                    true,
+                                crate::bbcode::editor::Input::Ad { preview: show_preview }.show(
+                                    ui, ad_edit_id, &mut modals.ad_edit_content, general, palette,
                                 );
 
                                 // Byte counter + unsaved status
@@ -658,11 +612,8 @@ pub fn show_ad_center(
     drop(chars);
 
     ctx.data_mut(|d| {
-        d.insert_temp(egui::Id::new(AD_COLOR_PICKER_OPEN_ID), show_color_picker);
-        d.insert_temp(egui::Id::new(AD_COLOR_PICKER_BUF_ID), color_buf);
-        d.insert_temp(egui::Id::new(AD_SHOW_PREVIEW_ID), show_preview);
-        d.insert_temp(egui::Id::new(AD_FILTER_ID), filter_text);
-        d.insert_temp(egui::Id::new(AD_SAVED_UNTIL_ID), saved_until);
+        d.insert_temp(modals.widget_id(AD_FILTER_ID), filter_text);
+        d.insert_temp(modals.widget_id(AD_SAVED_UNTIL_ID), saved_until);
     });
 
     if open_launcher {

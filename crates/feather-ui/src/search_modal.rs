@@ -235,6 +235,7 @@ fn render_search_filters_view(
             ui.set_width(card_list_w);
             ui.spacing_mut().item_spacing.y = 6.0;
 
+            let modals = &mut modals.character;
             // 1. Kinks (max 5)
             render_kink_filter_card(
                 ui,

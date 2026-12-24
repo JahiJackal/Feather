@@ -304,10 +304,10 @@ fn render_import_tab(
                 }
                 ui.add_space(6.0);
                 if ui.button("📜 Open Log Viewer").clicked() {
-                    modals.log_loaded_key.clear();
-                    modals.log_char.clear();
-                    modals.log_conv_key.clear();
-                    modals.active = ActiveModal::LogViewer;
+                    modals.character.log_loaded_key.clear();
+                    modals.character.log_char.clear();
+                    modals.character.log_conv_key.clear();
+                    modals.character.active = ActiveModal::LogViewer;
                 }
             });
     }

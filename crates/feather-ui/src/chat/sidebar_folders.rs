@@ -42,12 +42,13 @@ pub fn render_sidebar_folder_header(
     palette: &ThemePalette,
     drag: &mut SidebarDragTracker,
 ) -> FolderHeaderEvent {
+    let rename_id = ui.make_persistent_id(RENAME_STATE_ID);
     let mut event = FolderHeaderEvent::None;
 
     // Inline rename mode when this folder is currently being renamed
     let active_rename: Option<FolderRenameState> = ui
         .ctx()
-        .data(|d| d.get_temp::<FolderRenameState>(egui::Id::new(RENAME_STATE_ID)));
+        .data(|d| d.get_temp::<FolderRenameState>(rename_id));
     if let Some(mut st) = active_rename {
         if st.group_id == group_id {
             let enter = ui.input(|i| i.key_pressed(egui::Key::Enter));
@@ -78,18 +79,18 @@ pub fn render_sidebar_folder_header(
 
             if cancel_clicked || escape {
                 ui.ctx()
-                    .data_mut(|d| d.remove::<FolderRenameState>(egui::Id::new(RENAME_STATE_ID)));
+                    .data_mut(|d| d.remove::<FolderRenameState>(rename_id));
             } else if save_clicked || enter || (!st.just_started && lost_focus) {
                 let trimmed = st.draft.trim();
                 if !trimmed.is_empty() && trimmed != name {
                     event = FolderHeaderEvent::Rename(trimmed.to_string());
                 }
                 ui.ctx()
-                    .data_mut(|d| d.remove::<FolderRenameState>(egui::Id::new(RENAME_STATE_ID)));
+                    .data_mut(|d| d.remove::<FolderRenameState>(rename_id));
             } else {
                 st.just_started = false;
                 ui.ctx()
-                    .data_mut(|d| d.insert_temp(egui::Id::new(RENAME_STATE_ID), st));
+                    .data_mut(|d| d.insert_temp(rename_id, st));
             }
             ui.add_space(2.0);
             return event;
@@ -278,7 +279,7 @@ pub fn render_sidebar_folder_header(
         if ui.button("Rename Folder").clicked() {
             ui.ctx().data_mut(|d| {
                 d.insert_temp(
-                    egui::Id::new(RENAME_STATE_ID),
+                    rename_id,
                     FolderRenameState {
                         group_id: group_id.to_string(),
                         draft: name.to_string(),

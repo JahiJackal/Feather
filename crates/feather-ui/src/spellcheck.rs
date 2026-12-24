@@ -1,7 +1,7 @@
 //! Pure-Rust Hunspell spellchecking (`spellbook`) with BBCode-aware word highlighting
 //! and classic Cut / Copy / Paste / Select All + spelling suggestions right-click context menus.
 
-use crate::bbcode_render::is_pasteable_url;
+use crate::bbcode::editor::is_pasteable_url;
 use crate::theme::ThemePalette;
 use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use egui::{Color32, FontId, RichText, Stroke};
@@ -580,15 +580,15 @@ fn char_idx_to_byte(s: &str, char_idx: usize) -> usize {
 }
 
 /// Attach a classic Cut / Copy / Paste / Select All + Spellcheck Suggestions right-click context
-/// menu to a `TextEditOutput`. Returns `true` if `buf` was modified.
+/// menu to a `TextEditOutput`. Returns whether the draft changed and any new dictionary entry.
 pub fn attach_text_edit_context_menu(
     ctx: &egui::Context,
     output: &egui::text_edit::TextEditOutput,
     buf: &mut String,
     spellcheck_enabled: bool,
-    custom_dict: &mut Vec<String>,
+    custom_dict: &[String],
     bbcode_url_wrap: bool,
-) -> bool {
+) -> (bool, Option<String>) {
     let text_edit_id = output.response.id;
     let rclick_idx_key = text_edit_id.with("spellcheck_rclick_char_idx");
 
@@ -603,6 +603,7 @@ pub fn attach_text_edit_context_menu(
     }
 
     let mut changed = false;
+    let mut new_word = None;
 
     output.response.context_menu(|ui| {
         ui.set_min_width(175.0);
@@ -652,7 +653,7 @@ pub fn attach_text_edit_context_menu(
                         {
                             let norm = word.replace('\u{2019}', "'");
                             if !custom_dict.iter().any(|w| w.eq_ignore_ascii_case(&norm)) {
-                                custom_dict.push(norm);
+                                new_word = Some(norm);
                             }
                             ui.close_menu();
                         }
@@ -761,7 +762,7 @@ pub fn attach_text_edit_context_menu(
         }
     });
 
-    changed
+    (changed, new_word)
 }
 
 #[cfg(test)]

@@ -4,6 +4,40 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.10] - 2026-12-24
+
+**Upgrading on Windows from v0.9.9 or earlier?** Download and extract the entire Windows ZIP once. Keep `feather-ffmpeg.exe` and its license beside `feather.exe`. Older updaters only install the main executable. Future in-app updates will also install the video preview helper.
+
+### Added
+- Windows builds now include FFmpeg for video previews. If the helper is missing, a warning beside the failed preview links to the release downloads.
+- A bundled Japanese fallback font displays kana, common kanji, and Japanese punctuation.
+
+### Changed
+- The eicon picker now scrolls continuously and fits more closely to the available width. It draws only nearby rows, and pinned eicons can leave the image cache without losing their pins.
+- Modern and Classic chat reuse parsed BBCode and message groups, and skip distant offscreen groups after measuring them.
+- Chat, ads, and status updates share the same BBCode editing controls. The status editor's eicon button now opens the picker.
+- Ordinary chat repaints skip general settings serialization. Feather saves changed preferences together and retries failed writes.
+
+### Fixed
+- Each character retains separate searches, sidebar filters, editor history, dialog drafts, spoiler visibility, and expanded ads. Finished uploads return to the character and conversation that started them.
+- Closing or reordering tabs and switching characters from the system tray now keep the intended character selected.
+- Profile dropdown titles respect surrounding colors, and centered text stays centered inside nested dropdowns. Successive dropdowns and the rightmost kink column now fit within the profile window.
+
+## [0.9.9] - 2026-12-24
+
+### Changed
+- Added collapsible DM status text and kept pinned eicons in memory. Version 0.9.10 revises how pinned images are cached.
+
+## [0.9.8] - 2026-12-24
+
+### Added
+- Added kink comparisons and subkinks, system tray controls, confirmation dialogs, and a message send queue.
+
+## [0.9.7] - 2026-12-23
+
+### Fixed
+- Fixed a crash when choosing a local image for a Visualiser preset.
+
 ## [0.9.6] - 2026-12-23
 
 ### Added

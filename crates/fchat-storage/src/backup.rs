@@ -832,7 +832,7 @@ pub fn import_horizon_backup(
         settings_store.save_character(&char_name, &cs);
     }
     if report.general_settings_imported {
-        settings_store.save_general(general);
+        settings_store.save_general(general)?;
     }
     report.characters_imported = imported_chars.len();
 
@@ -1781,7 +1781,7 @@ mod tests {
         src_general.account = "export_acc".into();
         src_general.font_size = 17.5;
         src_general.auto_backup.max_backups_to_keep = 2;
-        src_settings.save_general(&src_general);
+        src_settings.save_general(&src_general).unwrap();
 
         let mut cs = crate::CharacterSettings::default();
         cs.pinned_channels = vec!["Frontpage".into()];
