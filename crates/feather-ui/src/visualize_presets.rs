@@ -507,19 +507,7 @@ pub fn render_visualiser_settings_tab(
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if ui.button("Or Choose Local PNG/SVG...").clicked() {
-                    if let Some(path) = rfd::FileDialog::new()
-                        .set_title("Choose Preset Image (PNG or SVG)")
-                        .add_filter("PNG or SVG Images", &["png", "svg"])
-                        .pick_file()
-                    {
-                        if draft.name.trim().is_empty() {
-                            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                                draft.name = stem.replace(['_', '-'], " ");
-                            }
-                        }
-                        draft.picked_path = Some(path);
-                        draft.status = None;
-                    }
+                    actions.push(ModalAction::PickVisualiserPresetFile);
                 }
 
                 if let Some(ref p) = draft.picked_path {

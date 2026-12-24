@@ -107,6 +107,7 @@ enum BgResult {
     PickedBackupFile(PathBuf),
     PickedLogDir(PathBuf),
     PickedFontFile(PathBuf),
+    PickedVisualiserPresetFile(PathBuf),
     PickedSxcuFile(PathBuf),
     ImportedSpellcheckDict(Result<fchat_storage::SpellcheckLanguage, String>),
     BackupInventoryLoaded {
@@ -858,6 +859,15 @@ impl FeatherApp {
                 BgResult::PickedFontFile(path) => {
                     self.general.custom_font_path = Some(path);
                 }
+                BgResult::PickedVisualiserPresetFile(path) => {
+                    if self.modals.vis_preset_draft.name.trim().is_empty() {
+                        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+                            self.modals.vis_preset_draft.name = stem.replace(['_', '-'], " ");
+                        }
+                    }
+                    self.modals.vis_preset_draft.picked_path = Some(path);
+                    self.modals.vis_preset_draft.status = None;
+                }
                 BgResult::PickedSxcuFile(path) => {
                     match std::fs::read_to_string(&path) {
                         Ok(raw) => match uploader::parse_sxcu(&raw) {
@@ -1525,6 +1535,23 @@ impl FeatherApp {
                             .await
                         {
                             let _ = tx.send(BgResult::PickedFontFile(file.path().to_path_buf()));
+                            ctx.request_repaint();
+                        }
+                    });
+                }
+                ModalAction::PickVisualiserPresetFile => {
+                    let tx = self.bg_tx.clone();
+                    let ctx = ctx.clone();
+                    self.rt.spawn(async move {
+                        if let Some(file) = rfd::AsyncFileDialog::new()
+                            .set_title("Choose Preset Image (PNG or SVG)")
+                            .add_filter("PNG or SVG Images", &["png", "svg"])
+                            .pick_file()
+                            .await
+                        {
+                            let _ = tx.send(BgResult::PickedVisualiserPresetFile(
+                                file.path().to_path_buf(),
+                            ));
                             ctx.request_repaint();
                         }
                     });
