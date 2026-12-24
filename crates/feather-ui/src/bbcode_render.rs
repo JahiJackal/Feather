@@ -1,5 +1,6 @@
 use crate::bbcode::inline_layout::{
-    flatten_inline_items, render_styled_text_run, InlineItem, TextStyleState,
+    flatten_inline_items, layout_inline_bbcode_title, render_styled_text_run, InlineItem,
+    TextStyleState,
 };
 use crate::bbcode_select::{active_selection_bbcode, finish_bbcode_selection, SelectableAtom};
 use crate::hover_card::check_character_hover;
@@ -767,18 +768,29 @@ fn render_widget_node(
                             } else {
                                 title.clone()
                             };
-                            let title_galley = ui.painter().layout(
-                                title_text,
-                                egui::FontId::new(
-                                    rctx.base_font_size,
-                                    crate::fonts::bold_font_family(),
-                                ),
-                                rctx.palette.text_primary,
-                                (card_w - 34.0).max(80.0),
+                            let title_max_w = (card_w - 34.0).max(80.0);
+                            let title_galley = layout_inline_bbcode_title(
+                                ui,
+                                &title_text,
+                                rctx.palette,
+                                rctx.base_font_size,
+                                title_max_w,
                             );
+                            // Honor the enclosing [center]/[right]/[left] alignment for the title.
+                            let title_x = match style.halign {
+                                egui::Align::Center => {
+                                    hdr_rect.min.x + 26.0
+                                        + ((title_max_w - title_galley.size().x) * 0.5).max(0.0)
+                                }
+                                egui::Align::Max => {
+                                    hdr_rect.min.x + 26.0
+                                        + (title_max_w - title_galley.size().x).max(0.0)
+                                }
+                                _ => hdr_rect.min.x + 26.0,
+                            };
                             ui.painter().galley(
                                 egui::pos2(
-                                    hdr_rect.min.x + 26.0,
+                                    title_x,
                                     hdr_rect.center().y - title_galley.size().y * 0.5,
                                 ),
                                 title_galley,

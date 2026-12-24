@@ -256,6 +256,9 @@ pub struct FeatherApp {
     last_auto_backup_check: Instant,
     attention_requested: bool,
     last_window_title: String,
+    suppress_close_confirm: bool,
+    tray: Option<tray_icon::TrayIcon>,
+    last_tray_chars: Vec<String>,
 }
 
 impl FeatherApp {
@@ -389,6 +392,10 @@ impl FeatherApp {
             last_auto_backup_check: Instant::now() - Duration::from_secs(50),
             attention_requested: false,
             last_window_title: "Feather".to_string(),
+            suppress_close_confirm: false,
+            tray: crate::load_app_icon()
+                .and_then(|ic| crate::tray::build_tray(ic.rgba, ic.width, ic.height)),
+            last_tray_chars: Vec::new(),
         };
 
         // Pre-fetch F-List mapping list and sync eicon index automatically in background
@@ -1495,6 +1502,22 @@ impl FeatherApp {
                 ModalAction::ConfirmLogout => {
                     self.logout_active_tab();
                 }
+                ModalAction::ConfirmCloseTab => {
+                    if let Some((idx, _)) = self.modals.pending_close_tab.take() {
+                        self.close_tab(idx);
+                    }
+                }
+                ModalAction::ConfirmQuit => {
+                    self.suppress_close_confirm = true;
+                    self.settings_store.save_general(&self.general);
+                    for tab in &mut self.tabs {
+                        if let TabMode::Connected(sess) = &mut tab.mode {
+                            sess.save_char_settings();
+                            sess.disconnect();
+                        }
+                    }
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
                 ModalAction::PickBackupFile => {
                     let tx = self.bg_tx.clone();
                     let ctx = ctx.clone();
@@ -2116,6 +2139,41 @@ impl FeatherApp {
 
 impl eframe::App for FeatherApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Intercept the OS window-close request and show a confirmation instead of quitting.
+        if ctx.input(|i| i.viewport().close_requested()) && !self.suppress_close_confirm {
+            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            self.modals.active = ActiveModal::ConfirmQuit;
+        }
+        // Handle system tray menu actions.
+        for event in crate::tray::poll_events() {
+            match event {
+                crate::tray::TrayEvent::Quit => {
+                    self.modals.active = ActiveModal::ConfirmQuit;
+                }
+                crate::tray::TrayEvent::FocusTab(idx) => {
+                    if self
+                        .tabs
+                        .get(idx)
+                        .is_some_and(|t| t.connected_character().is_some())
+                    {
+                        self.active_tab_idx = idx;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+                    }
+                }
+            }
+        }
+        // Keep the tray menu in sync with connected characters.
+        let tray_chars: Vec<String> = self
+            .tabs
+            .iter()
+            .filter_map(|t| t.connected_character().map(|s| s.to_string()))
+            .collect();
+        if tray_chars != self.last_tray_chars {
+            if let Some(tray) = &self.tray {
+                crate::tray::update_menu(tray, &tray_chars);
+            }
+            self.last_tray_chars = tray_chars;
+        }
         // Expose custom global character name prefixes and emoji cache/style to UI renderers.
         crate::emoji::cache::install_emoji_context(
             ctx,
@@ -2629,7 +2687,17 @@ impl eframe::App for FeatherApp {
             .y;
 
         if let Some(idx) = close_tab_req {
-            self.close_tab(idx);
+            let is_connected = self
+                .tabs
+                .get(idx)
+                .is_some_and(|t| t.connected_character().is_some());
+            if is_connected {
+                let name = self.tabs[idx].title();
+                self.modals.pending_close_tab = Some((idx, name));
+                self.modals.active = ActiveModal::ConfirmCloseTab;
+            } else {
+                self.close_tab(idx);
+            }
         }
         if add_tab_req {
             self.spawn_new_tab();
@@ -2927,6 +2995,7 @@ impl eframe::App for FeatherApp {
                 }
                 match crate::updater::install::relaunch_binary(&relaunch_path) {
                     Ok(()) => {
+                        self.suppress_close_confirm = true;
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
                     Err(err) => {

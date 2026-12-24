@@ -37,6 +37,7 @@ mod status_modal;
 mod svg_silhouettes;
 mod theme;
 mod timezone;
+mod tray;
 mod unit_convert;
 mod updater;
 mod uploader;
@@ -47,7 +48,7 @@ mod visualiser;
 
 use app::FeatherApp;
 
-fn load_app_icon() -> Option<egui::IconData> {
+pub(crate) fn load_app_icon() -> Option<egui::IconData> {
     let bytes = include_bytes!("../../../assets/icon.png");
     let img = image::load_from_memory(bytes).ok()?.to_rgba8();
     let (width, height) = img.dimensions();

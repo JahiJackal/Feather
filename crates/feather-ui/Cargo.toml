@@ -38,6 +38,7 @@ open.workspace = true
 rustls.workspace = true
 uuid.workspace = true
 rfd.workspace = true
+tray-icon.workspace = true
 directories.workspace = true
 url.workspace = true
 sha2.workspace = true

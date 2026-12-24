@@ -8,7 +8,7 @@ use crate::bbcode_select::{SelectableAtom, StyleTags};
 use crate::theme::ThemePalette;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Color32, FontFamily, FontId, Sense, Stroke, Ui};
-use fchat_bbcode::BBCodeNode;
+use fchat_bbcode::{BBCodeNode, BBCodeParser};
 
 #[derive(Debug, Clone, Copy)]
 pub struct TextStyleState {
@@ -326,6 +326,41 @@ fn render_plain_styled_text_run(
     }
 
     lbl_resp
+}
+
+/// Build a wrapped `LayoutJob` galley for a single line of inline BBCode (e.g. a collapse
+/// title), starting from a bold base style so `[color]`/`[i]`/etc. apply on top. The caller
+/// positions the returned galley manually.
+pub fn layout_inline_bbcode_title(
+    ui: &Ui,
+    bbcode: &str,
+    palette: &ThemePalette,
+    base_font_size: f32,
+    max_width: f32,
+) -> std::sync::Arc<egui::text::Galley> {
+    let nodes = BBCodeParser::standard().parse(bbcode);
+    let mut base = TextStyleState::default();
+    base.tags.bold = true;
+    let mut items = Vec::new();
+    flatten_inline_items(&nodes, base, &mut items);
+
+    let mut job = LayoutJob::default();
+    job.wrap.max_width = max_width;
+    for item in items {
+        match item {
+            InlineItem::TextSpan { text, style } => {
+                if !text.is_empty() {
+                    let fmt = text_format_for_style(style, palette, base_font_size);
+                    job.append(text, 0.0, fmt);
+                }
+            }
+            InlineItem::Newline => {
+                job.append(" ", 0.0, text_format_for_style(base, palette, base_font_size));
+            }
+            InlineItem::Widget { .. } => {}
+        }
+    }
+    ui.fonts(|f| f.layout_job(job))
 }
 
 #[cfg(test)]

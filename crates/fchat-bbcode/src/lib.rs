@@ -256,12 +256,12 @@ impl BBCodeParser {
                 nodes.push(BBCodeNode::Text(input[pos..open_idx].to_string()));
             }
 
-            // Find matching ']'
-            let Some(rel_close) = input[open_idx + 1..].find(']') else {
+            // Find the matching ']' that closes this opening tag, balancing any nested
+            // brackets inside parameters (e.g. `[collapse=[hr]Title[hr]]`).
+            let Some(close_idx) = find_matching_close(input, open_idx) else {
                 nodes.push(BBCodeNode::Text(input[open_idx..].to_string()));
                 return (nodes, len);
             };
-            let close_idx = open_idx + 1 + rel_close;
             let raw_tag = &input[open_idx + 1..close_idx];
 
             // Closing tag `[/tag]`
@@ -344,7 +344,7 @@ impl BBCodeParser {
                 "quote" => BBCodeNode::Quote(children),
                 "spoiler" => BBCodeNode::Spoiler(children),
                 "collapse" => BBCodeNode::Collapse {
-                    title: param.unwrap_or("Details").trim().to_string(),
+                    title: strip_hr_tags(param.unwrap_or("Details")).trim().to_string(),
                     children,
                 },
                 "color" => {
@@ -395,6 +395,47 @@ fn find_ascii_case_insensitive(haystack: &str, needle_lower: &str) -> Option<usi
         return Some(i);
     }
     None
+}
+
+/// Find the index of the `]` that closes the tag whose opening `[` is at `open_idx`,
+/// balancing any nested `[` / `]` pairs so parameters like `[collapse=[hr]Title[hr]]`
+/// are captured in full instead of truncating at the first `]`.
+fn find_matching_close(input: &str, open_idx: usize) -> Option<usize> {
+    let bytes = input.as_bytes();
+    let mut depth = 1u32;
+    let mut i = open_idx + 1;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Strip decorative `[hr]` tags (case-insensitive) from a collapse title.
+fn strip_hr_tags(s: &str) -> String {
+    const NEEDLE: &[u8] = b"[hr]";
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if i + NEEDLE.len() <= bytes.len() && bytes[i..i + NEEDLE.len()].eq_ignore_ascii_case(NEEDLE)
+        {
+            i += NEEDLE.len();
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn is_valid_name(s: &str) -> bool {
@@ -874,5 +915,37 @@ mod tests {
 
         let chat_nodes = BBCodeParser::chat().parse(input);
         assert_eq!(chat_nodes, vec![BBCodeNode::Text(input.into())]);
+    }
+
+    #[test]
+    fn test_collapse_title_with_hr_tags() {
+        let nodes = BBCodeParser::standard().parse(
+            "[collapse=[hr]⊱❀⊰ Hung & Virile Feline ⊱❀⊰[hr]]Secret[/collapse]",
+        );
+        assert_eq!(
+            nodes,
+            vec![BBCodeNode::Collapse {
+                title: "⊱❀⊰ Hung & Virile Feline ⊱❀⊰".into(),
+                children: vec![BBCodeNode::Text("Secret".into())],
+            }]
+        );
+    }
+
+    #[test]
+    fn test_collapse_title_strips_hr_case_insensitive_and_keeps_content() {
+        // Uppercase [HR] and a mid-title [hr] are both stripped; inner content still parses.
+        let nodes = BBCodeParser::standard().parse(
+            "[collapse=[HR]Alpha[hr] Beta]one [b]two[/b][/collapse]",
+        );
+        assert_eq!(
+            nodes,
+            vec![BBCodeNode::Collapse {
+                title: "Alpha Beta".into(),
+                children: vec![
+                    BBCodeNode::Text("one ".into()),
+                    BBCodeNode::Bold(vec![BBCodeNode::Text("two".into())]),
+                ],
+            }]
+        );
     }
 }

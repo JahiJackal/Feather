@@ -276,6 +276,7 @@ pub fn inspect_horizon_backup(zip_path: &Path) -> Result<BackupInspection, Backu
                 "settings" => match sub {
                     "pinned" => info.has_pinned = true,
                     "favoriteEIcons" => info.has_eicons = true,
+                    "recentEIcons" => info.has_eicons = true,
                     "recent" | "recentChannels" => info.has_recents = true,
                     "hiddenUsers" => info.has_hidden = true,
                     "ads" => info.has_ads = true,
@@ -636,12 +637,38 @@ pub fn import_horizon_backup(
                         }
                     }
                     "favoriteEIcons" if options.include_eicons => {
+                        // Horizon stores pinned eicons as a JSON object `{ "eicon": true, ... }`
+                        // (its favorites list is `Object.keys(favoriteEIcons)`). Feather's own
+                        // export previously wrote a plain JSON array, so accept both shapes.
                         if let Some(arr) = val.as_array() {
                             for e in arr.iter().filter_map(Value::as_str) {
                                 if !cs.favorite_eicons.iter().any(|x| x.eq_ignore_ascii_case(e)) {
                                     cs.favorite_eicons.push(e.to_string());
                                 }
                             }
+                            applied = true;
+                        } else if let Some(obj) = val.as_object() {
+                            for (name, v) in obj {
+                                // Every key is a favorite; skip any explicitly `false` marker
+                                // defensively in case Horizon ever stores unpinned entries.
+                                if v.as_bool() == Some(false) {
+                                    continue;
+                                }
+                                if !cs.favorite_eicons.iter().any(|x| x.eq_ignore_ascii_case(name)) {
+                                    cs.favorite_eicons.push(name.clone());
+                                }
+                            }
+                            applied = true;
+                        }
+                    }
+                    "recentEIcons" if options.include_eicons => {
+                        if let Some(arr) = val.as_array() {
+                            for e in arr.iter().filter_map(Value::as_str) {
+                                if !cs.recent_eicons.iter().any(|x| x.eq_ignore_ascii_case(e)) {
+                                    cs.recent_eicons.push(e.to_string());
+                                }
+                            }
+                            cs.recent_eicons.truncate(30);
                             applied = true;
                         }
                     }
@@ -1210,9 +1237,26 @@ pub fn export_backup(
                         }
                     }
                     if !exported_eicons.is_empty() {
-                        if let Ok(b) = serde_json::to_vec_pretty(&exported_eicons) {
+                        // Horizon expects a JSON object `{ "eicon": true, ... }`, not an array.
+                        let eicon_map: serde_json::Map<String, Value> = exported_eicons
+                            .iter()
+                            .map(|name| (name.clone(), Value::Bool(true)))
+                            .collect();
+                        if let Ok(b) = serde_json::to_vec_pretty(&eicon_map) {
                             zw.start_file(
                                 format!("characters/{ch}/settings/favoriteEIcons"),
+                                zip_opts,
+                            )?;
+                            zw.write_all(&b)?;
+                            total_files += 1;
+                            wrote_eicons = true;
+                            ch_had_data = true;
+                        }
+                    }
+                    if !cs.recent_eicons.is_empty() {
+                        if let Ok(b) = serde_json::to_vec_pretty(&cs.recent_eicons) {
+                            zw.start_file(
+                                format!("characters/{ch}/settings/recentEIcons"),
                                 zip_opts,
                             )?;
                             zw.write_all(&b)?;
@@ -1631,6 +1675,75 @@ mod tests {
         assert_eq!(cs.pinned_private, vec!["Bob"]);
         assert_eq!(cs.ads.len(), 1);
         assert_eq!(cs.ads[0].content, "Looking for RP!");
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn test_import_horizon_object_favorite_eicons_and_recent() {
+        let tmp = std::env::temp_dir().join(format!("horizon_rs_eicons_{}", Uuid::new_v4()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let zip_path = tmp.join("horizon-export-eicons.zip");
+
+        {
+            let f = File::create(&zip_path).unwrap();
+            let mut zw = ZipWriter::new(f);
+            let opts = SimpleFileOptions::default();
+
+            zw.start_file("manifest.json", opts).unwrap();
+            zw.write_all(
+                br#"{
+                  "version": 2,
+                  "createdAt": "2026-12-11T00:00:00Z",
+                  "app": "horizon",
+                  "expectedFiles": 2,
+                  "characters": ["Thick Smoke"],
+                  "includes": { "eicons": true }
+                }"#,
+            )
+            .unwrap();
+
+            // Horizon stores pinned eicons as a JSON object mapping name -> true.
+            zw.start_file("characters/Thick Smoke/settings/favoriteEIcons", opts)
+                .unwrap();
+            zw.write_all(br#"{"weedcat":true,"mary00":true,"drool12":true}"#)
+                .unwrap();
+
+            // Recently used eicons are a plain JSON array.
+            zw.start_file("characters/Thick Smoke/settings/recentEIcons", opts)
+                .unwrap();
+            zw.write_all(br#"["yawngin","wavesaberwave"]"#).unwrap();
+
+            zw.finish().unwrap();
+        }
+
+        let insp = inspect_horizon_backup(&zip_path).unwrap();
+        assert_eq!(insp.characters.len(), 1);
+        assert_eq!(insp.characters[0].name, "Thick Smoke");
+        assert!(insp.characters[0].has_eicons);
+
+        let data_dir = tmp.join("data");
+        let log_store = LogStore::new(&data_dir);
+        let settings_store = SettingsStore::new(&data_dir);
+        let mut general = GeneralSettings::default();
+        let opts = BackupImportOptions::all_from_inspection(&insp);
+        let report =
+            import_horizon_backup(&zip_path, &opts, &log_store, &settings_store, &mut general)
+                .unwrap();
+        assert_eq!(report.characters_imported, 1);
+
+        let cs = settings_store.load_character("Thick Smoke");
+        // Object keys are imported in JSON-object (alphabetical) order; order is not meaningful.
+        let mut faves = cs.favorite_eicons.clone();
+        faves.sort();
+        assert_eq!(
+            faves,
+            vec!["drool12".to_string(), "mary00".to_string(), "weedcat".to_string()]
+        );
+        assert_eq!(
+            cs.recent_eicons,
+            vec!["yawngin".to_string(), "wavesaberwave".to_string()]
+        );
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

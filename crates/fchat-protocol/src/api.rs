@@ -61,6 +61,18 @@ fn parse_i64_flex(v: Option<&Value>) -> Option<i64> {
     }
 }
 
+/// Parse a custom kink's `children` array (subkink stock-kink ids), accepting
+/// both JSON numbers and numeric strings.
+fn parse_kink_children(v: Option<&Value>) -> Vec<u64> {
+    v.and_then(Value::as_array)
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|c| c.as_u64().or_else(|| c.as_str().and_then(|s| s.parse().ok())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn parse_simple_char(v: Option<&Value>) -> SimpleCharacter {
     SimpleCharacter {
         id: parse_u64_flex(v.and_then(|o| o.get("id"))),
@@ -230,6 +242,9 @@ pub struct CustomKink {
     pub name: String,
     pub description: String,
     pub choice: String,
+    /// Stock kink ids nested under this custom kink ("sub-fetishes" / subkinks).
+    #[serde(default)]
+    pub children: Vec<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -699,11 +714,13 @@ impl ApiClient {
                     .and_then(Value::as_str)
                     .unwrap_or("yes")
                     .to_string();
+                let children = parse_kink_children(v.get("children"));
                 custom_kinks.push(CustomKink {
                     id,
                     name,
                     description,
                     choice,
+                    children,
                 });
             }
         }
@@ -1531,5 +1548,20 @@ alphaicon\t99999
         assert_eq!(images[1].gallery_id, Some(6071));
         assert_eq!(images[2].id, 43038291);
         assert_eq!(images[2].gallery_id, Some(6070));
+    }
+
+    #[test]
+    fn test_parse_kink_children() {
+        let raw: Value = serde_json::from_str(
+            r#"{ "children": [5, "7", 562, "not-a-number", null] }"#,
+        )
+        .unwrap();
+        assert_eq!(
+            parse_kink_children(raw.get("children")),
+            vec![5, 7, 562]
+        );
+
+        assert!(parse_kink_children(raw.get("missing")).is_empty());
+        assert!(parse_kink_children(Some(&Value::Null)).is_empty());
     }
 }

@@ -61,6 +61,18 @@ enum WsControl {
     Disconnect,
 }
 
+/// A message queued for background delivery while the post throttle is active.
+#[derive(Debug, Clone)]
+struct PendingSend {
+    conv_key: String,
+    kind: ConversationKind,
+    channel_id: Option<String>,
+    partner: Option<String>,
+    raw_text: String,
+    formatted: String,
+    is_ad: bool,
+}
+
 pub struct ChatSession {
     pub account: String,
     pub password: String,
@@ -106,6 +118,7 @@ pub struct ChatSession {
 
     next_msg_id: u64,
     last_post_at: Option<Instant>,
+    pending_sends: VecDeque<PendingSend>,
     join_queue: VecDeque<String>,
     last_join_sent: Option<Instant>,
     was_connected: bool,
@@ -169,6 +182,7 @@ impl ChatSession {
             pre_idle_status: None,
             next_msg_id: 1,
             last_post_at: None,
+            pending_sends: VecDeque::new(),
             join_queue: VecDeque::new(),
             last_join_sent: None,
             was_connected: false,
@@ -677,6 +691,9 @@ impl ChatSession {
             }
         }
 
+        // Drain queued (throttled) message sends when the post throttle allows.
+        changed |= self.process_pending_sends(general);
+
         // 3. PM typing 5-second pause timer
         let mut pause_sends = Vec::new();
         for conv in &mut self.private_convs {
@@ -887,16 +904,6 @@ impl ChatSession {
             return;
         }
 
-        // Post throttle (1250ms)
-        if let Some(last) = self.last_post_at {
-            if last.elapsed() < Duration::from_millis(POST_THROTTLE_MS) {
-                if let Some(conv) = self.conversation_mut(conv_key) {
-                    conv.error_text = Some("Please wait a moment before sending another message.".into());
-                }
-                return;
-            }
-        }
-
         let formatted = format_eicon_message(&raw_text);
         let max_bytes = match kind {
             ConversationKind::Channel if is_sending_ads => self.vars.lfrp_max,
@@ -915,10 +922,59 @@ impl ChatSession {
             return;
         }
 
+        // Post throttle (1250ms): queue the message for background delivery instead of
+        // rejecting it with a "please wait" warning. Messages stay in order by queueing
+        // whenever other sends are already pending.
+        let should_queue = !self.pending_sends.is_empty()
+            || self
+                .last_post_at
+                .map(|last| last.elapsed() < Duration::from_millis(POST_THROTTLE_MS))
+                .unwrap_or(false);
+        if should_queue {
+            self.pending_sends.push_back(PendingSend {
+                conv_key: conv_key.to_string(),
+                kind,
+                channel_id,
+                partner,
+                raw_text,
+                formatted,
+                is_ad: is_sending_ads,
+            });
+            if let Some(conv) = self.conversation_mut(conv_key) {
+                conv.entered_text_mut().clear();
+            }
+            return;
+        }
+
+        self.send_formatted_message(
+            conv_key,
+            kind,
+            channel_id.as_deref(),
+            partner.as_deref(),
+            &raw_text,
+            &formatted,
+            is_sending_ads,
+            general,
+        );
+    }
+
+    /// Send a formatted message (private/channel/ad) to the server and record it as an
+    /// outgoing message. Sets `conv.error_text` and returns when validation fails.
+    fn send_formatted_message(
+        &mut self,
+        conv_key: &str,
+        kind: ConversationKind,
+        channel_id: Option<&str>,
+        partner: Option<&str>,
+        raw_text: &str,
+        formatted: &str,
+        is_ad: bool,
+        general: &GeneralSettings,
+    ) {
         match kind {
             ConversationKind::Private => {
                 let Some(recipient) = partner else { return };
-                let char_check = self.with_character(&recipient, |ch| (ch.status, ch.is_ignored));
+                let char_check = self.with_character(recipient, |ch| (ch.status, ch.is_ignored));
                 if let Some((st, is_ignored)) = char_check {
                     if st == Status::Offline {
                         if let Some(conv) = self.conversation_mut(conv_key) {
@@ -935,18 +991,18 @@ impl ChatSession {
                 }
 
                 self.send_protocol(ClientCommand::Pri {
-                    recipient: recipient.clone(),
-                    message: formatted.clone(),
+                    recipient: recipient.to_string(),
+                    message: formatted.to_string(),
                 });
                 self.last_post_at = Some(Instant::now());
 
-                let (msg_type, display_text) = classify_outgoing_text(&formatted, false);
+                let (msg_type, display_text) = classify_outgoing_text(formatted, false);
                 let msg_id = self.alloc_msg_id();
                 let msg = ChatMessage::new(msg_id, msg_type, self.own_character.clone(), display_text, true);
-                let mut conv_name = recipient.clone();
+                let mut conv_name = recipient.to_string();
                 if let Some(conv) = self.conversation_mut(conv_key) {
                     conv_name = conv.name.clone();
-                    conv.last_sent = raw_text;
+                    conv.last_sent = raw_text.to_string();
                     conv.entered_text_mut().clear();
                     conv.own_typing_status = TypingStatus::Clear;
                     conv.own_typing_updated_at = None;
@@ -956,7 +1012,7 @@ impl ChatSession {
             }
             ConversationKind::Channel => {
                 let Some(cid) = channel_id else { return };
-                if is_sending_ads {
+                if is_ad {
                     // Enforce manual ad cooldown & block while auto-ads active
                     let (active, rem) = self
                         .conversation(conv_key)
@@ -979,8 +1035,8 @@ impl ChatSession {
                     }
 
                     self.send_protocol(ClientCommand::Lrp {
-                        channel: cid.clone(),
-                        message: formatted.clone(),
+                        channel: cid.to_string(),
+                        message: formatted.to_string(),
                     });
                     self.last_post_at = Some(Instant::now());
                     let lfrp_flood = self.vars.lfrp_flood.max(600.0) as u64;
@@ -989,13 +1045,13 @@ impl ChatSession {
                         msg_id,
                         LogMessageType::Ad,
                         self.own_character.clone(),
-                        formatted,
+                        formatted.to_string(),
                         true,
                     );
-                    let mut conv_name = cid.clone();
+                    let mut conv_name = cid.to_string();
                     if let Some(conv) = self.conversation_mut(conv_key) {
                         conv_name = conv.name.clone();
-                        conv.last_sent = raw_text;
+                        conv.last_sent = raw_text.to_string();
                         conv.entered_text_mut().clear();
                         conv.ad_runner.manual_cooldown_until =
                             Some(Instant::now() + Duration::from_secs(lfrp_flood));
@@ -1004,12 +1060,12 @@ impl ChatSession {
                     self.maybe_log(conv_key, &conv_name, ConversationKind::Channel, &msg, general);
                 } else {
                     self.send_protocol(ClientCommand::Msg {
-                        channel: cid.clone(),
-                        message: formatted.clone(),
+                        channel: cid.to_string(),
+                        message: formatted.to_string(),
                     });
                     self.last_post_at = Some(Instant::now());
-                    let can_warn = self.is_op_in_channel(&cid, &self.own_character);
-                    let (msg_type, display_text) = classify_outgoing_text(&formatted, can_warn);
+                    let can_warn = self.is_op_in_channel(cid, &self.own_character);
+                    let (msg_type, display_text) = classify_outgoing_text(formatted, can_warn);
                     let msg_id = self.alloc_msg_id();
                     let msg = ChatMessage::new(
                         msg_id,
@@ -1018,10 +1074,10 @@ impl ChatSession {
                         display_text,
                         true,
                     );
-                    let mut conv_name = cid.clone();
+                    let mut conv_name = cid.to_string();
                     if let Some(conv) = self.conversation_mut(conv_key) {
                         conv_name = conv.name.clone();
-                        conv.last_sent = raw_text;
+                        conv.last_sent = raw_text.to_string();
                         conv.entered_text_mut().clear();
                         conv.push_message(msg.clone());
                     }
@@ -1030,6 +1086,32 @@ impl ChatSession {
             }
             ConversationKind::Console => {}
         }
+    }
+
+    /// Send the next queued message once the throttle allows. Returns true if a message was sent.
+    fn process_pending_sends(&mut self, general: &GeneralSettings) -> bool {
+        if self.pending_sends.is_empty() {
+            return false;
+        }
+        let throttled = self
+            .last_post_at
+            .map(|t| t.elapsed() < Duration::from_millis(POST_THROTTLE_MS))
+            .unwrap_or(false);
+        if throttled {
+            return false;
+        }
+        let pending = self.pending_sends.pop_front().unwrap();
+        self.send_formatted_message(
+            &pending.conv_key,
+            pending.kind,
+            pending.channel_id.as_deref(),
+            pending.partner.as_deref(),
+            &pending.raw_text,
+            &pending.formatted,
+            pending.is_ad,
+            general,
+        );
+        true
     }
 
     pub fn is_op_in_channel(&self, channel_id: &str, character: &str) -> bool {

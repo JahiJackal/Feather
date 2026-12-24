@@ -44,3 +44,4 @@ keyring = "3"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
 rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+tray-icon = { version = "0.29", default-features = false, features = ["ksni"] }
