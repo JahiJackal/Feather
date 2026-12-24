@@ -8,14 +8,14 @@ use crate::fonts::bold_font_family;
 use crate::modals::ModalAction;
 use crate::theme::ThemePalette;
 use crate::visualiser::preset_cache::seed_preset_texture;
-use crate::visualiser::stage::format_short_metric;
+use crate::visualiser::stage::{format_short_metric, format_short_weight, VisualizeMode};
 use crate::visualize_modal::{
     RefCategory, RemoteImageState, TargetShape, VisualizeState, REF_OBJECTS,
 };
 use crate::visualize_presets::{
     format_preset_bbcode, format_visualiser_bbcode, DownloadedRemotePreset, PresetHeightUnit,
 };
-use egui::{Color32, RichText, ScrollArea, Stroke, Ui, Vec2};
+use egui::{Color32, RichText, ScrollArea, Stroke, Ui};
 use fchat_storage::{CustomVisualiserPreset, GeneralSettings};
 use std::path::PathBuf;
 use std::sync::mpsc::Receiver;
@@ -25,6 +25,7 @@ pub struct CustomStageInput {
     pub label: String,
     pub height_cm: f64,
     pub width_cm: Option<f64>,
+    pub weight_kg: f64,
     pub shape: TargetShape,
     pub custom_preset_id: Option<String>,
     pub image_url: Option<String>,
@@ -35,6 +36,7 @@ pub struct CustomStageInput {
 pub struct NewInputDraft {
     pub label: String,
     pub height_str: String,
+    pub weight_str: String,
     pub unit: PresetHeightUnit,
     pub shape: TargetShape,
     pub custom_preset_id: Option<String>,
@@ -47,6 +49,7 @@ impl Default for NewInputDraft {
         Self {
             label: String::new(),
             height_str: "170".to_string(),
+            weight_str: "70".to_string(),
             unit: PresetHeightUnit::Cm,
             shape: TargetShape::Male,
             custom_preset_id: None,
@@ -60,8 +63,6 @@ impl Default for NewInputDraft {
 /// Returns `true` if the user clicked **Manage Custom Presets...**.
 pub fn render_visualiser_sidebar(
     ui: &mut Ui,
-    sidebar_w: f32,
-    total_h: f32,
     now_secs: f64,
     vis: &mut VisualizeState,
     general: &mut GeneralSettings,
@@ -70,18 +71,29 @@ pub fn render_visualiser_sidebar(
 ) -> bool {
     let mut open_preset_settings = false;
 
-    ui.allocate_ui_with_layout(
-        Vec2::new(sidebar_w, total_h),
-        egui::Layout::top_down(egui::Align::LEFT),
-        |ui| {
-            egui::Frame::new()
-                .fill(palette.sidebar_bg)
-                .stroke(Stroke::new(1.0_f32, palette.border))
-                .corner_radius(8.0)
-                .inner_margin(egui::Margin::same(10))
-                .show(ui, |ui| {
-                    ui.set_width(sidebar_w - 20.0);
-                    ui.set_min_height((total_h - 20.0).max(200.0));
+    let sidebar_w = ui.available_width();
+    let total_h = ui.available_height();
+
+    let glass_fill = Color32::from_rgba_unmultiplied(
+        palette.sidebar_bg.r(),
+        palette.sidebar_bg.g(),
+        palette.sidebar_bg.b(),
+        210,
+    );
+    egui::Frame::new()
+        .fill(glass_fill)
+        .stroke(Stroke::new(1.0_f32, palette.border))
+        .corner_radius(10.0)
+        .inner_margin(egui::Margin::same(10))
+        .shadow(egui::epaint::Shadow {
+            offset: [0, 4],
+            blur: 24,
+            spread: 0,
+            color: Color32::from_black_alpha(if palette.dark { 120 } else { 40 }),
+        })
+        .show(ui, |ui| {
+            ui.set_width(sidebar_w - 20.0);
+            ui.set_min_height((total_h - 20.0).max(200.0));
 
                     ScrollArea::vertical()
                         .id_salt("vis_controls_scroll")
@@ -132,6 +144,24 @@ pub fn render_visualiser_sidebar(
                                 ui.add_space(6.0);
                                 ui.separator();
                                 ui.add_space(6.0);
+                            }
+
+                            // Target weight input when in Weight comparison mode
+                            if vis.mode == VisualizeMode::Weight {
+                                ui.label(
+                                    RichText::new("Your Weight")
+                                        .family(bold_font_family())
+                                        .color(palette.text_primary),
+                                );
+                                ui.add_space(4.0);
+                                ui.add(
+                                    egui::DragValue::new(&mut vis.target_kg)
+                                        .speed(1.0)
+                                        .range(0.5..=2_000.0)
+                                        .suffix(" kg")
+                                        .max_decimals(1),
+                                );
+                                ui.add_space(8.0);
                             }
 
                             ui.label(
@@ -256,11 +286,19 @@ pub fn render_visualiser_sidebar(
                                     for preset in &general.custom_visualiser_presets {
                                         let mut checked =
                                             vis.selected_custom_refs.contains(&preset.id);
-                                        let lbl = format!(
-                                            "{} ({})",
-                                            preset.name,
-                                            format_short_metric(preset.height_cm)
-                                        );
+                                        let lbl = if vis.mode == VisualizeMode::Weight {
+                                            format!(
+                                                "{} ({})",
+                                                preset.name,
+                                                format_short_weight(preset.weight_kg)
+                                            )
+                                        } else {
+                                            format!(
+                                                "{} ({})",
+                                                preset.name,
+                                                format_short_metric(preset.height_cm)
+                                            )
+                                        };
                                         ui.horizontal(|ui| {
                                             if ui
                                                 .checkbox(
@@ -354,11 +392,19 @@ pub fn render_visualiser_sidebar(
                                 .show(ui, |ui| {
                                     for spec in REF_OBJECTS.iter().filter(|r| r.category == cat) {
                                         let mut checked = vis.selected_refs.contains(&spec.kind);
-                                        let lbl = format!(
-                                            "{} ({})",
-                                            spec.name,
-                                            format_short_metric(spec.height_cm)
-                                        );
+                                        let lbl = if vis.mode == VisualizeMode::Weight {
+                                            format!(
+                                                "{} ({})",
+                                                spec.name,
+                                                format_short_weight(spec.weight_kg)
+                                            )
+                                        } else {
+                                            format!(
+                                                "{} ({})",
+                                                spec.name,
+                                                format_short_metric(spec.height_cm)
+                                            )
+                                        };
                                         if ui
                                             .checkbox(&mut checked, RichText::new(lbl).small())
                                             .changed()
@@ -374,8 +420,6 @@ pub fn render_visualiser_sidebar(
                             }
                         });
                 });
-        },
-    );
 
     open_preset_settings
 }
@@ -409,6 +453,16 @@ fn render_add_input_section(
                     ui.selectable_value(&mut draft.unit, u, u.label());
                 }
             });
+    });
+    ui.add_space(3.0);
+    ui.horizontal(|ui| {
+        ui.label(RichText::new("Weight:").small().color(palette.text_muted));
+        ui.add(
+            egui::TextEdit::singleline(&mut draft.weight_str)
+                .desired_width(72.0)
+                .hint_text("70"),
+        );
+        ui.label(RichText::new("kg").small().color(palette.text_muted));
     });
     ui.add_space(3.0);
     let shape_lbl = draft
@@ -465,6 +519,13 @@ fn render_add_input_section(
         match draft.height_str.trim().parse::<f64>() {
             Ok(v) if v.is_finite() && v > 0.0 => {
                 let cm = draft.unit.to_cm(v).max(0.5);
+                let weight_kg = draft
+                    .weight_str
+                    .trim()
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|w| w.is_finite() && *w > 0.0)
+                    .unwrap_or(0.0);
                 let lbl = if draft.label.trim().is_empty() {
                     format!("{} {}", draft.height_str.trim(), draft.unit.label())
                 } else {
@@ -480,6 +541,7 @@ fn render_add_input_section(
                     label: lbl,
                     height_cm: cm,
                     width_cm: None,
+                    weight_kg,
                     shape: draft.shape,
                     custom_preset_id: draft.custom_preset_id.clone(),
                     image_url,
@@ -513,12 +575,13 @@ fn render_add_input_section(
                 if matches!(inp.remote_state, RemoteImageState::Loading) {
                     ui.spinner();
                 }
+                let measure = if vis.mode == VisualizeMode::Weight {
+                    format_short_weight(inp.weight_kg)
+                } else {
+                    format_short_metric(inp.height_cm)
+                };
                 let lbl_resp = ui.label(
-                    RichText::new(format!(
-                        "{} ({})",
-                        inp.label,
-                        format_short_metric(inp.height_cm)
-                    ))
+                    RichText::new(format!("{} ({})", inp.label, measure))
                     .small()
                     .color(if matches!(inp.remote_state, RemoteImageState::Error(_)) {
                         Color32::from_rgb(235, 95, 95)
@@ -575,6 +638,7 @@ fn render_add_input_section(
                         id,
                         name: inp.label.clone(),
                         height_cm: inp.height_cm,
+                        weight_kg: 0.0,
                         image_path: PathBuf::new(),
                         source_url: Some(url.clone()),
                     });

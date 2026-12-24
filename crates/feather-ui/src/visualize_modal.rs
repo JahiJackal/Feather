@@ -13,11 +13,12 @@ use crate::visualize_presets::{
 use crate::visualiser::preset_cache::{
     clear_visualiser_preset_cache, get_or_load_preset, seed_preset_texture, PresetTexLookup,
 };
-use crate::visualiser::sidebar::{render_visualiser_sidebar, CustomStageInput, NewInputDraft};
+use crate::visualiser::sidebar::{CustomStageInput, NewInputDraft};
 use crate::visualiser::stage::{
-    format_short_imperial, format_short_metric, paint_comparison_stage, StageItem,
+    format_short_imperial, format_short_metric, format_short_weight,
+    format_short_weight_imperial, paint_comparison_stage, StageItem, VisualizeMode,
 };
-use egui::{Color32, Rect, RichText, Sense, TextureHandle, TextureOptions, Vec2};
+use egui::{Color32, Pos2, Rect, RichText, Sense, TextureHandle, TextureOptions, Vec2};
 use fchat_storage::{CustomVisualiserPreset, GeneralSettings};
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -93,35 +94,45 @@ pub struct RefObjectSpec {
     pub kind: RefObjectKind,
     pub name: &'static str,
     pub height_cm: f64,
+    pub weight_kg: f64,
     pub category: RefCategory,
 }
 
 pub const REF_OBJECTS: &[RefObjectSpec] = &[
     // Small Objects
-    RefObjectSpec { kind: RefObjectKind::SodaCan, name: "Soda Can (12 oz)", height_cm: 12.3, category: RefCategory::Small },
-    RefObjectSpec { kind: RefObjectKind::Smartphone, name: "Smartphone", height_cm: 15.0, category: RefCategory::Small },
-    RefObjectSpec { kind: RefObjectKind::SodaBottle500, name: "Soda Bottle (500 ml)", height_cm: 20.5, category: RefCategory::Small },
-    RefObjectSpec { kind: RefObjectKind::HouseCat, name: "House Cat", height_cm: 25.0, category: RefCategory::Small },
-    RefObjectSpec { kind: RefObjectKind::Ruler1Ft, name: "Ruler (1 ft)", height_cm: 30.48, category: RefCategory::Small },
-    RefObjectSpec { kind: RefObjectKind::SodaBottle2L, name: "2L Soda Bottle", height_cm: 31.0, category: RefCategory::Small },
-    RefObjectSpec { kind: RefObjectKind::BaseballBat, name: "Baseball Bat", height_cm: 86.0, category: RefCategory::Small },
+    RefObjectSpec { kind: RefObjectKind::SodaCan, name: "Soda Can (12 oz)", height_cm: 12.3, weight_kg: 0.36, category: RefCategory::Small },
+    RefObjectSpec { kind: RefObjectKind::Smartphone, name: "Smartphone", height_cm: 15.0, weight_kg: 0.20, category: RefCategory::Small },
+    RefObjectSpec { kind: RefObjectKind::SodaBottle500, name: "Soda Bottle (500 ml)", height_cm: 20.5, weight_kg: 0.50, category: RefCategory::Small },
+    RefObjectSpec { kind: RefObjectKind::HouseCat, name: "House Cat", height_cm: 25.0, weight_kg: 4.5, category: RefCategory::Small },
+    RefObjectSpec { kind: RefObjectKind::Ruler1Ft, name: "Ruler (1 ft)", height_cm: 30.48, weight_kg: 0.05, category: RefCategory::Small },
+    RefObjectSpec { kind: RefObjectKind::SodaBottle2L, name: "2L Soda Bottle", height_cm: 31.0, weight_kg: 2.1, category: RefCategory::Small },
+    RefObjectSpec { kind: RefObjectKind::BaseballBat, name: "Baseball Bat", height_cm: 86.0, weight_kg: 0.9, category: RefCategory::Small },
     // People & Everyday
-    RefObjectSpec { kind: RefObjectKind::CarSedan, name: "Sedan Car", height_cm: 145.0, category: RefCategory::PeopleAndEveryday },
-    RefObjectSpec { kind: RefObjectKind::AvgFemale, name: "Average Female", height_cm: 164.0, category: RefCategory::PeopleAndEveryday },
-    RefObjectSpec { kind: RefObjectKind::AvgMale, name: "Average Male", height_cm: 177.0, category: RefCategory::PeopleAndEveryday },
-    RefObjectSpec { kind: RefObjectKind::Doorway, name: "Standard Doorway", height_cm: 203.0, category: RefCategory::PeopleAndEveryday },
-    RefObjectSpec { kind: RefObjectKind::SchoolBus, name: "School Bus", height_cm: 320.0, category: RefCategory::PeopleAndEveryday },
-    RefObjectSpec { kind: RefObjectKind::Elephant, name: "African Elephant", height_cm: 330.0, category: RefCategory::PeopleAndEveryday },
-    RefObjectSpec { kind: RefObjectKind::Giraffe, name: "Giraffe", height_cm: 520.0, category: RefCategory::PeopleAndEveryday },
+    RefObjectSpec { kind: RefObjectKind::CarSedan, name: "Sedan Car", height_cm: 145.0, weight_kg: 1_500.0, category: RefCategory::PeopleAndEveryday },
+    RefObjectSpec { kind: RefObjectKind::AvgFemale, name: "Average Female", height_cm: 164.0, weight_kg: 72.0, category: RefCategory::PeopleAndEveryday },
+    RefObjectSpec { kind: RefObjectKind::AvgMale, name: "Average Male", height_cm: 177.0, weight_kg: 85.0, category: RefCategory::PeopleAndEveryday },
+    RefObjectSpec { kind: RefObjectKind::Doorway, name: "Standard Doorway", height_cm: 203.0, weight_kg: 35.0, category: RefCategory::PeopleAndEveryday },
+    RefObjectSpec { kind: RefObjectKind::SchoolBus, name: "School Bus", height_cm: 320.0, weight_kg: 12_500.0, category: RefCategory::PeopleAndEveryday },
+    RefObjectSpec { kind: RefObjectKind::Elephant, name: "African Elephant", height_cm: 330.0, weight_kg: 6_000.0, category: RefCategory::PeopleAndEveryday },
+    RefObjectSpec { kind: RefObjectKind::Giraffe, name: "Giraffe", height_cm: 520.0, weight_kg: 1_200.0, category: RefCategory::PeopleAndEveryday },
     // Famous Buildings & Landmarks
-    RefObjectSpec { kind: RefObjectKind::TwoStoryHouse, name: "2-Story House", height_cm: 800.0, category: RefCategory::Buildings },
-    RefObjectSpec { kind: RefObjectKind::StatueOfLiberty, name: "Statue of Liberty", height_cm: 9_300.0, category: RefCategory::Buildings },
-    RefObjectSpec { kind: RefObjectKind::BigBen, name: "Big Ben", height_cm: 9_600.0, category: RefCategory::Buildings },
-    RefObjectSpec { kind: RefObjectKind::GreatPyramid, name: "Great Pyramid", height_cm: 13_880.0, category: RefCategory::Buildings },
-    RefObjectSpec { kind: RefObjectKind::EiffelTower, name: "Eiffel Tower", height_cm: 33_000.0, category: RefCategory::Buildings },
-    RefObjectSpec { kind: RefObjectKind::EmpireState, name: "Empire State Bldg", height_cm: 44_320.0, category: RefCategory::Buildings },
-    RefObjectSpec { kind: RefObjectKind::BurjKhalifa, name: "Burj Khalifa", height_cm: 82_800.0, category: RefCategory::Buildings },
+    RefObjectSpec { kind: RefObjectKind::TwoStoryHouse, name: "2-Story House", height_cm: 800.0, weight_kg: 90_000.0, category: RefCategory::Buildings },
+    RefObjectSpec { kind: RefObjectKind::StatueOfLiberty, name: "Statue of Liberty", height_cm: 9_300.0, weight_kg: 225_000.0, category: RefCategory::Buildings },
+    RefObjectSpec { kind: RefObjectKind::BigBen, name: "Big Ben", height_cm: 9_600.0, weight_kg: 8_667_000.0, category: RefCategory::Buildings },
+    RefObjectSpec { kind: RefObjectKind::GreatPyramid, name: "Great Pyramid", height_cm: 13_880.0, weight_kg: 5_900_000_000.0, category: RefCategory::Buildings },
+    RefObjectSpec { kind: RefObjectKind::EiffelTower, name: "Eiffel Tower", height_cm: 33_000.0, weight_kg: 10_100_000.0, category: RefCategory::Buildings },
+    RefObjectSpec { kind: RefObjectKind::EmpireState, name: "Empire State Bldg", height_cm: 44_320.0, weight_kg: 331_000_000.0, category: RefCategory::Buildings },
+    RefObjectSpec { kind: RefObjectKind::BurjKhalifa, name: "Burj Khalifa", height_cm: 82_800.0, weight_kg: 500_000_000.0, category: RefCategory::Buildings },
 ];
+
+/// Stable identity for an item currently shown on the stage, used for selection/edit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ItemRef {
+    Target,
+    Input(usize),
+    Preset(String),
+    Builtin(RefObjectKind),
+}
 
 pub enum RemoteImageState {
     None,
@@ -139,6 +150,10 @@ pub struct VisualizeState {
     pub target_cm: f64,
     /// Optional explicit real-world width/diameter in cm (e.g. Penis Length × Diameter compare).
     pub target_width_cm: Option<f64>,
+    /// Comparison axis (length vs weight).
+    pub mode: VisualizeMode,
+    /// Target weight in kg for the Weight comparison tab.
+    pub target_kg: f64,
     pub target_shape: TargetShape,
     /// When set, renders the target measurement using the matching custom preset's PNG/SVG.
     pub custom_target_preset_id: Option<String>,
@@ -149,6 +164,7 @@ pub struct VisualizeState {
     pub remote_image_state: RemoteImageState,
     pub save_preset_name: String,
     pub save_preset_status: Option<(String, bool)>,
+    pub save_preset_modal_open: bool,
     pub selected_refs: HashSet<RefObjectKind>,
     pub selected_custom_refs: HashSet<String>,
     /// Ad-hoc comparison inputs added via the collapsible "Add Input" sidebar menu.
@@ -160,6 +176,12 @@ pub struct VisualizeState {
     pub last_stage_rect: Option<Rect>,
     /// `(message, is_error, expiry_time_secs)`
     pub share_status: Option<(String, bool, f64)>,
+    /// Whether the floating controls panel is expanded over the stage.
+    pub sidebar_open: bool,
+    /// Currently selected stage figure (for inline edit / reorder / rename).
+    pub selected: Option<ItemRef>,
+    /// Text buffer backing the rename field in the floating editor.
+    pub rename_buffer: String,
 }
 
 impl Default for VisualizeState {
@@ -169,6 +191,8 @@ impl Default for VisualizeState {
             subject: None,
             target_cm: 177.8,
             target_width_cm: None,
+            mode: VisualizeMode::Length,
+            target_kg: 70.0,
             target_shape: TargetShape::Male,
             custom_target_preset_id: None,
             remote_image_url: None,
@@ -177,6 +201,7 @@ impl Default for VisualizeState {
             remote_image_state: RemoteImageState::None,
             save_preset_name: String::new(),
             save_preset_status: None,
+            save_preset_modal_open: false,
             selected_refs: HashSet::new(),
             selected_custom_refs: HashSet::new(),
             custom_inputs: Vec::new(),
@@ -185,6 +210,9 @@ impl Default for VisualizeState {
             pending_share_capture: false,
             last_stage_rect: None,
             share_status: None,
+            sidebar_open: false,
+            selected: None,
+            rename_buffer: String::new(),
         };
         s.apply_smart_defaults();
         s
@@ -205,6 +233,7 @@ impl VisualizeState {
         self.subject = subject.filter(|s| !s.trim().is_empty());
         self.target_cm = cm.max(0.5);
         self.target_width_cm = width_cm.filter(|w| *w > 0.1);
+        self.mode = VisualizeMode::Length;
         self.custom_target_preset_id = None;
         self.remote_image_url = image_url.filter(|u| !u.trim().is_empty());
         self.use_remote_image = self.remote_image_url.is_some();
@@ -215,9 +244,13 @@ impl VisualizeState {
             .clone()
             .unwrap_or_else(|| format!("Visualiser ({})", self.label));
         self.save_preset_status = None;
+        self.save_preset_modal_open = false;
         self.profile_compare = None;
         self.pending_share_capture = false;
         self.share_status = None;
+        self.sidebar_open = false;
+        self.selected = None;
+        self.rename_buffer.clear();
         self.apply_smart_defaults();
         if let Some(sh) = preferred_shape {
             self.target_shape = sh;
@@ -267,6 +300,7 @@ impl VisualizeState {
                     label: "You".to_string(),
                     height_cm: you.cm,
                     width_cm: you.width_cm,
+                    weight_kg: 0.0,
                     shape: you.shape,
                     custom_preset_id: None,
                     image_url: you.image_url,
@@ -296,6 +330,14 @@ impl VisualizeState {
         self.selected_custom_refs.clear();
         self.custom_inputs.clear();
         self.custom_target_preset_id = None;
+        if self.mode == VisualizeMode::Weight {
+            self.apply_smart_weight_defaults();
+        } else {
+            self.apply_smart_length_defaults();
+        }
+    }
+
+    fn apply_smart_length_defaults(&mut self) {
         let cm = self.target_cm;
         if cm < 42.0 {
             self.target_shape = TargetShape::Cylinder;
@@ -322,6 +364,35 @@ impl VisualizeState {
             self.selected_refs.insert(RefObjectKind::StatueOfLiberty);
             self.selected_refs.insert(RefObjectKind::EiffelTower);
             self.selected_refs.insert(RefObjectKind::EmpireState);
+        }
+    }
+
+    fn apply_smart_weight_defaults(&mut self) {
+        let kg = self.target_kg;
+        if kg < 1.0 {
+            self.selected_refs.insert(RefObjectKind::Smartphone);
+            self.selected_refs.insert(RefObjectKind::SodaCan);
+            self.selected_refs.insert(RefObjectKind::Ruler1Ft);
+            self.selected_refs.insert(RefObjectKind::SodaBottle500);
+        } else if kg < 20.0 {
+            self.selected_refs.insert(RefObjectKind::SodaBottle2L);
+            self.selected_refs.insert(RefObjectKind::HouseCat);
+            self.selected_refs.insert(RefObjectKind::BaseballBat);
+            self.selected_refs.insert(RefObjectKind::AvgFemale);
+        } else if kg < 200.0 {
+            self.selected_refs.insert(RefObjectKind::AvgFemale);
+            self.selected_refs.insert(RefObjectKind::AvgMale);
+            self.selected_refs.insert(RefObjectKind::Doorway);
+        } else if kg < 2_000.0 {
+            self.selected_refs.insert(RefObjectKind::AvgMale);
+            self.selected_refs.insert(RefObjectKind::Giraffe);
+            self.selected_refs.insert(RefObjectKind::CarSedan);
+            self.selected_refs.insert(RefObjectKind::Elephant);
+        } else {
+            self.selected_refs.insert(RefObjectKind::SchoolBus);
+            self.selected_refs.insert(RefObjectKind::TwoStoryHouse);
+            self.selected_refs.insert(RefObjectKind::StatueOfLiberty);
+            self.selected_refs.insert(RefObjectKind::EiffelTower);
         }
     }
 }
@@ -555,20 +626,22 @@ pub fn show_visualize_modal(
         }
     }
 
+    let (axis_metric, axis_imperial, lead) = match vis.mode {
+        VisualizeMode::Length => (
+            format_short_metric(vis.target_cm),
+            format_short_imperial(vis.target_cm),
+            vis.label.clone(),
+        ),
+        VisualizeMode::Weight => (
+            format_short_weight(vis.target_kg),
+            format_short_weight_imperial(vis.target_kg),
+            format_short_weight(vis.target_kg),
+        ),
+    };
     let title = if let Some(subj) = &vis.subject {
-        format!(
-            "Visualise: {subj} — {}  ({} • {})",
-            vis.label,
-            format_short_metric(vis.target_cm),
-            format_short_imperial(vis.target_cm)
-        )
+        format!("Visualise: {subj} — {lead}  ({} • {})", axis_metric, axis_imperial)
     } else {
-        format!(
-            "Visualise: {}  ({} • {})",
-            vis.label,
-            format_short_metric(vis.target_cm),
-            format_short_imperial(vis.target_cm)
-        )
+        format!("Visualise: {lead}  ({} • {})", axis_metric, axis_imperial)
     };
 
     // Match the Profile modal's 92% viewport dimensions so silhouettes & pictures have generous room
@@ -586,363 +659,43 @@ pub fn show_visualize_modal(
         |ui| {
             let total_w = ui.available_width();
             let total_h = ui.available_height();
-            let sidebar_w = 248.0_f32.min(total_w * 0.30).max(205.0);
-            let gap = 12.0_f32;
-            let stage_w = (total_w - sidebar_w - gap).max(320.0);
 
-            ui.horizontal_top(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
+            // Build the ordered stage items + their stable identities.
+            let (stage_items, item_refs) = build_stage_items(ui, vis, general);
 
-                // ─── LEFT COLLAPSIBLE CONTROLS SIDEBAR ─────────────────────
-                if render_visualiser_sidebar(
-                    ui,
-                    sidebar_w,
-                    total_h,
-                    now_secs,
-                    vis,
-                    general,
-                    palette,
-                    actions,
-                ) {
-                    open_preset_settings = true;
+            // Full-window stage.
+            let (stage_rect, stage_resp) =
+                ui.allocate_exact_size(Vec2::new(total_w, total_h), Sense::click());
+            vis.last_stage_rect = Some(stage_rect);
+            let painter = ui.painter_at(stage_rect);
+            let selected_idx = vis
+                .selected
+                .as_ref()
+                .and_then(|sel| item_refs.iter().position(|r| r == sel));
+            let hit_rects = paint_comparison_stage(
+                &painter,
+                stage_rect,
+                vis.target_cm,
+                &stage_items,
+                vis.mode,
+                selected_idx,
+            );
+
+            // Click a figure (or its caption) to select it for editing.
+            if stage_resp.clicked() {
+                if let Some(pos) = stage_resp.interact_pointer_pos() {
+                    let hit = hit_rects.iter().position(|r| r.contains(pos));
+                    vis.selected = hit.map(|i| item_refs[i].clone());
+                    if let Some(sel) = &vis.selected {
+                        vis.rename_buffer = stage_item_name(sel, vis, general);
+                    }
                 }
+            }
 
-                // ─── RIGHT WHITE COMPARISON STAGE ──────────────────────────
-                ui.allocate_ui_with_layout(
-                    Vec2::new(stage_w, total_h),
-                    egui::Layout::top_down(egui::Align::LEFT),
-                    |ui| {
-                        // Compact action bar above the stage (kept outside the cropped screenshot)
-                        let toolbar_h = 30.0_f32;
-                        ui.allocate_ui_with_layout(
-                            Vec2::new(stage_w, toolbar_h),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                // Left side: offer to save linked image as a reusable preset
-                                if vis.remote_image_url.is_some() {
-                                    match &vis.remote_image_state {
-                                        RemoteImageState::Loading => {
-                                            ui.spinner();
-                                            ui.label(
-                                                RichText::new("Loading linked image...")
-                                                    .small()
-                                                    .color(palette.text_muted),
-                                            );
-                                        }
-                                        RemoteImageState::Error(err) => {
-                                            ui.label(
-                                                RichText::new(format!("Image error: {err}"))
-                                                    .small()
-                                                    .color(Color32::from_rgb(235, 95, 95)),
-                                            );
-                                        }
-                                        RemoteImageState::Ready {
-                                            texture, aspect, ..
-                                        } => {
-                                            if let Some((ref msg, is_err)) = vis.save_preset_status
-                                            {
-                                                let col = if is_err {
-                                                    Color32::from_rgb(235, 95, 95)
-                                                } else {
-                                                    Color32::from_rgb(90, 210, 130)
-                                                };
-                                                ui.label(RichText::new(msg).small().color(col));
-                                            } else {
-                                                ui.add(
-                                                    egui::TextEdit::singleline(
-                                                        &mut vis.save_preset_name,
-                                                    )
-                                                    .desired_width(145.0)
-                                                    .hint_text("Preset name..."),
-                                                );
-                                                if ui
-                                                    .add(
-                                                        egui::Button::new(
-                                                            RichText::new("+ Save as Preset")
-                                                                .small()
-                                                                .strong()
-                                                                .color(Color32::WHITE),
-                                                        )
-                                                        .fill(Color32::from_rgb(46, 152, 92)),
-                                                    )
-                                                    .on_hover_text(
-                                                        "Save this image URL and height as a custom Visualiser preset (loaded on demand)",
-                                                    )
-                                                    .clicked()
-                                                {
-                                                    let name = vis.save_preset_name.trim().to_string();
-                                                    let final_name = if name.is_empty() {
-                                                        format!("Preset ({})", vis.label)
-                                                    } else {
-                                                        name
-                                                    };
-                                                    let id = Uuid::new_v4().to_string();
-                                                    seed_preset_texture(
-                                                        ui.ctx(),
-                                                        &id,
-                                                        texture.clone(),
-                                                        *aspect,
-                                                    );
-                                                    general.custom_visualiser_presets.push(
-                                                        CustomVisualiserPreset {
-                                                            id,
-                                                            name: final_name.clone(),
-                                                            height_cm: vis.target_cm,
-                                                            image_path: PathBuf::new(),
-                                                            source_url: vis
-                                                                .remote_image_url
-                                                                .clone(),
-                                                        },
-                                                    );
-                                                    actions.push(ModalAction::SaveGeneralSettings);
-                                                    vis.save_preset_status = Some((
-                                                        format!(
-                                                            "Saved \"{final_name}\" as preset!"
-                                                        ),
-                                                        false,
-                                                    ));
-                                                }
-                                            }
-                                        }
-                                        RemoteImageState::None => {}
-                                    }
-                                }
-
-                                // Right side: Share button + copy toast
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        let share_btn = egui::Button::new(
-                                            RichText::new(if vis.pending_share_capture {
-                                                "Capturing..."
-                                            } else {
-                                                "Share (Copy Image)"
-                                            })
-                                            .small()
-                                            .strong()
-                                            .color(Color32::WHITE),
-                                        )
-                                        .fill(palette.accent)
-                                        .min_size(Vec2::new(124.0, 24.0));
-                                        if ui
-                                            .add_enabled(!vis.pending_share_capture, share_btn)
-                                            .on_hover_text(
-                                                "Capture the comparison chart and copy it to your clipboard",
-                                            )
-                                            .clicked()
-                                        {
-                                            vis.pending_share_capture = true;
-                                            ui.ctx().send_viewport_cmd(
-                                                egui::ViewportCommand::Screenshot(
-                                                    egui::UserData::default(),
-                                                ),
-                                            );
-                                        }
-
-                                        if let Some((ref msg, is_err, _)) = vis.share_status {
-                                            let col = if is_err {
-                                                Color32::from_rgb(235, 95, 95)
-                                            } else {
-                                                Color32::from_rgb(90, 210, 130)
-                                            };
-                                            ui.label(RichText::new(msg).small().color(col));
-                                        }
-                                    },
-                                );
-                            },
-                        );
-
-                        let stage_h = (total_h - toolbar_h - 4.0).max(220.0);
-                        let stage_size = Vec2::new(stage_w, stage_h);
-                        let (stage_rect, _) = ui.allocate_exact_size(stage_size, Sense::hover());
-                        vis.last_stage_rect = Some(stage_rect);
-                        let painter = ui.painter_at(stage_rect);
-
-                        // Build ordered StageItem list: [Target] + [Custom Refs] + [Built-in Refs]
-                        let mut stage_items: Vec<StageItem> = Vec::new();
-
-                        // 1. Target Measurement item
-                        {
-                            let remote_tex = if vis.use_remote_image {
-                                match &vis.remote_image_state {
-                                    RemoteImageState::Ready {
-                                        texture, aspect, ..
-                                    } => Some((texture.clone(), *aspect)),
-                                    _ => None,
-                                }
-                            } else {
-                                None
-                            };
-                            let (texture, aspect) = if let Some(rt) = remote_tex {
-                                rt
-                            } else if let Some(ct) = vis
-                                .custom_target_preset_id
-                                .as_ref()
-                                .and_then(|cid| {
-                                    general
-                                        .custom_visualiser_presets
-                                        .iter()
-                                        .find(|p| &p.id == cid)
-                                })
-                                .and_then(|p| match get_or_load_preset(ui.ctx(), p) {
-                                    PresetTexLookup::Ready(tex, aspect) => Some((tex, aspect)),
-                                    _ => None,
-                                })
-                            {
-                                ct
-                            } else {
-                                let def = target_shape_svg(vis.target_shape);
-                                let base_aspect = vis
-                                    .target_width_cm
-                                    .map(|w| (w / vis.target_cm.max(0.5)).clamp(0.08, 4.0) as f32)
-                                    .unwrap_or_else(|| def.aspect());
-                                (get_or_rasterize_silhouette(ui.ctx(), def), base_aspect)
-                            };
-
-                            let title = vis
-                                .subject
-                                .clone()
-                                .unwrap_or_else(|| vis.label.clone());
-                            let subtitle = if let Some(w_cm) = vis.target_width_cm {
-                                format!(
-                                    "{} × {} dia\n{} × {} dia",
-                                    format_short_metric(vis.target_cm),
-                                    format_short_metric(w_cm),
-                                    format_short_imperial(vis.target_cm),
-                                    format_short_imperial(w_cm),
-                                )
-                            } else {
-                                format!(
-                                    "{}\n{}",
-                                    format_short_metric(vis.target_cm),
-                                    format_short_imperial(vis.target_cm)
-                                )
-                            };
-                            stage_items.push(StageItem {
-                                title,
-                                subtitle,
-                                top_cap: Some(
-                                    vis.subject
-                                        .clone()
-                                        .unwrap_or_else(|| vis.label.clone()),
-                                ),
-                                height_cm: vis.target_cm,
-                                texture,
-                                aspect,
-                                is_target: true,
-                            });
-                        }
-
-                        // 1b. User-created ad-hoc inputs (and automatic "You" comparison)
-                        for inp in &vis.custom_inputs {
-                            let (texture, aspect) = match &inp.remote_state {
-                                RemoteImageState::Ready {
-                                    texture, aspect, ..
-                                } => (texture.clone(), *aspect),
-                                _ => inp
-                                    .custom_preset_id
-                                    .as_ref()
-                                    .and_then(|cid| {
-                                        general
-                                            .custom_visualiser_presets
-                                            .iter()
-                                            .find(|p| &p.id == cid)
-                                    })
-                                    .and_then(|p| match get_or_load_preset(ui.ctx(), p) {
-                                        PresetTexLookup::Ready(tex, aspect) => Some((tex, aspect)),
-                                        _ => None,
-                                    })
-                                    .unwrap_or_else(|| {
-                                        let def = target_shape_svg(inp.shape);
-                                        let base_aspect = inp
-                                            .width_cm
-                                            .map(|w| {
-                                                (w / inp.height_cm.max(0.5)).clamp(0.08, 4.0) as f32
-                                            })
-                                            .unwrap_or_else(|| def.aspect());
-                                        (get_or_rasterize_silhouette(ui.ctx(), def), base_aspect)
-                                    }),
-                            };
-                            let subtitle = if let Some(w_cm) = inp.width_cm {
-                                format!(
-                                    "{} × {} dia\n{} × {} dia",
-                                    format_short_metric(inp.height_cm),
-                                    format_short_metric(w_cm),
-                                    format_short_imperial(inp.height_cm),
-                                    format_short_imperial(w_cm),
-                                )
-                            } else {
-                                format!(
-                                    "{}\n{}",
-                                    format_short_metric(inp.height_cm),
-                                    format_short_imperial(inp.height_cm)
-                                )
-                            };
-                            stage_items.push(StageItem {
-                                title: inp.label.clone(),
-                                subtitle,
-                                top_cap: Some(inp.label.clone()),
-                                height_cm: inp.height_cm,
-                                texture,
-                                aspect,
-                                is_target: false,
-                            });
-                        }
-
-                        // 2. Selected Custom Preset items
-                        for preset in general
-                            .custom_visualiser_presets
-                            .iter()
-                            .filter(|p| vis.selected_custom_refs.contains(&p.id))
-                        {
-                            let (texture, aspect) = match get_or_load_preset(ui.ctx(), preset) {
-                                PresetTexLookup::Ready(tex, aspect) => (tex, aspect),
-                                _ => {
-                                    let def = svg_silhouettes::SVG_BOX_PILLAR;
-                                    (get_or_rasterize_silhouette(ui.ctx(), def), def.aspect())
-                                }
-                            };
-                            stage_items.push(StageItem {
-                                title: preset.name.clone(),
-                                subtitle: format!(
-                                    "{} ({})",
-                                    format_short_metric(preset.height_cm),
-                                    format_short_imperial(preset.height_cm)
-                                ),
-                                top_cap: None,
-                                height_cm: preset.height_cm,
-                                texture,
-                                aspect,
-                                is_target: false,
-                            });
-                        }
-
-                        // 3. Selected Built-in Reference Objects
-                        for spec in REF_OBJECTS
-                            .iter()
-                            .filter(|r| vis.selected_refs.contains(&r.kind))
-                        {
-                            let def = ref_object_svg(spec.kind);
-                            let texture = get_or_rasterize_silhouette(ui.ctx(), def);
-                            stage_items.push(StageItem {
-                                title: spec.name.to_string(),
-                                subtitle: format!(
-                                    "{} ({})",
-                                    format_short_metric(spec.height_cm),
-                                    format_short_imperial(spec.height_cm)
-                                ),
-                                top_cap: None,
-                                height_cm: spec.height_cm,
-                                texture,
-                                aspect: def.aspect(),
-                                is_target: false,
-                            });
-                        }
-
-                        paint_comparison_stage(&painter, stage_rect, vis.target_cm, &stage_items);
-                    },
-                );
-            });
+            // Draw the controls on top of the graph.
+            if render_stage_overlays(ui, stage_rect, now_secs, vis, general, palette, actions) {
+                open_preset_settings = true;
+            }
         },
     );
 
@@ -955,4 +708,619 @@ pub fn show_visualize_modal(
         clear_visualiser_preset_cache(ctx);
         modals.active = modals.return_to_modal.take().unwrap_or(ActiveModal::None);
     }
+}
+
+fn build_stage_items(
+    ui: &egui::Ui,
+    vis: &VisualizeState,
+    general: &GeneralSettings,
+) -> (Vec<StageItem>, Vec<ItemRef>) {
+    let mut stage_items: Vec<StageItem> = Vec::new();
+    let mut item_refs: Vec<ItemRef> = Vec::new();
+    let weight_mode = vis.mode == VisualizeMode::Weight;
+
+    // 1. Target
+    {
+        let remote_tex = if vis.use_remote_image {
+            match &vis.remote_image_state {
+                RemoteImageState::Ready {
+                    texture, aspect, ..
+                } => Some((texture.clone(), *aspect)),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        let (texture, aspect) = if let Some(rt) = remote_tex {
+            rt
+        } else if let Some(ct) = vis
+            .custom_target_preset_id
+            .as_ref()
+            .and_then(|cid| {
+                general
+                    .custom_visualiser_presets
+                    .iter()
+                    .find(|p| &p.id == cid)
+            })
+            .and_then(|p| match get_or_load_preset(ui.ctx(), p) {
+                PresetTexLookup::Ready(tex, aspect) => Some((tex, aspect)),
+                _ => None,
+            })
+        {
+            ct
+        } else {
+            let def = target_shape_svg(vis.target_shape);
+            let base_aspect = vis
+                .target_width_cm
+                .map(|w| (w / vis.target_cm.max(0.5)).clamp(0.08, 4.0) as f32)
+                .unwrap_or_else(|| def.aspect());
+            (get_or_rasterize_silhouette(ui.ctx(), def), base_aspect)
+        };
+
+        let title = vis
+            .subject
+            .clone()
+            .unwrap_or_else(|| vis.label.clone());
+        let subtitle = if let Some(w_cm) = vis.target_width_cm {
+            format!(
+                "{} × {} dia\n{} × {} dia",
+                format_short_metric(vis.target_cm),
+                format_short_metric(w_cm),
+                format_short_imperial(vis.target_cm),
+                format_short_imperial(w_cm),
+            )
+        } else {
+            format!(
+                "{}\n{}",
+                format_short_metric(vis.target_cm),
+                format_short_imperial(vis.target_cm)
+            )
+        };
+        let top_cap = if weight_mode {
+            Some(format_short_weight(vis.target_kg))
+        } else {
+            Some(
+                vis.subject
+                    .clone()
+                    .unwrap_or_else(|| vis.label.clone()),
+            )
+        };
+        stage_items.push(StageItem {
+            title,
+            subtitle,
+            top_cap,
+            height_cm: vis.target_cm,
+            texture,
+            aspect,
+            is_target: true,
+        });
+        item_refs.push(ItemRef::Target);
+    }
+
+    // 1b. Custom inputs
+    for (idx, inp) in vis.custom_inputs.iter().enumerate() {
+        let (texture, aspect) = match &inp.remote_state {
+            RemoteImageState::Ready {
+                texture, aspect, ..
+            } => (texture.clone(), *aspect),
+            _ => inp
+                .custom_preset_id
+                .as_ref()
+                .and_then(|cid| {
+                    general
+                        .custom_visualiser_presets
+                        .iter()
+                        .find(|p| &p.id == cid)
+                })
+                .and_then(|p| match get_or_load_preset(ui.ctx(), p) {
+                    PresetTexLookup::Ready(tex, aspect) => Some((tex, aspect)),
+                    _ => None,
+                })
+                .unwrap_or_else(|| {
+                    let def = target_shape_svg(inp.shape);
+                    let base_aspect = inp
+                        .width_cm
+                        .map(|w| (w / inp.height_cm.max(0.5)).clamp(0.08, 4.0) as f32)
+                        .unwrap_or_else(|| def.aspect());
+                    (get_or_rasterize_silhouette(ui.ctx(), def), base_aspect)
+                }),
+        };
+        let subtitle = if let Some(w_cm) = inp.width_cm {
+            format!(
+                "{} × {} dia\n{} × {} dia",
+                format_short_metric(inp.height_cm),
+                format_short_metric(w_cm),
+                format_short_imperial(inp.height_cm),
+                format_short_imperial(w_cm),
+            )
+        } else {
+            format!(
+                "{}\n{}",
+                format_short_metric(inp.height_cm),
+                format_short_imperial(inp.height_cm)
+            )
+        };
+        let top_cap = if weight_mode && inp.weight_kg > 0.0 {
+            Some(format_short_weight(inp.weight_kg))
+        } else {
+            Some(inp.label.clone())
+        };
+        stage_items.push(StageItem {
+            title: inp.label.clone(),
+            subtitle,
+            top_cap,
+            height_cm: inp.height_cm,
+            texture,
+            aspect,
+            is_target: false,
+        });
+        item_refs.push(ItemRef::Input(idx));
+    }
+
+    // 2. Custom presets
+    for preset in general
+        .custom_visualiser_presets
+        .iter()
+        .filter(|p| vis.selected_custom_refs.contains(&p.id))
+    {
+        let (texture, aspect) = match get_or_load_preset(ui.ctx(), preset) {
+            PresetTexLookup::Ready(tex, aspect) => (tex, aspect),
+            _ => {
+                let def = svg_silhouettes::SVG_BOX_PILLAR;
+                (get_or_rasterize_silhouette(ui.ctx(), def), def.aspect())
+            }
+        };
+        let top_cap = if weight_mode && preset.weight_kg > 0.0 {
+            Some(format_short_weight(preset.weight_kg))
+        } else {
+            None
+        };
+        stage_items.push(StageItem {
+            title: preset.name.clone(),
+            subtitle: format!(
+                "{} ({})",
+                format_short_metric(preset.height_cm),
+                format_short_imperial(preset.height_cm)
+            ),
+            top_cap,
+            height_cm: preset.height_cm,
+            texture,
+            aspect,
+            is_target: false,
+        });
+        item_refs.push(ItemRef::Preset(preset.id.clone()));
+    }
+
+    // 3. Built-in refs
+    for spec in REF_OBJECTS
+        .iter()
+        .filter(|r| vis.selected_refs.contains(&r.kind))
+    {
+        let def = ref_object_svg(spec.kind);
+        let texture = get_or_rasterize_silhouette(ui.ctx(), def);
+        let top_cap = if weight_mode {
+            Some(format_short_weight(spec.weight_kg))
+        } else {
+            None
+        };
+        stage_items.push(StageItem {
+            title: spec.name.to_string(),
+            subtitle: format!(
+                "{} ({})",
+                format_short_metric(spec.height_cm),
+                format_short_imperial(spec.height_cm)
+            ),
+            top_cap,
+            height_cm: spec.height_cm,
+            texture,
+            aspect: def.aspect(),
+            is_target: false,
+        });
+        item_refs.push(ItemRef::Builtin(spec.kind));
+    }
+
+    (stage_items, item_refs)
+}
+
+fn stage_item_name(sel: &ItemRef, vis: &VisualizeState, general: &GeneralSettings) -> String {
+    match sel {
+        ItemRef::Target => vis.subject.clone().unwrap_or_else(|| vis.label.clone()),
+        ItemRef::Input(idx) => vis
+            .custom_inputs
+            .get(*idx)
+            .map(|i| i.label.clone())
+            .unwrap_or_default(),
+        ItemRef::Preset(id) => general
+            .custom_visualiser_presets
+            .iter()
+            .find(|p| &p.id == id)
+            .map(|p| p.name.clone())
+            .unwrap_or_default(),
+        ItemRef::Builtin(kind) => REF_OBJECTS
+            .iter()
+            .find(|r| r.kind == *kind)
+            .map(|r| r.name.to_string())
+            .unwrap_or_default(),
+    }
+}
+
+fn apply_rename(sel: &ItemRef, vis: &mut VisualizeState) {
+    let name = vis.rename_buffer.trim().to_string();
+    if name.is_empty() {
+        return;
+    }
+    match sel {
+        ItemRef::Target => vis.subject = Some(name),
+        ItemRef::Input(idx) => {
+            if let Some(inp) = vis.custom_inputs.get_mut(*idx) {
+                inp.label = name;
+            }
+        }
+        _ => {}
+    }
+}
+
+fn render_stage_overlays(
+    ui: &mut egui::Ui,
+    stage_rect: Rect,
+    now_secs: f64,
+    vis: &mut VisualizeState,
+    general: &mut GeneralSettings,
+    palette: &ThemePalette,
+    actions: &mut Vec<ModalAction>,
+) -> bool {
+    let mut open_preset_settings = false;
+
+    // Top-left: sidebar toggle (square button).
+    ui.allocate_new_ui(
+        egui::UiBuilder::new().max_rect(Rect::from_min_size(
+            Pos2::new(stage_rect.min.x + 8.0, stage_rect.min.y + 8.0),
+            Vec2::new(28.0, 30.0),
+        )),
+        |ui| {
+            let toggle_lbl = if vis.sidebar_open { "✕" } else { "☰" };
+            let toggle = egui::Button::new(
+                RichText::new(toggle_lbl)
+                    .small()
+                    .strong()
+                    .color(palette.text_primary),
+            )
+            .fill(palette.panel_bg)
+            .stroke(egui::Stroke::new(1.0_f32, palette.border))
+            .corner_radius(6.0)
+            .min_size(Vec2::splat(24.0));
+            if ui
+                .add(toggle)
+                .on_hover_text("Toggle controls panel")
+                .clicked()
+            {
+                vis.sidebar_open = !vis.sidebar_open;
+            }
+        },
+    );
+
+    // Top-center: mode tabs (Length | Weight), centered on the stage.
+    let tabs_w = 2.0 * 76.0 + 6.0;
+    ui.allocate_new_ui(
+        egui::UiBuilder::new().max_rect(Rect::from_min_size(
+            Pos2::new(stage_rect.center().x - tabs_w * 0.5, stage_rect.min.y + 8.0),
+            Vec2::new(tabs_w, 30.0),
+        )),
+        |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                for m in VisualizeMode::ALL {
+                    let selected = vis.mode == *m;
+                    let btn = egui::Button::new(
+                        RichText::new(m.label())
+                            .small()
+                            .strong()
+                            .color(if selected {
+                                Color32::WHITE
+                            } else {
+                                palette.text_muted
+                            }),
+                    )
+                    .fill(if selected {
+                        palette.accent
+                    } else {
+                        palette.panel_bg
+                    })
+                    .stroke(egui::Stroke::new(1.0_f32, palette.border))
+                    .corner_radius(6.0)
+                    .min_size(Vec2::new(76.0, 24.0));
+                    if ui
+                        .add(btn)
+                        .on_hover_text(match m {
+                            VisualizeMode::Length => "Compare lengths / heights",
+                            VisualizeMode::Weight => "Compare weights",
+                        })
+                        .clicked()
+                        && !selected
+                    {
+                        vis.mode = *m;
+                    }
+                }
+            });
+        },
+    );
+
+    // Top-right: save-as-preset (when a linked image is present) + share.
+    ui.allocate_new_ui(
+        egui::UiBuilder::new().max_rect(Rect::from_min_size(
+            Pos2::new(stage_rect.max.x - 360.0, stage_rect.min.y + 8.0),
+            Vec2::new(352.0, 30.0),
+        )),
+        |ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let share_btn = egui::Button::new(
+                    RichText::new(if vis.pending_share_capture {
+                        "Capturing..."
+                    } else {
+                        "Share (Copy Image)"
+                    })
+                    .small()
+                    .strong()
+                    .color(Color32::WHITE),
+                )
+                .fill(palette.accent)
+                .min_size(Vec2::new(124.0, 24.0));
+                if ui
+                    .add_enabled(!vis.pending_share_capture, share_btn)
+                    .on_hover_text("Capture the comparison chart and copy it to your clipboard")
+                    .clicked()
+                {
+                    vis.pending_share_capture = true;
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::Screenshot(
+                        egui::UserData::default(),
+                    ));
+                }
+                if let Some((ref msg, is_err, _)) = vis.share_status {
+                    let col = if is_err {
+                        Color32::from_rgb(235, 95, 95)
+                    } else {
+                        Color32::from_rgb(90, 210, 130)
+                    };
+                    ui.label(RichText::new(msg).small().color(col));
+                }
+
+                if vis.remote_image_url.is_some() {
+                    match &vis.remote_image_state {
+                        RemoteImageState::Loading => {
+                            ui.spinner();
+                            ui.label(
+                                RichText::new("Loading linked image...")
+                                    .small()
+                                    .color(palette.text_muted),
+                            );
+                        }
+                        RemoteImageState::Error(err) => {
+                            ui.label(
+                                RichText::new(format!("Image error: {err}"))
+                                    .small()
+                                    .color(Color32::from_rgb(235, 95, 95)),
+                            );
+                        }
+                        RemoteImageState::Ready { .. } => {
+                            if let Some((ref msg, is_err)) = vis.save_preset_status {
+                                let col = if is_err {
+                                    Color32::from_rgb(235, 95, 95)
+                                } else {
+                                    Color32::from_rgb(90, 210, 130)
+                                };
+                                ui.label(RichText::new(msg).small().color(col));
+                            } else if ui
+                                .add(
+                                    egui::Button::new(
+                                        RichText::new("Save this preset")
+                                            .small()
+                                            .strong()
+                                            .color(Color32::WHITE),
+                                    )
+                                    .fill(Color32::from_rgb(46, 152, 92)),
+                                )
+                                .on_hover_text(
+                                    "Save this image as a reusable custom Visualiser preset",
+                                )
+                                .clicked()
+                            {
+                                vis.save_preset_modal_open = true;
+                            }
+                        }
+                        RemoteImageState::None => {}
+                    }
+                }
+            });
+        },
+    );
+
+    // Left sidebar overlay (when toggled open).
+    if vis.sidebar_open {
+        let sidebar_rect = Rect::from_min_max(
+            Pos2::new(stage_rect.min.x + 8.0, stage_rect.min.y + 46.0),
+            Pos2::new(stage_rect.min.x + 276.0, stage_rect.max.y - 8.0),
+        );
+        ui.allocate_new_ui(
+            egui::UiBuilder::new().max_rect(sidebar_rect),
+            |ui| {
+                if crate::visualiser::sidebar::render_visualiser_sidebar(
+                    ui, now_secs, vis, general, palette, actions,
+                ) {
+                    open_preset_settings = true;
+                }
+            },
+        );
+    }
+
+    // Floating editor for the selected figure.
+    if vis.selected.is_some() {
+        let editor_rect = Rect::from_min_max(
+            Pos2::new(stage_rect.min.x + 12.0, stage_rect.max.y - 84.0),
+            Pos2::new(stage_rect.max.x - 12.0, stage_rect.max.y - 12.0),
+        );
+        ui.allocate_new_ui(
+            egui::UiBuilder::new().max_rect(editor_rect),
+            |ui| render_stage_editor(ui, vis, palette),
+        );
+    }
+
+    // Save-preset name modal.
+    if vis.save_preset_modal_open {
+        let ctx = ui.ctx().clone();
+        egui::Window::new("Save Preset")
+            .collapsible(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+            .show(&ctx, |ui| {
+                ui.set_width(280.0);
+                ui.label(
+                    RichText::new("Choose a name for this preset:")
+                        .small()
+                        .color(palette.text_muted),
+                );
+                let resp = ui.add(
+                    egui::TextEdit::singleline(&mut vis.save_preset_name)
+                        .hint_text("Preset name...")
+                        .desired_width(f32::INFINITY),
+                );
+                resp.request_focus();
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    let can_save = !vis.save_preset_name.trim().is_empty();
+                    let save_btn =
+                        egui::Button::new(RichText::new("Save").strong().color(Color32::WHITE))
+                            .fill(palette.accent);
+                    if ui.add_enabled(can_save, save_btn).clicked() {
+                        let name = vis.save_preset_name.trim().to_string();
+                        let id = Uuid::new_v4().to_string();
+                        let ready = match &vis.remote_image_state {
+                            RemoteImageState::Ready {
+                                texture, aspect, ..
+                            } => Some((texture.clone(), *aspect)),
+                            _ => None,
+                        };
+                        if let Some((tex, asp)) = ready {
+                            seed_preset_texture(&ctx, &id, tex, asp);
+                        }
+                        general.custom_visualiser_presets.push(CustomVisualiserPreset {
+                            id,
+                            name: name.clone(),
+                            height_cm: vis.target_cm,
+                            weight_kg: 0.0,
+                            image_path: PathBuf::new(),
+                            source_url: vis.remote_image_url.clone(),
+                        });
+                        actions.push(ModalAction::SaveGeneralSettings);
+                        vis.save_preset_status =
+                            Some((format!("Saved \"{name}\" as preset!"), false));
+                        vis.save_preset_modal_open = false;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        vis.save_preset_modal_open = false;
+                    }
+                });
+            });
+    }
+
+    open_preset_settings
+}
+
+fn render_stage_editor(ui: &mut egui::Ui, vis: &mut VisualizeState, palette: &ThemePalette) {
+    let Some(sel) = vis.selected.clone() else {
+        return;
+    };
+    let is_target = matches!(sel, ItemRef::Target);
+
+    egui::Frame::new()
+        .fill(palette.panel_bg)
+        .stroke(egui::Stroke::new(1.0_f32, palette.border))
+        .corner_radius(8.0)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.add(egui::TextEdit::singleline(&mut vis.rename_buffer).desired_width(160.0));
+                apply_rename(&sel, vis);
+
+                match &sel {
+                    ItemRef::Target => {
+                        ui.label(RichText::new("H").small().color(palette.text_muted));
+                        ui.add(
+                            egui::DragValue::new(&mut vis.target_cm)
+                                .speed(1.0)
+                                .range(0.5..=1_000_000.0)
+                                .max_decimals(1),
+                        );
+                        ui.label(RichText::new("kg").small().color(palette.text_muted));
+                        ui.add(
+                            egui::DragValue::new(&mut vis.target_kg)
+                                .speed(1.0)
+                                .range(0.01..=1.0e12)
+                                .max_decimals(1),
+                        );
+                    }
+                    ItemRef::Input(idx) => {
+                        {
+                            if let Some(inp) = vis.custom_inputs.get_mut(*idx) {
+                                ui.label(RichText::new("H").small().color(palette.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut inp.height_cm)
+                                        .speed(1.0)
+                                        .range(0.5..=1_000_000.0)
+                                        .max_decimals(1),
+                                );
+                                ui.label(RichText::new("kg").small().color(palette.text_muted));
+                                ui.add(
+                                    egui::DragValue::new(&mut inp.weight_kg)
+                                        .speed(1.0)
+                                        .range(0.01..=1.0e12)
+                                        .max_decimals(1),
+                                );
+                            }
+                        }
+                        if vis.custom_inputs.len() > 1 {
+                            if ui
+                                .add_enabled(*idx > 0, egui::Button::new("←").small())
+                                .on_hover_text("Move left among your added inputs")
+                                .clicked()
+                            {
+                                vis.custom_inputs.swap(*idx, *idx - 1);
+                                vis.selected = Some(ItemRef::Input(*idx - 1));
+                            }
+                            if ui
+                                .add_enabled(
+                                    *idx + 1 < vis.custom_inputs.len(),
+                                    egui::Button::new("→").small(),
+                                )
+                                .on_hover_text("Move right among your added inputs")
+                                .clicked()
+                            {
+                                vis.custom_inputs.swap(*idx, *idx + 1);
+                                vis.selected = Some(ItemRef::Input(*idx + 1));
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+
+                if !is_target && ui.small_button("Remove").clicked() {
+                    match &sel {
+                        ItemRef::Input(idx) => {
+                            vis.custom_inputs.remove(*idx);
+                        }
+                        ItemRef::Preset(id) => {
+                            vis.selected_custom_refs.remove(id);
+                        }
+                        ItemRef::Builtin(k) => {
+                            vis.selected_refs.remove(k);
+                        }
+                        _ => {}
+                    }
+                    vis.selected = None;
+                }
+
+                if ui.small_button("Done").clicked() {
+                    vis.selected = None;
+                }
+            });
+        });
 }

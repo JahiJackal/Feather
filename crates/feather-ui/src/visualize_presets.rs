@@ -51,6 +51,7 @@ impl PresetHeightUnit {
 pub struct VisualiserPresetDraft {
     pub name: String,
     pub height_str: String,
+    pub weight_str: String,
     pub unit: PresetHeightUnit,
     pub picked_path: Option<PathBuf>,
     pub source_url_input: String,
@@ -64,6 +65,7 @@ impl Default for VisualiserPresetDraft {
         Self {
             name: String::new(),
             height_str: "170".to_string(),
+            weight_str: "70".to_string(),
             unit: PresetHeightUnit::Cm,
             picked_path: None,
             source_url_input: String::new(),
@@ -483,6 +485,17 @@ pub fn render_visualiser_settings_tab(
 
             ui.add_space(4.0);
             ui.horizontal(|ui| {
+                ui.label("Weight:");
+                ui.add(
+                    egui::TextEdit::singleline(&mut draft.weight_str)
+                        .desired_width(90.0)
+                        .hint_text("70"),
+                );
+                ui.label(RichText::new("kg (optional)").small().color(palette.text_muted));
+            });
+
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
                 ui.label("Image URL:");
                 ui.add(
                     egui::TextEdit::singleline(&mut draft.source_url_input)
@@ -570,6 +583,13 @@ pub fn render_visualiser_settings_tab(
                 {
                     let name = draft.name.trim().to_string();
                     let parsed_h = draft.height_str.trim().parse::<f64>().ok();
+                    let weight_kg = draft
+                        .weight_str
+                        .trim()
+                        .parse::<f64>()
+                        .ok()
+                        .filter(|w| w.is_finite() && *w > 0.0)
+                        .unwrap_or(0.0);
                     let url_trimmed = draft.source_url_input.trim();
                     let valid_url = if url_trimmed.is_empty() {
                         None
@@ -598,6 +618,7 @@ pub fn render_visualiser_settings_tab(
                                     id,
                                     name: name.clone(),
                                     height_cm,
+                                    weight_kg,
                                     image_path: dest,
                                     source_url: valid_url,
                                 });
@@ -618,6 +639,7 @@ pub fn render_visualiser_settings_tab(
                             id: Uuid::new_v4().to_string(),
                             name: name.clone(),
                             height_cm,
+                            weight_kg,
                             image_path: PathBuf::new(),
                             source_url: Some(url),
                         });
@@ -729,9 +751,14 @@ pub fn render_visualiser_settings_tab(
                             } else {
                                 format!("{inches:.1}\"")
                             };
+                            let weight_part = if preset.weight_kg > 0.0 {
+                                format!(" • {:.1} kg", preset.weight_kg)
+                            } else {
+                                String::new()
+                            };
                             ui.label(
                                 RichText::new(format!(
-                                    "{:.1} cm ({imp}) • {source_badge}",
+                                    "{:.1} cm ({imp}) • {source_badge}{weight_part}",
                                     preset.height_cm
                                 ))
                                 .small()
@@ -885,6 +912,7 @@ mod tests {
             id: "1".into(),
             name: "Tall".into(),
             height_cm: 259.0,
+            weight_kg: 0.0,
             image_path: PathBuf::new(),
             source_url: Some("https://iili.io/example.webp".into()),
         };
@@ -897,6 +925,7 @@ mod tests {
             id: "2".into(),
             name: "LocalOnly".into(),
             height_cm: 259.0,
+            weight_kg: 0.0,
             image_path: PathBuf::from("/tmp/local.png"),
             source_url: None,
         };

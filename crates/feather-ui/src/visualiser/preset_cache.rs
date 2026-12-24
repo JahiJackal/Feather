@@ -216,6 +216,7 @@ mod tests {
             id: "preset-1".into(),
             name: "Test".into(),
             height_cm: 180.0,
+            weight_kg: 0.0,
             image_path: std::path::PathBuf::new(),
             source_url: None,
         };

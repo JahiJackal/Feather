@@ -4,6 +4,21 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.9.6] - 2026-12-23
+
+### Added
+- **FPM Timezone Auto-Detection (`settings/fpm_tab.rs`)**: The Profile Metadata generator now detects the computer's IANA timezone and offers it as the default when the timezone include is enabled.
+- **Live Local-Time Clock (`modals.rs`, `timezone.rs`)**: The profile sidebar shows a ticking local-time clock for characters whose profiles advertise an FPM timezone (via `chrono-tz`).
+- **Visualiser Weight Comparison Tab (`visualize_modal.rs`, `visualiser/`)**: A new **Weight** tab compares objects by mass (kg/lb), reusing the same presets and silhouettes with per-object weights shown on top of each figure.
+- **Interactive Full-Window Visualiser (`visualize_modal.rs`, `visualiser/`)**: The Visualiser now uses the whole window with overlaid controls, a toggle-able translucent glass sidebar, and clickable figures that can be selected, renamed, reordered, and adjusted inline.
+
+### Changed
+- **Visualiser Save-as-Preset (`visualize_modal.rs`)**: replaced the cramped inline name field with a "Save this preset" button that opens a name prompt modal.
+
+### Fixed
+- **True Pure Dark Button Hover (`theme.rs`, `app.rs`)**: hover highlights on sidebar/toolbar buttons are now clearly visible against the near-black background.
+- **Login Screen Blank Space (`login_view.rs`)**: removed a large empty gap that appeared below the password field while authenticating.
+
 ## [0.9.5] - 2026-12-23
 
 ### Added

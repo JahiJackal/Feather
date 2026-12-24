@@ -12,8 +12,8 @@ use fchat_core::{
     channel_conv_key, ChatSession, ConversationKind, UnreadState, COMMAND_HELP, CONSOLE_KEY,
 };
 use fchat_protocol::{
-    profile_url, ChannelMode, CharacterProfile, ClientCommand, Gender, MappingList,
-    Status,
+    parse_fpm_metadata, profile_url, ChannelMode, CharacterProfile, ClientCommand, Gender,
+    MappingList, Status,
 };
 use fchat_storage::{
     BackupArchiveEntry, BackupExportOptions, BackupExportReport, BackupImportOptions,
@@ -1277,7 +1277,26 @@ fn show_profile_viewer(
                                             &prof.views.to_string(),
                                             palette,
                                         );
-                                        if let Some(tz) = prof.timezone {
+                                        // Live local-time clock when the profile advertises an
+                                        // FPM IANA timezone; fall back to F-List's numeric offset.
+                                        let fpm_tz =
+                                            parse_fpm_metadata(&prof.description).timezone;
+                                        if let Some(tz_name) = fpm_tz.as_deref() {
+                                            if let Some(clock) = crate::timezone::format_local_time(
+                                                tz_name,
+                                                chrono::Utc::now(),
+                                            ) {
+                                                ui.ctx().request_repaint_after(
+                                                    std::time::Duration::from_secs(1),
+                                                );
+                                                render_sidebar_quick_info(
+                                                    ui,
+                                                    "Local Time",
+                                                    &clock,
+                                                    palette,
+                                                );
+                                            }
+                                        } else if let Some(tz) = prof.timezone {
                                             let tz_str = if tz > 0 {
                                                 format!("UTC+{tz}")
                                             } else if tz < 0 {

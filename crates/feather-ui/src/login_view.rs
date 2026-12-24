@@ -140,7 +140,7 @@ pub(crate) fn render_login_view(
 
                     // Full-width primary Sign In button
                     if form.logging_in {
-                        ui.horizontal_centered(|ui| {
+                        ui.horizontal(|ui| {
                             ui.spinner();
                             ui.label(
                                 RichText::new("Authenticating with F-List...")

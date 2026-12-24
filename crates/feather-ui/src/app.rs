@@ -2477,7 +2477,7 @@ impl eframe::App for FeatherApp {
                             ui.allocate_exact_size(Vec2::splat(tab_h), Sense::click());
                         let plus_resp = plus_resp.on_hover_text("New Character Tab (max 3)");
                         let plus_fill = if plus_resp.hovered() {
-                            palette.panel_bg
+                            palette.button_hover_bg()
                         } else {
                             Color32::TRANSPARENT
                         };
@@ -2517,7 +2517,7 @@ impl eframe::App for FeatherApp {
                             IconKind::Settings,
                             "Settings",
                             palette.text_muted,
-                            palette.panel_bg,
+                            palette.button_hover_bg(),
                             palette.text_primary,
                         )
                         .clicked()
@@ -2573,7 +2573,7 @@ impl eframe::App for FeatherApp {
                             IconKind::ScrollLogs,
                             "Logs",
                             palette.text_muted,
-                            palette.panel_bg,
+                            palette.button_hover_bg(),
                             palette.text_primary,
                         )
                         .clicked()
@@ -2585,7 +2585,7 @@ impl eframe::App for FeatherApp {
                             IconKind::ImportBox,
                             "Backups",
                             palette.text_muted,
-                            palette.panel_bg,
+                            palette.button_hover_bg(),
                             palette.text_primary,
                         )
                         .on_hover_text("Import, Export & Automated Backups")
@@ -3160,7 +3160,7 @@ fn render_chat_view(
                             .rect_filled(rect.shrink(2.0), 6.0, palette.accent);
                     } else if resp.hovered() {
                         ui.painter()
-                            .rect_filled(rect.shrink(2.0), 6.0, palette.panel_bg);
+                            .rect_filled(rect.shrink(2.0), 6.0, palette.button_hover_bg());
                     }
                     let icon_col = if resp.is_pointer_button_down_on() {
                         Color32::WHITE
@@ -3229,7 +3229,7 @@ fn render_chat_view(
                             .rect_filled(rect.shrink(2.0), 6.0, palette.accent);
                     } else if resp.hovered() {
                         ui.painter()
-                            .rect_filled(rect.shrink(2.0), 6.0, palette.panel_bg);
+                            .rect_filled(rect.shrink(2.0), 6.0, palette.button_hover_bg());
                     }
 
                     let icon_col = if resp.is_pointer_button_down_on() {
@@ -3350,7 +3350,7 @@ fn render_chat_view(
                             None,
                             palette.text_muted,
                             palette.text_primary,
-                            palette.panel_bg,
+                            palette.button_hover_bg(),
                             palette.accent,
                             "Quick Jump (Ctrl+T)",
                         )
@@ -3368,7 +3368,7 @@ fn render_chat_view(
                             None,
                             palette.text_muted,
                             palette.text_primary,
-                            palette.panel_bg,
+                            palette.button_hover_bg(),
                             palette.accent,
                             "Recent Conversations (reopen previous PMs & channels)",
                         )
@@ -3386,7 +3386,7 @@ fn render_chat_view(
                             None,
                             palette.text_muted,
                             palette.text_primary,
-                            palette.panel_bg,
+                            palette.button_hover_bg(),
                             palette.accent,
                             "Mark All Read",
                         )
@@ -3413,7 +3413,7 @@ fn render_chat_view(
                             None,
                             palette.text_muted,
                             palette.text_primary,
-                            palette.panel_bg,
+                            palette.button_hover_bg(),
                             palette.accent,
                             "New Private Message",
                         )
@@ -3429,7 +3429,7 @@ fn render_chat_view(
                             None,
                             palette.text_muted,
                             palette.text_primary,
-                            palette.panel_bg,
+                            palette.button_hover_bg(),
                             palette.accent,
                             "Create PM Folder",
                         )
@@ -3658,7 +3658,7 @@ fn render_chat_view(
                             None,
                             palette.text_muted,
                             palette.text_primary,
-                            palette.panel_bg,
+                            palette.button_hover_bg(),
                             palette.accent,
                             "Browse / Join Channels",
                         )
@@ -3676,7 +3676,7 @@ fn render_chat_view(
                             None,
                             palette.text_muted,
                             palette.text_primary,
-                            palette.panel_bg,
+                            palette.button_hover_bg(),
                             palette.accent,
                             "Create Channel Folder",
                         )
@@ -4303,7 +4303,7 @@ fn render_chat_view(
                                 None,
                                 palette.text_muted,
                                 palette.text_primary,
-                                palette.panel_bg,
+                                palette.button_hover_bg(),
                                 palette.accent,
                                 "Sort & Filter Members",
                             )
@@ -5438,7 +5438,7 @@ fn render_chat_view(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
                 let rest = palette.text_muted;
-                let hov_bg = palette.panel_bg;
+                let hov_bg = palette.button_hover_bg();
                 let hov_fg = palette.text_primary;
 
                 if toolbar_glyph_button(

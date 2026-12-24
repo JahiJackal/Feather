@@ -36,6 +36,7 @@ mod spellcheck;
 mod status_modal;
 mod svg_silhouettes;
 mod theme;
+mod timezone;
 mod unit_convert;
 mod updater;
 mod uploader;

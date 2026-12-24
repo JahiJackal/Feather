@@ -8,8 +8,8 @@ use crate::modals::ModalAction;
 use crate::theme::ThemePalette;
 use egui::{Color32, RichText, Stroke};
 use fchat_protocol::{
-    generate_fpm1_record, parse_fpm_metadata, CharacterColor, CharacterProfile, FpmGeneratorInput,
-    FpmMetadata,
+    generate_fpm1_record, is_valid_iana_timezone, parse_fpm_metadata, CharacterColor,
+    CharacterProfile, FpmGeneratorInput, FpmMetadata,
 };
 
 #[derive(Default)]
@@ -19,6 +19,10 @@ pub struct FpmSettingsUiState {
     pub gen_input: FpmGeneratorInput,
     pub test_snippet: String,
     pub copied_feedback: bool,
+    /// IANA timezone detected from the machine the app is running on (lazily cached).
+    pub detected_timezone: Option<String>,
+    /// Whether system timezone detection has been attempted yet (avoid re-querying every frame).
+    pub timezone_detect_done: bool,
 }
 
 fn hash_description(desc: &str) -> u64 {
@@ -26,6 +30,24 @@ fn hash_description(desc: &str) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     desc.hash(&mut h);
     h.finish()
+}
+
+/// Ask the OS for this machine's IANA timezone (e.g. `America/Fortaleza`), if it can be
+/// determined and passes FPM's IANA-name validation.
+fn detect_system_timezone() -> Option<String> {
+    iana_time_zone::get_timezone()
+        .ok()
+        .filter(|tz| is_valid_iana_timezone(tz.as_str()))
+}
+
+/// Resolve the timezone to pre-fill when the "Include timezone" toggle is switched on:
+/// keep whatever the user already typed, otherwise fall back to the detected device timezone.
+fn default_timezone_on_enable(current: &str, detected: Option<&str>) -> Option<String> {
+    if current.trim().is_empty() {
+        detected.map(str::to_string)
+    } else {
+        None
+    }
 }
 
 const FPM_COLORS: [CharacterColor; 12] = [
@@ -51,6 +73,12 @@ pub fn render_fpm_settings_tab(
     palette: &ThemePalette,
     actions: &mut Vec<ModalAction>,
 ) {
+    // Detect the machine's IANA timezone once (cheap OS query, cached across frames).
+    if !state.timezone_detect_done {
+        state.detected_timezone = detect_system_timezone();
+        state.timezone_detect_done = true;
+    }
+
     // Sync generator fields whenever the active character changes or their profile newly loads/refreshes.
     let char_key = own_character.unwrap_or("").to_ascii_lowercase();
     let desc_hash = own_profile.map(|p| hash_description(&p.description));
@@ -139,7 +167,18 @@ pub fn render_fpm_settings_tab(
 
                     ui.label(RichText::new("Time Zone (timezone):").small());
                     ui.horizontal(|ui| {
+                        let was_included = state.gen_input.include_timezone;
                         ui.checkbox(&mut state.gen_input.include_timezone, "Include");
+                        // Offer the detected device timezone as the default the first time the
+                        // feature is turned on (leaving any user-typed value untouched).
+                        if state.gen_input.include_timezone && !was_included {
+                            if let Some(fill) = default_timezone_on_enable(
+                                &state.gen_input.timezone,
+                                state.detected_timezone.as_deref(),
+                            ) {
+                                state.gen_input.timezone = fill;
+                            }
+                        }
                         ui.add_enabled(
                             state.gen_input.include_timezone,
                             egui::TextEdit::singleline(&mut state.gen_input.timezone)
@@ -168,6 +207,20 @@ pub fn render_fpm_settings_tab(
 
             if state.gen_input.include_timezone {
                 ui.add_space(2.0);
+                if let Some(detected) = &state.detected_timezone {
+                    ui.horizontal(|ui| {
+                        ui.label(
+                            RichText::new(format!("Detected on this device: {detected}"))
+                                .small()
+                                .color(palette.text_muted),
+                        );
+                        if state.gen_input.timezone.trim() == detected.as_str() {
+                            ui.label(RichText::new("✓ in use").small().color(palette.success));
+                        } else if ui.small_button("Use detected").clicked() {
+                            state.gen_input.timezone = detected.clone();
+                        }
+                    });
+                }
                 ui.label(
                     RichText::new(
                         "Privacy note: your IANA timezone is public on your F-List profile and reveals your approximate region.",
@@ -401,4 +454,34 @@ fn resolved_row(ui: &mut egui::Ui, key: &str, val: Option<&str>, palette: &Theme
         ui.label(RichText::new("—").small().color(palette.text_muted));
     }
     ui.end_row();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_timezone_uses_detected_when_empty() {
+        assert_eq!(
+            default_timezone_on_enable("", Some("America/Fortaleza")),
+            Some("America/Fortaleza".to_string())
+        );
+        assert_eq!(
+            default_timezone_on_enable("   ", Some("Europe/Berlin")),
+            Some("Europe/Berlin".to_string())
+        );
+    }
+
+    #[test]
+    fn default_timezone_preserves_existing_value() {
+        assert_eq!(
+            default_timezone_on_enable("Asia/Tokyo", Some("America/Fortaleza")),
+            None
+        );
+    }
+
+    #[test]
+    fn default_timezone_none_without_detected() {
+        assert_eq!(default_timezone_on_enable("", None), None);
+    }
 }

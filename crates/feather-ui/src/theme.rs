@@ -411,6 +411,24 @@ impl ThemePalette {
         ctx.set_style(style);
     }
 
+    /// Visible hover highlight for hand-painted icon/action buttons.
+    ///
+    /// These buttons are painted manually (not via egui's widget visuals), so they need an
+    /// explicit hover fill. On dark themes `panel_bg` is often near-black (e.g. True Pure Dark's
+    /// `#0a0a0a`), which is invisible against the pure-black sidebar, so derive a clearly
+    /// visible tint from `border` instead.
+    pub fn button_hover_bg(&self) -> Color32 {
+        if self.dark {
+            Color32::from_rgb(
+                self.border.r().saturating_add(18),
+                self.border.g().saturating_add(20),
+                self.border.b().saturating_add(26),
+            )
+        } else {
+            self.panel_bg
+        }
+    }
+
     /// Distinct dusty-violet color for "vanished" users' names (does not collide with F-List gender colors).
     pub fn vanished_name_color(&self) -> Color32 {
         if self.dark {

@@ -450,6 +450,8 @@ pub struct CustomVisualiserPreset {
     pub id: String,
     pub name: String,
     pub height_cm: f64,
+    /// Real-world weight in kilograms, used by the Visualiser's Weight comparison tab.
+    pub weight_kg: f64,
     pub image_path: PathBuf,
     /// Optional public image URL used when copying `[url=...]Visualiser: <size>[/url]` BBCode.
     pub source_url: Option<String>,
@@ -461,6 +463,7 @@ impl Default for CustomVisualiserPreset {
             id: String::new(),
             name: String::new(),
             height_cm: 100.0,
+            weight_kg: 0.0,
             image_path: PathBuf::new(),
             source_url: None,
         }

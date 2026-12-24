@@ -297,6 +297,7 @@ pub fn build_own_you_stage_input(
         label: "You".to_string(),
         height_cm: entry.cm,
         width_cm: entry.width_cm,
+        weight_kg: 0.0,
         shape: entry.shape,
         custom_preset_id: None,
         image_url: entry.image_url,

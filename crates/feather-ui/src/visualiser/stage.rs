@@ -7,6 +7,24 @@
 use crate::fonts::bold_font_family;
 use egui::{Color32, Pos2, Rect, Stroke, TextureHandle};
 
+/// Comparison axis shown by the Visualiser stage.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VisualizeMode {
+    Length,
+    Weight,
+}
+
+impl VisualizeMode {
+    pub const ALL: &'static [Self] = &[Self::Length, Self::Weight];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Length => "Length",
+            Self::Weight => "Weight",
+        }
+    }
+}
+
 pub struct StageItem {
     pub title: String,
     pub subtitle: String,
@@ -132,6 +150,37 @@ pub fn format_short_imperial(cm: f64) -> String {
     }
 }
 
+/// Format a weight (kg) compactly with metric units (`kg` → `t` → `kt` → `Mt`).
+pub fn format_short_weight(kg: f64) -> String {
+    if kg >= 1_000_000_000.0 {
+        format!("{:.2} Mt", kg / 1_000_000_000.0)
+    } else if kg >= 1_000_000.0 {
+        format!("{:.2} kt", kg / 1_000_000.0)
+    } else if kg >= 1_000.0 {
+        format!("{:.2} t", kg / 1_000.0)
+    } else if kg >= 100.0 {
+        format!("{:.0} kg", kg)
+    } else {
+        format!("{:.1} kg", kg)
+    }
+}
+
+/// Format a weight (kg) compactly with imperial units (`lb` → short `t`).
+pub fn format_short_weight_imperial(kg: f64) -> String {
+    let lb = kg * 2.204_622_6;
+    if lb >= 2_000_000_000.0 {
+        format!("{:.2} Mt", lb / 2_000_000_000.0)
+    } else if lb >= 2_000_000.0 {
+        format!("{:.2} kt", lb / 2_000_000.0)
+    } else if lb >= 2_000.0 {
+        format!("{:.2} t", lb / 2_000.0)
+    } else if lb >= 100.0 {
+        format!("{:.0} lb", lb)
+    } else {
+        format!("{:.1} lb", lb)
+    }
+}
+
 /// Pick a clean human-friendly ruler step in cm so the vertical axis has ~5–9 tick lines.
 fn nice_grid_step_cm(max_cm: f64) -> f64 {
     const STEPS: &[f64] = &[
@@ -149,12 +198,15 @@ fn nice_grid_step_cm(max_cm: f64) -> f64 {
 
 /// Paint the white comparison canvas, Metric/Imperial ruler, dashed target height guide,
 /// and all aspect-ratio-preserved silhouettes with captions.
+/// Returns one interactive hit-rect per item (covering its silhouette + caption), in item order.
 pub fn paint_comparison_stage(
     painter: &egui::Painter,
     stage_rect: Rect,
-    target_cm: f64,
+    target_value: f64,
     items: &[StageItem],
-) {
+    mode: VisualizeMode,
+    selected_idx: Option<usize>,
+) -> Vec<Rect> {
     let white_bg = Color32::from_rgb(252, 252, 253);
     let grid_col = Color32::from_rgb(224, 228, 235);
     let axis_col = Color32::from_rgb(130, 138, 150);
@@ -187,54 +239,56 @@ pub fn paint_comparison_stage(
     let px_per_cm = layout.px_per_cm;
     let scale_max_cm = layout.scale_max_cm;
 
-    // Horizontal scale markings (Metric + Imperial)
-    let step_cm = nice_grid_step_cm(scale_max_cm);
-    let mut cur_cm = 0.0_f64;
-    while cur_cm <= scale_max_cm + step_cm * 0.01 {
-        let y = ground_y - (cur_cm * px_per_cm) as f32;
-        if y >= plot_top - 4.0 && y <= ground_y + 1.0 {
-            let is_ground = cur_cm <= 0.0001;
-            painter.line_segment(
-                [Pos2::new(plot_left - 6.0, y), Pos2::new(plot_right, y)],
-                Stroke::new(
-                    if is_ground { 1.6_f32 } else { 1.0_f32 },
-                    if is_ground { ink_col } else { grid_col },
-                ),
-            );
-            let tick_lbl = if is_ground {
-                "0".to_string()
-            } else {
-                format!(
-                    "{} / {}",
-                    format_short_metric(cur_cm),
-                    format_short_imperial(cur_cm)
-                )
-            };
-            let g = painter.layout_no_wrap(
-                tick_lbl,
-                egui::FontId::proportional(10.5),
-                if is_ground { ink_col } else { sub_ink },
-            );
-            painter.galley(
-                Pos2::new(
-                    (plot_left - 10.0 - g.size().x).max(stage_rect.min.x + 6.0),
-                    y - g.size().y * 0.5,
-                ),
-                g,
-                sub_ink,
-            );
+    // Horizontal scale markings (Metric + Imperial) — Length mode only.
+    if mode == VisualizeMode::Length {
+        let step_cm = nice_grid_step_cm(scale_max_cm);
+        let mut cur_cm = 0.0_f64;
+        while cur_cm <= scale_max_cm + step_cm * 0.01 {
+            let y = ground_y - (cur_cm * px_per_cm) as f32;
+            if y >= plot_top - 4.0 && y <= ground_y + 1.0 {
+                let is_ground = cur_cm <= 0.0001;
+                painter.line_segment(
+                    [Pos2::new(plot_left - 6.0, y), Pos2::new(plot_right, y)],
+                    Stroke::new(
+                        if is_ground { 1.6_f32 } else { 1.0_f32 },
+                        if is_ground { ink_col } else { grid_col },
+                    ),
+                );
+                let tick_lbl = if is_ground {
+                    "0".to_string()
+                } else {
+                    format!(
+                        "{} / {}",
+                        format_short_metric(cur_cm),
+                        format_short_imperial(cur_cm)
+                    )
+                };
+                let g = painter.layout_no_wrap(
+                    tick_lbl,
+                    egui::FontId::proportional(10.5),
+                    if is_ground { ink_col } else { sub_ink },
+                );
+                painter.galley(
+                    Pos2::new(
+                        (plot_left - 10.0 - g.size().x).max(stage_rect.min.x + 6.0),
+                        y - g.size().y * 0.5,
+                    ),
+                    g,
+                    sub_ink,
+                );
+            }
+            cur_cm += step_cm;
         }
-        cur_cm += step_cm;
+
+        // Vertical ruler spine
+        painter.line_segment(
+            [Pos2::new(plot_left, plot_top), Pos2::new(plot_left, ground_y)],
+            Stroke::new(1.0_f32, axis_col),
+        );
     }
 
-    // Vertical ruler spine
-    painter.line_segment(
-        [Pos2::new(plot_left, plot_top), Pos2::new(plot_left, ground_y)],
-        Stroke::new(1.0_f32, axis_col),
-    );
-
     // Horizontal dashed guide line at the target measurement's exact top height
-    let target_h_px = ((target_cm * px_per_cm) as f32).max(2.0);
+    let target_h_px = ((target_value * px_per_cm) as f32).max(2.0);
     let target_top_y = ground_y - target_h_px;
     let mut dx = plot_left;
     while dx < plot_right {
@@ -248,6 +302,7 @@ pub fn paint_comparison_stage(
 
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     let n_slots = layout.slots.len();
+    let mut hit_rects = Vec::with_capacity(n_slots);
     for (idx, (item, slot)) in items.iter().zip(layout.slots.iter()).enumerate() {
         let img_rect = Rect::from_min_max(
             Pos2::new(slot.cx - slot.draw_w * 0.5, ground_y - slot.draw_h),
@@ -271,6 +326,21 @@ pub fn paint_comparison_stage(
             Pos2::new(band_right.max(slot.cx + 20.0), stage_rect.max.y),
         );
         let band_painter = painter.with_clip_rect(label_clip);
+
+        let hit_rect = Rect::from_min_max(
+            Pos2::new(band_left, (ground_y - slot.draw_h).max(stage_rect.min.y + 4.0)),
+            Pos2::new(band_right, (ground_y + 58.0).min(stage_rect.max.y)),
+        );
+        if selected_idx == Some(idx) {
+            painter.rect(
+                hit_rect.shrink(2.0),
+                7.0,
+                Color32::TRANSPARENT,
+                Stroke::new(2.0_f32, target_accent),
+                egui::StrokeKind::Inside,
+            );
+        }
+        hit_rects.push(hit_rect);
 
         if let Some(cap_lbl) = &item.top_cap {
             let cap_g = painter.layout_no_wrap(
@@ -317,6 +387,7 @@ pub fn paint_comparison_stage(
             sub_y += line_h + 1.0;
         }
     }
+    hit_rects
 }
 
 #[cfg(test)]
