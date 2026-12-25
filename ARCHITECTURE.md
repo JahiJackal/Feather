@@ -23,13 +23,19 @@ feather-ui        (binary: `feather` — egui/eframe UI, rendering, media cache,
   - `conversation.rs`: `Conversation` ring buffers (`MAX_RING_MESSAGES = 500`), highlight matching, unread tracking.
   - `ads.rs`: `ChannelAdRunner` and cross-tab `GlobalAdCoordinator` (7.5s minimum spacing).
 - **`crates/feather-ui`**:
-  - `app.rs`: `FeatherApp` (main `eframe::App::update` loop, tabs, top bar, sidebars, chat feed, input bar, background task dispatcher).
-  - `chat/`: Modular chat UI (`widgets.rs`, `eicon_picker.rs`).
+  - `app.rs` owns application state, startup, and the order of work in `eframe::App::update`.
+  - `app/frame.rs` handles frame setup, session ticks, notifications, shortcuts, and end-of-frame maintenance. `app/tab_bar.rs` and `app/windows.rs` render the tab strip, current view, dialogs, and overlays.
+  - `app/chat_view/` assembles the three chat columns. Each panel borrows the same session and tab state through `ChatView`. Sidebar edits apply after both conversation lists finish rendering.
+  - `chat/` contains reusable chat widgets, the eicon picker, and the virtualized message feed in `chat/feed/`.
+  - `app/events/` routes actions and results to handlers grouped by feature, including sessions, profiles, friends, file selection, backups, synchronization, and the Visualiser.
   - `bbcode/` & `bbcode_render.rs` & `bbcode_select.rs`: Inline `LayoutJob` batching, drag-selection with exact BBCode + eicon reconstruction, measurement hover conversions.
   - `cache/evict.rs` & `media.rs`: Two-tier (RAM + disk) media/avatar/eicon/video cache with priority fetch queue (newest visible message first) and hybrid tiered idle-TTL + 180 MB byte-budget LRU eviction.
+  - `media/external.rs` resolves links and caps automatic downloads at 25 MiB. Compressed originals count toward the RAM cache budget. `media/player/` runs one FFmpeg player for the lightbox or a visible inline video under 10 MiB. It uses a temporary seekable file, a bounded RGBA frame queue and a reusable texture. Closing the player releases its decoders, audio stream and file.
   - `visualiser/`: Measurement visualiser (`stage.rs`, `sidebar.rs`, `preset_cache.rs`) plus `visualize_modal.rs`, `visualize_presets.rs`, `svg_silhouettes.rs`, `unit_convert.rs`.
   - `hover_card.rs`: Click-through character hover preview card.
-  - `modals.rs`, `settings_modal.rs`, `search_modal.rs`, `status_modal.rs`, `backup_modal.rs`, `log_viewer_modal.rs`, `guestbook_tab.rs`, `friend_modal.rs`, `char_select.rs`.
+  - `modals.rs` routes the active dialog and handles Escape. `modals/` groups dialog implementations, shared frames and controls (`surface.rs`), and session confirmations (`confirmation.rs`).
+  - `profile/viewer/` renders the profile sidebar, tabs and overlays. It shares the modal surface and handles backdrop clicks while nested overlays are open.
+  - Other screens include `settings_modal.rs`, `search_modal.rs`, `status_modal.rs`, `backup_modal.rs`, `log_viewer_modal.rs`, `guestbook_tab.rs`, `friend_modal.rs`, `char_select.rs`.
   - `audio.rs`, `spellcheck.rs`, `updater.rs`, `uploader.rs`, `theme.rs`, `fonts.rs`.
 
 ## Shared vs. Per-Character State
@@ -48,9 +54,10 @@ When multiple character tabs are open (up to 3):
 
 ## UI & Event Loop Flow
 
-1. Background Tokio tasks send results via `mpsc::UnboundedSender<BgResult>` (REST API, backups, updates, site counts) or `WsEvent` (per-tab WebSocket).
-2. `FeatherApp::update()` drains `bg_rx`, ticks each connected `ChatSession` (`sess.tick(&self.general, tab_focused)`), dispatches sounds/desktop notifications + `ViewportCommand::RequestUserAttention`, and updates the window title unread badge.
-3. Sub-views and modals emit `ModalAction` / `BBCodeAction` values rather than mutating `FeatherApp` directly; `app.rs` processes those actions centrally.
+1. Views emit `ModalAction` values. `modals/actions.rs` converts BBCode interactions into these actions. `app/events/actions.rs` dispatches them in order.
+2. Use `spawn_result` for async work, `spawn_optional` when cancellation can produce no result, and `spawn_blocking_result` for blocking operations. `ResultSender` queues each result and requests an egui repaint. Multi-step tasks such as updater progress can send several results directly.
+3. `app/events/results.rs` drains the queue during `tick_sessions`. Capture the initiating tab ID before launching character-specific work and look it up again on completion. A closed tab must never redirect a result to another character.
+4. Per-tab WebSocket events still go through `ChatSession::tick`. The frame loop dispatches notifications, updates the window title, and renders the active character.
 
 ## Key Invariants & Gotchas
 

@@ -12,6 +12,8 @@ pub fn chat_id(modals: &ModalStates, key: &str) -> Id {
 pub fn open(modals: &mut ModalStates) {
     modals.return_to_modal = (modals.active != ActiveModal::None).then_some(modals.active);
     modals.active = ActiveModal::EIconPicker;
+    modals.eicon_focus_pending = true;
+    modals.eicon_mosaics_tab = false;
 }
 
 pub fn pick(
@@ -22,30 +24,52 @@ pub fn pick(
     keep_open: bool,
 ) {
     let snippet = format!("[eicon]{name}[/eicon]");
+    edit_draft(modals, session, |id, draft| {
+        insert(ctx, id, draft, &snippet, keep_open)
+    });
+}
+
+pub fn append_mosaic(
+    ctx: &Context,
+    modals: &mut ModalStates,
+    session: Option<&mut ChatSession>,
+    code: &str,
+) {
+    edit_draft(modals, session, |id, draft| {
+        if !draft.is_empty() && !draft.ends_with('\n') {
+            draft.push('\n');
+        }
+        draft.push_str(code);
+        let mut state = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::one(
+                egui::text::CCursor::new(draft.chars().count()),
+            )));
+        state.store(ctx, id);
+        ctx.memory_mut(|m| m.request_focus(id));
+    });
+}
+
+fn edit_draft(
+    modals: &mut ModalStates,
+    session: Option<&mut ChatSession>,
+    edit: impl FnOnce(Id, &mut String),
+) {
     match modals.return_to_modal {
-        Some(ActiveModal::StatusSwitcher) => insert(
-            ctx,
+        Some(ActiveModal::StatusSwitcher) => edit(
             modals.widget_id(STATUS_INPUT_ID),
             &mut modals.status_msg_draft,
-            &snippet,
-            keep_open,
         ),
-        Some(ActiveModal::AdCenter) => insert(
-            ctx,
-            modals.widget_id(AD_INPUT_ID),
-            &mut modals.ad_edit_content,
-            &snippet,
-            keep_open,
-        ),
+        Some(ActiveModal::AdCenter) => {
+            edit(modals.widget_id(AD_INPUT_ID), &mut modals.ad_edit_content)
+        }
         None => {
             if let Some(sess) = session {
                 let key = sess.selected_key.clone();
-                insert(
-                    ctx,
+                edit(
                     chat_id(modals, &key),
                     sess.active_conversation_mut().entered_text_mut(),
-                    &snippet,
-                    keep_open,
                 );
                 sess.notify_pm_input_changed(&key);
             }
@@ -77,6 +101,33 @@ mod tests {
         insert(&ctx, id, &mut draft, "[eicon]cat[/eicon]", true);
         insert(&ctx, id, &mut draft, "[eicon]dog[/eicon]", false);
         assert_eq!(draft, "🌙[eicon]cat[/eicon][eicon]dog[/eicon]!");
+    }
+
+    #[test]
+    fn mosaics_ignore_selections_and_start_on_a_fresh_line() {
+        let ctx = Context::default();
+        let mut modals = ModalStates::default();
+        let id = modals.widget_id(STATUS_INPUT_ID);
+        let code = "[eicon]a[/eicon]\n[eicon]b[/eicon]";
+        for (draft, prefix) in [("", ""), ("🌙abc", "🌙abc\n"), ("abc\n", "abc\n")] {
+            modals.active = ActiveModal::StatusSwitcher;
+            modals.status_msg_draft = draft.into();
+            let mut state = egui::text_edit::TextEditState::default();
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::two(CCursor::new(0), CCursor::new(2))));
+            TextEdit::store_state(&ctx, id, state);
+            open(&mut modals);
+            append_mosaic(&ctx, &mut modals, None, code);
+            assert_eq!(modals.status_msg_draft, format!("{prefix}{code}"));
+            let range = TextEdit::load_state(&ctx, id)
+                .unwrap()
+                .cursor
+                .char_range()
+                .unwrap();
+            assert_eq!(range.primary.index, range.secondary.index);
+            assert_eq!(range.primary.index, modals.status_msg_draft.chars().count());
+        }
     }
 
     #[test]

@@ -1,9 +1,10 @@
 //! Confirmation modal for "Vanish this user" (`ActiveModal::ConfirmVanish`).
 
 use crate::fonts::bold_font_family;
+use crate::modals::surface::{inset_frame, primary_button};
 use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
 use crate::theme::{format_character_display_name, ThemePalette};
-use egui::{Color32, CornerRadius, RichText, Stroke};
+use egui::RichText;
 use fchat_storage::GeneralSettings;
 
 pub fn show_vanish_confirm_modal(
@@ -47,10 +48,7 @@ pub fn show_vanish_confirm_modal(
                     );
                     ui.add_space(8.0);
 
-                    egui::Frame::new()
-                        .fill(palette.sidebar_bg)
-                        .stroke(Stroke::new(1.0_f32, palette.border))
-                        .corner_radius(CornerRadius::same(7))
+                    inset_frame(palette)
                         .inner_margin(egui::Margin::same(10))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -104,15 +102,10 @@ pub fn show_vanish_confirm_modal(
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new(format!("◌ Vanish {target}"))
-                                .strong()
-                                .color(Color32::WHITE),
-                        )
-                        .fill(palette.vanished_name_color())
-                        .corner_radius(CornerRadius::same(6)),
-                    )
+                    .add(primary_button(
+                        format!("◌ Vanish {target}"),
+                        palette.vanished_name_color(),
+                    ))
                     .clicked()
                 {
                     confirmed = true;
@@ -124,12 +117,10 @@ pub fn show_vanish_confirm_modal(
         },
     );
 
-    if confirmed {
-        if general.vanish_user(&target) {
-            actions.push(ModalAction::SaveGeneralSettings);
-        }
-        modals.active = modals.return_to_modal.take().unwrap_or(ActiveModal::None);
-    } else if !open || cancelled {
-        modals.active = modals.return_to_modal.take().unwrap_or(ActiveModal::None);
+    if confirmed && general.vanish_user(&target) {
+        actions.push(ModalAction::SaveGeneralSettings);
+    }
+    if confirmed || !open || cancelled {
+        modals.dismiss();
     }
 }

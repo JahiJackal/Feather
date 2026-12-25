@@ -1,0 +1,286 @@
+use super::ProfileView;
+use crate::fonts::bold_font_family;
+use crate::modals::ModalAction;
+use egui::{Color32, RichText};
+use fchat_protocol::{Gender, MappingList};
+
+impl ProfileView<'_> {
+    pub(super) fn info(&mut self, ui: &mut egui::Ui, main_w: f32) {
+        let prof = self.prof;
+        let session = &mut self.session;
+        let general = &mut *self.general;
+        let palette = self.palette;
+        let mappings = self.mappings;
+        let actions = &mut *self.actions;
+        // Categorized multi-column Info layout (matching Horizon's infotags.vue)
+        let mut grouped: std::collections::BTreeMap<u64, (String, Vec<(String, String)>)> =
+            std::collections::BTreeMap::new();
+        for (k, v) in &prof.infotags {
+            let tag_id = k.parse::<u64>().ok();
+            let meta = tag_id.and_then(|id| mappings.and_then(|m| m.infotags.get(&id)));
+            let group_id = meta.map(|it| it.group_id).unwrap_or(u64::MAX);
+            let group_name = mappings
+                .and_then(|m| m.infotag_groups.get(&group_id))
+                .cloned()
+                .unwrap_or_else(|| "Other Details".to_string());
+            let label = meta
+                .map(|it| it.name.clone())
+                .unwrap_or_else(|| format!("Tag #{k}"));
+            let val = resolve_infotag_value(tag_id, v, mappings);
+            if val.trim().is_empty() {
+                continue;
+            }
+            grouped
+                .entry(group_id)
+                .or_insert_with(|| (group_name, Vec::new()))
+                .1
+                .push((label, val));
+        }
+
+        if grouped.is_empty() {
+            ui.label(
+                RichText::new("No profile info fields set.")
+                    .italics()
+                    .color(palette.text_muted),
+            );
+        } else {
+            let mut groups: Vec<(String, Vec<(String, String)>)> = grouped
+                .into_values()
+                .map(|(gname, mut items)| {
+                    items.sort_by(|a, b| a.0.to_lowercase().cmp(&b.0.to_lowercase()));
+                    (gname, items)
+                })
+                .collect();
+            let cols_count = if main_w >= 860.0 {
+                groups.len().clamp(1, 4)
+            } else if main_w >= 540.0 {
+                groups.len().clamp(1, 2)
+            } else {
+                1
+            };
+
+            // Check across all infotags for combined Penis Length + Girth/Diameter
+            // and parse FPM metadata for custom Feather Visualiser images.
+            let prof_fpm = fchat_protocol::parse_fpm_metadata(&prof.description);
+            let all_info_items: Vec<(String, String)> = groups
+                .iter()
+                .flat_map(|(_, items)| items.iter().cloned())
+                .collect();
+            let combined_penis =
+                crate::profile::measurements::extract_combined_penis_measurement(&all_info_items);
+
+            // Distribute groups across discrete columns cleanly
+            let mut col_buckets: Vec<Vec<(String, Vec<(String, String)>)>> =
+                vec![Vec::new(); cols_count];
+            for (idx, g) in groups.drain(..).enumerate() {
+                col_buckets[idx % cols_count].push(g);
+            }
+
+            ui.columns(cols_count, |cols| {
+                            for (c_idx, bucket) in col_buckets.into_iter().enumerate() {
+                                let ui = &mut cols[c_idx];
+                                for (group_name, items) in bucket {
+                                    // Place the combined Penis Compare button immediately after the
+                                    // last Penis Length/Girth/Diameter row in this group.
+                                    let last_penis_field_idx = items
+                                        .iter()
+                                        .enumerate()
+                                        .rev()
+                                        .find(|(_, (l, _))| {
+                                            crate::profile::measurements::classify_penis_field(l)
+                                                .is_some()
+                                        })
+                                        .map(|(idx, _)| idx);
+                                    let group_has_penis_len = items.iter().any(|(l, _)| {
+                                        crate::profile::measurements::classify_penis_field(l)
+                                            == Some(
+                                                crate::profile::measurements::PenisFieldKind::Length,
+                                            )
+                                    });
+                                    let prof_gender = session
+                                        .as_deref()
+                                        .and_then(|s| {
+                                            s.with_character(&prof.name, |c| c.effective_gender())
+                                        })
+                                        .unwrap_or(Gender::None);
+                                    egui::Frame::new()
+                                        .fill(palette.panel_bg)
+                                        .stroke(egui::Stroke::new(1.0_f32, palette.border))
+                                        .corner_radius(6.0)
+                                        .inner_margin(egui::Margin::same(10))
+                                        .show(ui, |ui| {
+                                            ui.set_width(ui.available_width());
+                                            ui.label(
+                                                RichText::new(&group_name)
+                                                    .family(bold_font_family())
+                                                    .size((general.font_size + 0.5).max(13.5))
+                                                    .color(palette.accent_hover),
+                                            );
+                                            ui.separator();
+                                            ui.add_space(2.0);
+                                            for (item_idx, (label, val)) in items.iter().enumerate() {
+                                                ui.label(
+                                                    RichText::new(label)
+                                                        .small()
+                                                        .family(bold_font_family())
+                                                        .color(palette.text_muted),
+                                                );
+                                                let bare_fallback = if crate::profile::measurements::classify_penis_field(label).is_some() {
+                                                    crate::profile::measurements::parse_bare_inches_fallback(val)
+                                                } else {
+                                                    None
+                                                };
+                                                if let Some((lbl, cm)) =
+                                                    crate::unit_convert::add_label_with_measurement_hover_and_fallback(
+                                                        ui,
+                                                        val,
+                                                        RichText::new(val)
+                                                            .color(palette.text_primary),
+                                                        palette,
+                                                        bare_fallback,
+                                                    )
+                                                {
+                                                    let preferred_shape =
+                                                        crate::visualize_modal::infer_profile_shape(
+                                                            Some(label),
+                                                            prof_gender,
+                                                            cm,
+                                                        );
+                                                    let fpm_img = if crate::profile::measurements::is_height_field(label) {
+                                                        prof_fpm.feather_height_img.clone()
+                                                    } else if crate::profile::measurements::classify_penis_field(label)
+                                                        == Some(crate::profile::measurements::PenisFieldKind::Length)
+                                                    {
+                                                        prof_fpm.feather_penis_img.clone()
+                                                    } else {
+                                                        None
+                                                    };
+                                                    actions.push(
+                                                        ModalAction::VisualizeMeasurement {
+                                                            label: lbl,
+                                                            cm,
+                                                            width_cm: None,
+                                                            subject: Some(
+                                                                crate::profile::measurements::format_profile_subject(
+                                                                    &prof.name,
+                                                                    label,
+                                                                ),
+                                                            ),
+                                                            preferred_shape,
+                                                            image_url: fpm_img,
+                                                        },
+                                                    );
+                                                }
+
+                                                // Compare button directly below Height
+                                                if crate::profile::measurements::is_height_field(label) {
+                                                    if let Some(m) = crate::unit_convert::find_measurements(val)
+                                                        .into_iter()
+                                                        .find(|m| m.length_cm.is_some_and(|c| c > 0.0))
+                                                    {
+                                                        if let Some(cm) = m.length_cm {
+                                                            ui.add_space(2.0);
+                                                            let btn_text = format!(
+                                                                "📏 Compare Height ({})",
+                                                                crate::visualiser::stage::format_short_imperial(cm),
+                                                            );
+                                                            if ui
+                                                                .add(
+                                                                    egui::Button::new(
+                                                                        RichText::new(btn_text)
+                                                                            .small()
+                                                                            .family(bold_font_family())
+                                                                            .color(Color32::WHITE),
+                                                                    )
+                                                                    .fill(palette.accent)
+                                                                    .corner_radius(5.0),
+                                                                )
+                                                                .on_hover_text(format!(
+                                                                    "Compare {}'s Height ({}) in the Visualiser",
+                                                                    prof.name, m.original
+                                                                ))
+                                                                .clicked()
+                                                            {
+                                                                actions.push(
+                                                                    ModalAction::OpenProfileCompare {
+                                                                        character_name: prof.name.clone(),
+                                                                        initial_mode: Some(
+                                                                            crate::profile::measurements::ProfileCompareMode::Height,
+                                                                        ),
+                                                                    },
+                                                                );
+                                                            }
+                                                        }
+                                                    }
+                                                }
+
+                                                // Combined Penis Compare button directly below the two penis data points
+                                                if group_has_penis_len
+                                                    && last_penis_field_idx == Some(item_idx)
+                                                {
+                                                    if let Some(comb) = &combined_penis {
+                                                        ui.add_space(2.0);
+                                                        let btn_text = format!(
+                                                            "📏 Compare ({} × {} dia)",
+                                                            crate::visualiser::stage::format_short_imperial(comb.length_cm),
+                                                            crate::visualiser::stage::format_short_imperial(comb.diameter_cm),
+                                                        );
+                                                        if ui
+                                                            .add(
+                                                                egui::Button::new(
+                                                                    RichText::new(btn_text)
+                                                                        .small()
+                                                                        .family(bold_font_family())
+                                                                        .color(Color32::WHITE),
+                                                                )
+                                                                .fill(palette.accent)
+                                                                .corner_radius(5.0),
+                                                            )
+                                                            .on_hover_text(format!(
+                                                                "Compare {}'s Penis ({} long, {} girth/dia) in the Visualiser",
+                                                                prof.name, comb.length_label, comb.girth_or_dia_label
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            actions.push(
+                                                                ModalAction::OpenProfileCompare {
+                                                                    character_name: prof.name.clone(),
+                                                                    initial_mode: Some(
+                                                                        crate::profile::measurements::ProfileCompareMode::Penis,
+                                                                    ),
+                                                                },
+                                                            );
+                                                        }
+                                                    }
+                                                }
+                                                ui.add_space(5.0);
+                                            }
+                                        });
+                                    ui.add_space(8.0);
+                                }
+                            }
+                        });
+        }
+    }
+}
+pub(super) fn resolve_infotag_value(
+    tag_id: Option<u64>,
+    raw: &str,
+    mappings: Option<&MappingList>,
+) -> String {
+    let is_list = tag_id
+        .and_then(|id| mappings.and_then(|m| m.infotags.get(&id)))
+        .map(|it| it.kind == "list")
+        .unwrap_or(false);
+    if is_list {
+        if let Some(val) = raw
+            .parse::<u64>()
+            .ok()
+            .and_then(|id| mappings.and_then(|m| m.listitems.get(&id)))
+            .map(|li| li.value.clone())
+        {
+            return val;
+        }
+    }
+    raw.to_string()
+}

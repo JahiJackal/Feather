@@ -1,4 +1,13 @@
-use super::*;
+use crate::app::{FeatherApp, MemberSortMode, MAX_TABS};
+use crate::bbcode::editor::Toolbar;
+use crate::char_select::CharacterSelectState;
+use crate::login_view::LoginForm;
+use crate::uploader;
+use crate::uploader::ImageUploadManager;
+use fchat_core::ChatSession;
+use fchat_protocol::{Gender, Status, DEFAULT_WS_URL};
+use std::collections::HashSet;
+
 use crate::modals::CharacterDialogs;
 
 pub(super) enum TabMode {
@@ -94,9 +103,16 @@ impl Default for ChatUi {
 }
 
 impl FeatherApp {
+    pub(super) fn all_dialogs_mut(&mut self) -> impl Iterator<Item = &mut CharacterDialogs> {
+        std::iter::once(&mut self.modals.character).chain(
+            self.tabs
+                .iter_mut()
+                .filter_map(|tab| tab.parked.as_deref_mut()),
+        )
+    }
+
     pub(super) fn invalidate_log_views(&mut self) {
-        self.modals.log_loaded_key.clear();
-        for dialogs in self.tabs.iter_mut().filter_map(|tab| tab.parked.as_mut()) {
+        for dialogs in self.all_dialogs_mut() {
             dialogs.log_loaded_key.clear();
         }
     }
@@ -147,6 +163,7 @@ impl FeatherApp {
             self.active_tab_idx -= 1;
         }
     }
+
     pub(super) fn spawn_new_tab(&mut self) {
         if self.tabs.len() >= MAX_TABS {
             return;
@@ -180,6 +197,7 @@ impl FeatherApp {
         });
         self.select_tab(self.tabs.len() - 1);
     }
+
     pub(super) fn logout_active_tab(&mut self) {
         self.reset_tab_focus();
         let tab = &mut self.tabs[self.active_tab_idx];
@@ -238,6 +256,20 @@ impl AppTab {
             .find(|tab| tab.id == id)?
             .parked
             .as_deref_mut()
+    }
+
+    /// File selection and reading can outlive both the tab and its conversation.
+    pub(super) fn upload_target<'a>(
+        tabs: &'a mut [Self],
+        id: usize,
+        key: &str,
+    ) -> Option<&'a mut Self> {
+        let tab = tabs.iter_mut().find(|t| t.id == id)?;
+        let TabMode::Connected(session) = &tab.mode else {
+            return None;
+        };
+        session.conversation(key)?;
+        Some(tab)
     }
 
     pub(super) fn poll_uploads(&mut self) {

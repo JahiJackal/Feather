@@ -25,10 +25,10 @@ zdir="$PWD/$zlib"
         --disable-ffplay --disable-ffprobe --disable-network --disable-avdevice \
         --extra-cflags="-I$zdir" --extra-ldflags="-L$zdir -static" --enable-zlib \
         --enable-protocol=file,pipe --enable-demuxer=mov,matroska,avi,mpegts,flv,ogg \
-        --enable-decoder=h264,hevc,vp8,vp9,mpeg4,mpeg2video,mjpeg,prores,theora \
-        --enable-parser=h264,hevc,vp8,vp9,mpeg4video,mpegvideo,mjpeg \
-        --enable-filter=fps,scale,format,transpose,hflip,vflip \
-        --enable-encoder=png --enable-muxer=image2pipe "$@"
+        --enable-decoder=h264,hevc,vp8,vp9,mpeg4,mpeg2video,mjpeg,prores,theora,aac,opus,vorbis,mp3,flac,pcm_s16le,pcm_s24le,ac3 \
+        --enable-parser=h264,hevc,vp8,vp9,mpeg4video,mpegvideo,mjpeg,aac,opus,vorbis,mpegaudio,flac,ac3 \
+        --enable-filter=fps,scale,format,transpose,hflip,vflip,showinfo,aresample,aformat \
+        --enable-encoder=png,rawvideo,pcm_s16le --enable-muxer=image2pipe,rawvideo,pcm_s16le "$@"
     make -j"$jobs" ffmpeg.exe
 )
 mkdir -p bundle

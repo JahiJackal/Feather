@@ -1,6 +1,6 @@
 //! Character Search modal: filterable search categories, search history, and friends-style results.
 
-use crate::bbcode_render::{render_bbcode, BBCodeAction, BBCodeRenderCtx};
+use crate::bbcode_render::{render_bbcode, BBCodeRenderCtx};
 use crate::fonts::bold_font_family;
 use crate::hover_card::check_character_hover;
 use crate::media::{add_avatar_image, ImageCache};
@@ -691,46 +691,7 @@ fn render_search_results_view(
                                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                                         };
                                         if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                                            match act {
-                                                BBCodeAction::LeftClickUser(u) => {
-                                                    actions.push(ModalAction::OpenProfile(u));
-                                                }
-                                                BBCodeAction::RightClickUser(u) => {
-                                                    actions.push(ModalAction::OpenUserMenu(u));
-                                                }
-                                                BBCodeAction::JoinChannel(ch) => {
-                                                    actions.push(ModalAction::JoinChannel(ch));
-                                                }
-                                                BBCodeAction::OpenUrl(url) => {
-                                                    actions.push(ModalAction::OpenUrl(url));
-                                                }
-                                                BBCodeAction::OpenMediaLightbox(url) => {
-                                                    actions
-                                                        .push(ModalAction::OpenMediaLightbox(url));
-                                                }
-                                                BBCodeAction::TogglePinEIcon { name, global } => {
-                                                    actions.push(ModalAction::TogglePinEIcon {
-                                                        name,
-                                                        global,
-                                                    });
-                                                }
-                                                BBCodeAction::VisualizeMeasurement {
-                                                    label,
-                                                    cm,
-                                                    image_url,
-                                                } => {
-                                                    actions.push(
-                                                        ModalAction::VisualizeMeasurement {
-                                                            label,
-                                                            cm,
-                                                            width_cm: None,
-                                                            subject: Some(name.clone()),
-                                                            preferred_shape: None,
-                                                            image_url,
-                                                        },
-                                                    );
-                                                }
-                                            }
+                                            actions.push(ModalAction::for_subject(act, &name));
                                         }
                                     } else {
                                         ui.label(

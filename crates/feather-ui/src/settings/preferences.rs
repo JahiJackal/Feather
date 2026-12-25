@@ -105,6 +105,11 @@ mod tests {
         let store = store();
         let mut prefs = Preferences::new(GeneralSettings::default());
         prefs.auto_backup.last_backup_unix = Some(42);
+        assert!(!prefs.keep_chat_focus_in_eicon_picker);
+        prefs.keep_chat_focus_in_eicon_picker = true;
+        prefs
+            .eicon_mosaics
+            .push("[eicon]a[/eicon]\n[eicon]b[/eicon]".into());
         prefs.pinned_eicons.push("cat".into());
         prefs.custom_dictionary.push("Feather".into());
         prefs.set_character_prefix("Alice", "A");

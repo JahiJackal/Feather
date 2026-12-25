@@ -1,6 +1,7 @@
 //! Modernized Settings modal with a wider layout and left-hand category sidebar.
 
 use crate::audio;
+use crate::settings::chat::render_chat_bbcode_tab;
 use crate::fonts::{bold_font_family, font_label_for_path};
 use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
 use crate::theme::ThemePalette;
@@ -8,7 +9,7 @@ use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
 use fchat_core::SoundId;
 use fchat_protocol::CLIENT_VERSION;
 use fchat_storage::{
-    ChatLayoutMode, ColorblindMode, EmojiStyle, GeneralSettings, MediaEmbedPolicy, ThemeKind,
+    ChatLayoutMode, ColorblindMode, EmojiStyle, GeneralSettings, ThemeKind,
 };
 use std::path::PathBuf;
 
@@ -443,152 +444,6 @@ fn render_appearance_tab(
             );
         }
     });
-}
-
-fn render_chat_bbcode_tab(
-    ui: &mut egui::Ui,
-    modals: &mut ModalStates,
-    general: &mut GeneralSettings,
-    palette: &ThemePalette,
-    actions: &mut Vec<ModalAction>,
-) {
-    ui.checkbox(
-        &mut general.enter_send,
-        "Press Enter to send (Shift+Enter for newline)",
-    );
-    ui.checkbox(
-        &mut general.spellcheck_enabled,
-        "Enable spellcheck & red underlines in text inputs",
-    );
-
-    if general.spellcheck_enabled {
-        egui::Frame::new()
-            .fill(palette.sidebar_bg)
-            .stroke(egui::Stroke::new(1.0_f32, palette.border))
-            .corner_radius(6.0)
-            .inner_margin(egui::Margin::symmetric(10, 8))
-            .show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(
-                    RichText::new("Spellcheck Languages")
-                        .strong()
-                        .color(palette.text_primary),
-                );
-                ui.add_space(2.0);
-                ui.checkbox(
-                    &mut general.spellcheck_en_us_enabled,
-                    "English (US) — Built-in",
-                );
-
-                let mut remove_idx: Option<usize> = None;
-                for (idx, lang) in general.spellcheck_languages.iter_mut().enumerate() {
-                    ui.horizontal(|ui| {
-                        ui.checkbox(&mut lang.enabled, &lang.code);
-                        if ui
-                            .small_button("×")
-                            .on_hover_text("Remove dictionary")
-                            .clicked()
-                        {
-                            remove_idx = Some(idx);
-                        }
-                    });
-                }
-                if let Some(idx) = remove_idx {
-                    let removed = general.spellcheck_languages.remove(idx);
-                    modals.spellcheck_status = Some((
-                        format!("Removed dictionary '{}'.", removed.code),
-                        false,
-                    ));
-                }
-
-                ui.add_space(4.0);
-                ui.horizontal_wrapped(|ui| {
-                    if ui
-                        .button("+ Add Dictionary (.dic / .aff)...")
-                        .on_hover_text(
-                            "Select a downloaded Hunspell .dic or .aff file (its matching pair must be in the same folder)",
-                        )
-                        .clicked()
-                    {
-                        actions.push(ModalAction::PickSpellcheckDict);
-                    }
-                    if ui
-                        .link(
-                            RichText::new("Download more languages ↗")
-                                .color(palette.accent_hover),
-                        )
-                        .on_hover_text(crate::spellcheck::DICTIONARIES_DOWNLOAD_URL)
-                        .clicked()
-                    {
-                        actions.push(ModalAction::OpenUrl(
-                            crate::spellcheck::DICTIONARIES_DOWNLOAD_URL.to_string(),
-                        ));
-                    }
-                });
-                ui.label(
-                    RichText::new(
-                        "Download both the .dic and .aff files for a language into the same folder, then select either file.",
-                    )
-                    .small()
-                    .color(palette.text_muted),
-                );
-                if let Some((msg, is_err)) = &modals.spellcheck_status {
-                    ui.add_space(2.0);
-                    ui.label(
-                        RichText::new(msg)
-                            .small()
-                            .color(if *is_err {
-                                palette.danger
-                            } else {
-                                palette.success
-                            }),
-                    );
-                }
-            });
-        ui.add_space(4.0);
-    }
-    ui.checkbox(&mut general.use_12_hour_time, "Use 12-hour clock");
-    ui.checkbox(&mut general.show_seconds, "Show seconds in timestamps");
-    ui.checkbox(
-        &mut general.event_messages_in_active_tab,
-        "Mirror Console events to active conversation",
-    );
-    ui.checkbox(
-        &mut general.show_signin_notifications,
-        "Show friend/bookmark sign-in & status updates on Console",
-    );
-    ui.checkbox(
-        &mut general.pm_status_messages,
-        "Show status, sign-in & sign-out messages in PM conversations (not logged)",
-    );
-    ui.checkbox(
-        &mut general.show_join_messages,
-        "Show channel join/leave messages",
-    );
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        ui.label("Inline media embeds:");
-        egui::ComboBox::from_id_salt("media_embed_policy_combo")
-            .selected_text(general.media_embed_policy.label())
-            .width(230.0)
-            .show_ui(ui, |ui| {
-                for policy in MediaEmbedPolicy::ALL {
-                    ui.selectable_value(&mut general.media_embed_policy, policy, policy.label());
-                }
-            });
-    });
-    ui.label(
-        RichText::new(
-            "Controls when image & GIF links auto-embed in chat. Can still be overridden per conversation.",
-        )
-        .small()
-        .color(palette.text_muted),
-    );
-    ui.add_space(6.0);
-    ui.label("Disallowed BBCode tags (comma-separated, e.g. eicon,color):");
-    ui.add(
-        egui::TextEdit::singleline(&mut modals.disallowed_tags_buf).desired_width(f32::INFINITY),
-    );
 }
 
 fn render_notifications_tab(

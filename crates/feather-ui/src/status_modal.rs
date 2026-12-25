@@ -3,7 +3,7 @@
 
 use crate::settings::preferences::Preferences;
 use crate::bbcode::editor::eicon;
-use crate::bbcode_render::{render_bbcode, BBCodeAction, BBCodeRenderCtx};
+use crate::bbcode_render::{render_bbcode, BBCodeRenderCtx};
 use crate::fonts::bold_font_family;
 use crate::media::ImageCache;
 use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
@@ -160,7 +160,7 @@ pub fn show_status_switcher(
                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                         };
                         if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                            forward_bbcode_action(act, actions);
+                            actions.push(act.into());
                         }
                     });
             }
@@ -434,7 +434,7 @@ fn render_status_history_card(
                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                         };
                         if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                            forward_bbcode_action(act, actions);
+                            actions.push(act.into());
                             sub_clicked = true;
                         }
                     },
@@ -478,32 +478,5 @@ fn render_status_history_card(
         .data_mut(|d| d.insert_temp(card_id, card_resp.hovered()));
     if card_resp.clicked() && !sub_clicked {
         *pick_status = Some(entry.to_string());
-    }
-}
-
-fn forward_bbcode_action(act: BBCodeAction, actions: &mut Vec<ModalAction>) {
-    match act {
-        BBCodeAction::LeftClickUser(u) => actions.push(ModalAction::OpenProfile(u)),
-        BBCodeAction::RightClickUser(u) => actions.push(ModalAction::OpenUserMenu(u)),
-        BBCodeAction::JoinChannel(cid) => actions.push(ModalAction::JoinChannel(cid)),
-        BBCodeAction::OpenUrl(url) => actions.push(ModalAction::OpenUrl(url)),
-        BBCodeAction::OpenMediaLightbox(url) => actions.push(ModalAction::OpenMediaLightbox(url)),
-        BBCodeAction::TogglePinEIcon { name, global } => {
-            actions.push(ModalAction::TogglePinEIcon { name, global })
-        }
-        BBCodeAction::VisualizeMeasurement {
-            label,
-            cm,
-            image_url,
-        } => {
-            actions.push(ModalAction::VisualizeMeasurement {
-                label,
-                cm,
-                width_cm: None,
-                subject: None,
-                preferred_shape: None,
-                image_url,
-            });
-        }
     }
 }

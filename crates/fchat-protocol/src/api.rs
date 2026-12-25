@@ -1,3 +1,5 @@
+mod profile_friends;
+
 use crate::{
     decode_html, API_BASE_URL, CLIENT_VERSION, EICON_BASE_URL, EICON_DELTA_URL, JSON_BASE_URL,
 };
@@ -162,6 +164,8 @@ pub struct CharacterProfile {
     pub memo_id: Option<u64>,
     #[serde(default)]
     pub guestbook_enabled: bool,
+    #[serde(default)]
+    pub show_friends: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -851,6 +855,7 @@ impl ApiClient {
             memo,
             memo_id,
             guestbook_enabled,
+            show_friends: profile_friends::is_public(&val),
         })
     }
 

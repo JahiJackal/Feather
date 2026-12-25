@@ -2,7 +2,6 @@ use super::{
     cache, Bodies, ChatMessage, ChatSession, Color32, GeneralSettings, HashSet, ImageCache, Local,
     LogMessageType, ModalAction, Sense, Stroke, ThemePalette, Vec2,
 };
-use crate::app::push_bbcode_action;
 use crate::bbcode_render::{render_dm_media_embeds, BBCodeRenderCtx};
 use crate::hover_card::check_character_hover;
 use crate::media::add_avatar_image;
@@ -84,7 +83,7 @@ pub(super) fn render_chat_message_group(
                 &sess.char_settings.favorite_eicons,
                 actions,
             ) {
-                push_bbcode_action(act, actions);
+                actions.push(act.into());
             }
         }
         return;
@@ -206,7 +205,7 @@ pub(super) fn render_chat_message_group(
                                 body.text.render(ui, &mut rctx)
                             };
                             if let Some(act) = act {
-                                push_bbcode_action(act, actions);
+                                actions.push(act.into());
                             }
                         });
                         render_extras(
@@ -250,7 +249,7 @@ pub(super) fn render_chat_message_group(
                                 char_pinned_eicons: &sess.char_settings.favorite_eicons,
                             };
                             if let Some(act) = nodes.render(ui, &mut rctx) {
-                                push_bbcode_action(act, actions);
+                                actions.push(act.into());
                             }
                         });
                     } else {
@@ -384,7 +383,7 @@ pub(super) fn render_chat_message_group(
                                         body.text.render(ui, &mut rctx)
                                     };
                                     if let Some(act) = act {
-                                        push_bbcode_action(act, actions);
+                                        actions.push(act.into());
                                     }
 
                                     render_extras(
@@ -430,7 +429,7 @@ fn render_extras(
             if let Some(act) =
                 render_dm_media_embeds(ui, urls, scope, palette, images, collapsed_embeds)
             {
-                push_bbcode_action(act, actions);
+                actions.push(act.into());
             }
         }
     }

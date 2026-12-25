@@ -1,4 +1,17 @@
-use super::*;
+use super::{AppTab, TabMode};
+use crate::app::chat_view::render_chat_view;
+use crate::bbcode::editor::eicon;
+use crate::media::ImageCache;
+use crate::modals::{ActiveModal, ModalStates};
+use crate::settings::preferences::Preferences;
+use crate::theme::ThemePalette;
+use crate::uploader;
+use egui::Vec2;
+use fchat_core::{ChatSession, GlobalAdCoordinator};
+use fchat_storage::{GeneralSettings, LogStore, SettingsStore};
+use std::collections::HashMap;
+use uuid::Uuid;
+
 use fchat_core::{Conversation, SharedServerState};
 
 fn tab(id: usize, name: &str) -> AppTab {
@@ -154,4 +167,16 @@ fn ordinary_chat_repaints_do_not_schedule_preferences_checks() {
         });
         assert!(!prefs.needs_check());
     }
+}
+
+#[test]
+fn file_picker_completion_requires_the_original_tab_and_conversation() {
+    let mut tabs = vec![tab(11, "Alice"), tab(22, "Bob")];
+    let key = Conversation::private("Same partner").key;
+    tabs.swap(0, 1);
+    assert_eq!(AppTab::upload_target(&mut tabs, 11, &key).unwrap().id, 11);
+    assert!(AppTab::upload_target(&mut tabs, 11, "missing").is_none());
+    tabs.pop();
+    assert!(AppTab::upload_target(&mut tabs, 11, &key).is_none());
+    assert_eq!(AppTab::upload_target(&mut tabs, 22, &key).unwrap().id, 22);
 }

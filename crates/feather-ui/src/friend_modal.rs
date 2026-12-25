@@ -5,7 +5,7 @@
 
 use crate::fonts::bold_font_family;
 use crate::media::{add_avatar_image, ImageCache};
-use crate::modals::ModalAction;
+use crate::modals::{FriendChange,ModalAction};
 use crate::theme::ThemePalette;
 use chrono::{DateTime, Local};
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
@@ -190,7 +190,8 @@ pub fn render_friend_modal(
                             {
                                 state.loading = true;
                                 state.status_msg = None;
-                                actions.push(ModalAction::FetchCharacterFriends {
+                                actions.push(ModalAction::CharacterFriends {
+                                    change: FriendChange::Refresh,
                                     target_name: state.target_name.clone(),
                                     target_id: state.target_id,
                                 });
@@ -298,9 +299,8 @@ pub fn render_friend_modal(
                                                     ),
                                                     false,
                                                 ));
-                                                actions.push(ModalAction::RemoveFriendById {
-                                                    source_name: friend.source.name.clone(),
-                                                    source_id: friend.source.id,
+                                                actions.push(ModalAction::CharacterFriends {
+                                                    change: FriendChange::Remove(friend.source.name.clone(), friend.source.id),
                                                     target_name: target_name.clone(),
                                                     target_id,
                                                 });
@@ -353,8 +353,8 @@ pub fn render_friend_modal(
                                                     ),
                                                     false,
                                                 ));
-                                                actions.push(ModalAction::CancelFriendRequest {
-                                                    request_id: req.id,
+                                                actions.push(ModalAction::CharacterFriends {
+                                                    change: FriendChange::Cancel(req.id),
                                                     target_name: target_name.clone(),
                                                     target_id,
                                                 });
@@ -405,8 +405,8 @@ pub fn render_friend_modal(
                                                     "Ignoring friend request...".into(),
                                                     false,
                                                 ));
-                                                actions.push(ModalAction::DenyFriendRequest {
-                                                    request_id: req.id,
+                                                actions.push(ModalAction::CharacterFriends {
+                                                    change: FriendChange::Deny(req.id),
                                                     target_name: target_name.clone(),
                                                     target_id,
                                                 });
@@ -431,8 +431,8 @@ pub fn render_friend_modal(
                                                     ),
                                                     false,
                                                 ));
-                                                actions.push(ModalAction::AcceptFriendRequest {
-                                                    request_id: req.id,
+                                                actions.push(ModalAction::CharacterFriends {
+                                                    change: FriendChange::Accept(req.id),
                                                     target_name: target_name.clone(),
                                                     target_id,
                                                 });
@@ -524,9 +524,8 @@ pub fn render_friend_modal(
                                         format!("Sending friend request from {sname}..."),
                                         false,
                                     ));
-                                    actions.push(ModalAction::SendFriendRequestById {
-                                        source_name: sname,
-                                        source_id: sid,
+                                    actions.push(ModalAction::CharacterFriends {
+                                        change: FriendChange::Send(sname, sid),
                                         target_name: state.target_name.clone(),
                                         target_id: state.target_id,
                                     });

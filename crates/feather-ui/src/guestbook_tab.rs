@@ -1,6 +1,6 @@
 //! Profile Guestbook tab (`profile_tab == 3`), modeled after Horizon's `guestbook.vue`.
 
-use crate::bbcode_render::{render_bbcode, BBCodeAction, BBCodeRenderCtx};
+use crate::bbcode_render::{render_bbcode, BBCodeRenderCtx};
 use crate::hover_card::check_character_hover;
 use crate::media::{add_avatar_image, ImageCache};
 use crate::modals::ModalAction;
@@ -52,32 +52,6 @@ fn format_gb_date(ts: Option<i64>) -> String {
         .unwrap_or_default()
 }
 
-fn push_gb_bbcode_action(act: BBCodeAction, actions: &mut Vec<ModalAction>) {
-    match act {
-        BBCodeAction::LeftClickUser(u) => actions.push(ModalAction::OpenProfile(u)),
-        BBCodeAction::RightClickUser(u) => actions.push(ModalAction::OpenUserMenu(u)),
-        BBCodeAction::JoinChannel(c) => actions.push(ModalAction::JoinChannel(c)),
-        BBCodeAction::OpenUrl(u) => actions.push(ModalAction::OpenUrl(u)),
-        BBCodeAction::OpenMediaLightbox(u) => actions.push(ModalAction::OpenMediaLightbox(u)),
-        BBCodeAction::TogglePinEIcon { name, global } => {
-            actions.push(ModalAction::TogglePinEIcon { name, global })
-        }
-        BBCodeAction::VisualizeMeasurement {
-            label,
-            cm,
-            image_url,
-        } => {
-            actions.push(ModalAction::VisualizeMeasurement {
-                label,
-                cm,
-                width_cm: None,
-                subject: None,
-                preferred_shape: None,
-                image_url,
-            });
-        }
-    }
-}
 
 fn render_pager(
     ui: &mut egui::Ui,
@@ -346,7 +320,7 @@ pub fn render_guestbook_tab(
                         .unwrap_or(&[]),
                 };
                 if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                    push_gb_bbcode_action(act, actions);
+                    actions.push(act.into());
                 }
 
                 // Optional character owner's reply card
@@ -397,7 +371,7 @@ pub fn render_guestbook_tab(
                         .unwrap_or(&[]),
                             };
                             if let Some(act) = render_bbcode(ui, &rep_nodes, &mut rep_rctx) {
-                                push_gb_bbcode_action(act, actions);
+                                actions.push(act.into());
                             }
                         });
                 }

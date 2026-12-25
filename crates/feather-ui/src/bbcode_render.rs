@@ -1,3 +1,6 @@
+#[path = "bbcode/eicons.rs"]
+mod eicons;
+use eicons::attach_bbcode_text_context_menu;
 #[path = "bbcode/blocks.rs"]
 mod blocks;
 
@@ -5,14 +8,14 @@ use crate::bbcode::inline_layout::{
     flatten_inline_items, layout_inline_bbcode_title, render_styled_text_run, InlineItem,
     TextStyleState,
 };
-use crate::bbcode_select::{active_selection_bbcode, finish_bbcode_selection, SelectableAtom};
+use crate::bbcode_select::{finish_bbcode_selection, SelectableAtom};
 use crate::hover_card::check_character_hover;
 use crate::media::{add_avatar_image, fit_media_size, ImageCache, MediaStatus};
 pub use crate::media_ui::{render_dm_media_embeds, render_hover_media_preview};
 use crate::theme::{gender_marker, ThemePalette};
 use egui::{Color32, RichText, Sense, Stroke, Ui, Vec2};
 use fchat_bbcode::BBCodeNode;
-use fchat_protocol::{eicon_url, inline_image_url, Character, ProfileInlineImage};
+use fchat_protocol::{inline_image_url, Character, ProfileInlineImage};
 use fchat_storage::ColorblindMode;
 use std::collections::{HashMap, HashSet};
 
@@ -23,6 +26,7 @@ pub enum BBCodeAction {
     JoinChannel(String),
     OpenUrl(String),
     OpenMediaLightbox(String),
+    SaveMosaic(String),
     TogglePinEIcon {
         name: String,
         global: bool,
@@ -345,45 +349,6 @@ fn render_bbcode_inner(
         );
     }
     action
-}
-
-fn attach_bbcode_text_context_menu(
-    resp: &egui::Response,
-    scope_id: &str,
-    span_bbcode: String,
-    action: &mut Option<BBCodeAction>,
-) {
-    let resp_id = resp.id;
-    resp.context_menu(|ui| {
-        if let Some((lbl, cm)) =
-            crate::unit_convert::get_rclick_length_measurement(ui.ctx(), resp_id)
-        {
-            if ui.button(format!("📏 Visualise \"{lbl}\"")).clicked() {
-                *action = Some(BBCodeAction::VisualizeMeasurement {
-                    label: lbl,
-                    cm,
-                    image_url: None,
-                });
-                ui.close_menu();
-            }
-            ui.separator();
-        }
-        if let Some(sel_bb) = active_selection_bbcode(ui.ctx(), scope_id) {
-            if ui.button("📋 Copy Selection (BBCode)").clicked() {
-                ui.ctx().copy_text(sel_bb);
-                ui.close_menu();
-            }
-        }
-        if let Some(full_bb) = crate::bbcode_select::cached_full_bbcode(ui.ctx(), scope_id) {
-            if ui.button("📋 Copy Full BBCode").clicked() {
-                ui.ctx().copy_text(full_bb);
-                ui.close_menu();
-            }
-        } else if ui.button("📋 Copy (BBCode)").clicked() {
-            ui.ctx().copy_text(span_bbcode.clone());
-            ui.close_menu();
-        }
-    });
 }
 
 fn render_nodes(
@@ -834,83 +799,7 @@ fn render_widget_node(
                 }
             }
             BBCodeNode::EIcon(name) => {
-                let url = eicon_url(name, rctx.animated_eicons);
-                if !interactive {
-                    if let Some(tex) = rctx.images.get_or_load(ui.ctx(), &url) {
-                        ui.add(
-                            egui::Image::new((tex.id(), Vec2::splat(50.0)))
-                                .corner_radius(0.0)
-                                .sense(Sense::empty()),
-                        );
-                    } else {
-                        let (rect, _) = ui.allocate_exact_size(Vec2::splat(50.0), Sense::empty());
-                        ui.painter().rect_filled(rect, 0.0, rctx.palette.panel_bg);
-                    }
-                    return;
-                }
-                let resp = if let Some(tex) = rctx.images.get_or_load(ui.ctx(), &url) {
-                    ui.add(
-                        egui::Image::new((tex.id(), Vec2::splat(50.0)))
-                            .corner_radius(0.0)
-                            .sense(Sense::click()),
-                    )
-                    .on_hover_text(format!(":{name}:\nRight-click to pin or copy"))
-                } else {
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(50.0), Sense::click());
-                    ui.painter().rect_filled(rect, 0.0, rctx.palette.panel_bg);
-                    resp.on_hover_text(format!("Loading :{name}:"))
-                };
-                atoms.push(SelectableAtom::Atomic {
-                    rect: resp.rect,
-                    bbcode: format!("[eicon]{name}[/eicon]"),
-                });
-                let is_char_pinned = rctx
-                    .char_pinned_eicons
-                    .iter()
-                    .any(|p| p.eq_ignore_ascii_case(name));
-                let is_global_pinned = rctx
-                    .pinned_eicons
-                    .iter()
-                    .any(|p| p.eq_ignore_ascii_case(name));
-                let scope_id = rctx.scope_id;
-                resp.context_menu(|ui| {
-                    let char_pin_label = if is_char_pinned {
-                        format!("📌 Unpin {name} for this character")
-                    } else {
-                        format!("📌 Pin {name} for this character")
-                    };
-                    if ui.button(char_pin_label).clicked() {
-                        *action = Some(BBCodeAction::TogglePinEIcon {
-                            name: name.clone(),
-                            global: false,
-                        });
-                        ui.close_menu();
-                    }
-                    let global_pin_label = if is_global_pinned {
-                        format!("🌐 Unpin {name} for all characters")
-                    } else {
-                        format!("🌐 Pin {name} for all characters")
-                    };
-                    if ui.button(global_pin_label).clicked() {
-                        *action = Some(BBCodeAction::TogglePinEIcon {
-                            name: name.clone(),
-                            global: true,
-                        });
-                        ui.close_menu();
-                    }
-                    ui.separator();
-                    if ui.button(format!("📋 Copy [eicon]{name}[/eicon]")).clicked() {
-                        ui.ctx().copy_text(format!("[eicon]{name}[/eicon]"));
-                        ui.close_menu();
-                    }
-                    if let Some(sel_bb) = active_selection_bbcode(ui.ctx(), scope_id) {
-                        ui.separator();
-                        if ui.button("📋 Copy Selection (BBCode)").clicked() {
-                            ui.ctx().copy_text(sel_bb);
-                            ui.close_menu();
-                        }
-                    }
-                });
+                eicons::render(ui, name, rctx, atoms, action, interactive);
             }
             BBCodeNode::InlineImage { id, alt } => {
                 if let Some(inl) = rctx.inlines.and_then(|map| map.get(id)) {

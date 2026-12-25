@@ -1,11 +1,11 @@
 //! Modal for editing a global custom bold prefix for a character's name
 //! (`ActiveModal::EditCharacterPrefix`).
 
-use crate::fonts::bold_font_family;
 use crate::media::ImageCache;
+use crate::modals::surface::{inset_frame, primary_button};
 use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
 use crate::theme::ThemePalette;
-use egui::{Color32, CornerRadius, RichText, Stroke};
+use egui::{Color32, CornerRadius, RichText};
 use fchat_core::ChatSession;
 use fchat_protocol::Gender;
 use fchat_storage::{sanitize_character_prefix, GeneralSettings};
@@ -143,10 +143,7 @@ pub fn show_character_prefix_modal(
                     let sanitized = sanitize_character_prefix(&modals.prefix_input);
                     let preview_opt = (!sanitized.is_empty()).then_some(sanitized.as_str());
 
-                    egui::Frame::new()
-                        .fill(palette.sidebar_bg)
-                        .stroke(Stroke::new(1.0_f32, palette.border))
-                        .corner_radius(CornerRadius::same(7))
+                    inset_frame(palette)
                         .inner_margin(egui::Margin::symmetric(10, 8))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
@@ -176,15 +173,7 @@ pub fn show_character_prefix_modal(
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 if ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new("Save Mark")
-                                .family(bold_font_family())
-                                .color(Color32::WHITE),
-                        )
-                        .fill(palette.accent)
-                        .corner_radius(CornerRadius::same(6)),
-                    )
+                    .add(primary_button("Save Mark", palette.accent))
                     .clicked()
                 {
                     save_now = true;
@@ -192,10 +181,8 @@ pub fn show_character_prefix_modal(
                 if existing.is_some()
                     && ui
                         .add(
-                            egui::Button::new(
-                                RichText::new("Clear Mark").color(palette.danger),
-                            )
-                            .corner_radius(CornerRadius::same(6)),
+                            egui::Button::new(RichText::new("Clear Mark").color(palette.danger))
+                                .corner_radius(CornerRadius::same(6)),
                         )
                         .clicked()
                 {
@@ -208,17 +195,17 @@ pub fn show_character_prefix_modal(
         },
     );
 
-    if clear_now {
-        if general.remove_character_prefix(&target) {
-            actions.push(ModalAction::SaveGeneralSettings);
-        }
-        modals.active = modals.return_to_modal.take().unwrap_or(ActiveModal::None);
+    let changed = if clear_now {
+        general.remove_character_prefix(&target)
     } else if save_now {
-        if general.set_character_prefix(&target, &modals.prefix_input) {
-            actions.push(ModalAction::SaveGeneralSettings);
-        }
-        modals.active = modals.return_to_modal.take().unwrap_or(ActiveModal::None);
-    } else if !open || cancelled {
-        modals.active = modals.return_to_modal.take().unwrap_or(ActiveModal::None);
+        general.set_character_prefix(&target, &modals.prefix_input)
+    } else {
+        false
+    };
+    if changed {
+        actions.push(ModalAction::SaveGeneralSettings);
+    }
+    if clear_now || save_now || !open || cancelled {
+        modals.dismiss();
     }
 }

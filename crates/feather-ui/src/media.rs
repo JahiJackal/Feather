@@ -1,10 +1,11 @@
+mod external;
+pub(crate) mod player;
 mod video;
-use video::decode_video_with_ffmpeg;
 use egui::{ColorImage, TextureHandle, TextureOptions};
+use external::fetch_and_decode_media;
 use fchat_protocol::CharacterColor;
 use image::codecs::gif::GifDecoder;
 use image::{AnimationDecoder, ImageReader};
-use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
@@ -44,6 +45,7 @@ pub struct DecodedFrame {
 struct FailedPreview {
     until: Instant,
     missing_ffmpeg: bool,
+    large_video: bool,
 }
 
 enum LoadResult {
@@ -52,6 +54,7 @@ enum LoadResult {
         frames: Vec<DecodedFrame>,
         size: [u32; 2],
         is_video: bool,
+        original: Option<Arc<Vec<u8>>>,
         still_revalidating: bool,
     },
     RevalidateDone {
@@ -61,6 +64,7 @@ enum LoadResult {
         url: String,
         retry_after: Duration,
         missing_ffmpeg: bool,
+        large_video: bool,
     },
 }
 
@@ -71,6 +75,7 @@ struct CachedTexture {
     size: [u32; 2],
     bytes: usize,
     is_video: bool,
+    original: Option<Arc<Vec<u8>>>,
     last_used_frame: u64,
     last_used_at: Instant,
 }
@@ -207,6 +212,8 @@ pub struct ImageCache {
     show_custom_name_colors: bool,
     current_frame: u64,
     last_sweep_at: Instant,
+    player: Option<player::Player>,
+    inline_blocked: bool,
 }
 
 impl ImageCache {
@@ -250,6 +257,8 @@ impl ImageCache {
             show_custom_name_colors: true,
             current_frame: 1,
             last_sweep_at: Instant::now(),
+            player: None,
+            inline_blocked: false,
         }
     }
 
@@ -276,7 +285,9 @@ impl ImageCache {
     pub fn set_portrait_override(&mut self, character_name: &str, url: Option<String>) {
         let key = character_name.to_lowercase();
         let changed = match url {
-            Some(u) => self.portrait_overrides.insert(key, u.clone()).as_deref() != Some(u.as_str()),
+            Some(u) => {
+                self.portrait_overrides.insert(key, u.clone()).as_deref() != Some(u.as_str())
+            }
             None => self.portrait_overrides.remove(&key).is_some(),
         };
         if changed {
@@ -360,6 +371,7 @@ impl ImageCache {
                     frames,
                     size,
                     is_video,
+                    original,
                     still_revalidating,
                 } => {
                     if !still_revalidating {
@@ -368,10 +380,14 @@ impl ImageCache {
                     self.failed_until.remove(&url);
                     if frames.is_empty() {
                         slot_freed |= self.in_flight.remove(&url);
-                        self.failed_until.insert(url, FailedPreview {
-                            until: Instant::now() + STATIC_RETRY_COOLDOWN,
-                            missing_ffmpeg: false,
-                        });
+                        self.failed_until.insert(
+                            url,
+                            FailedPreview {
+                                until: Instant::now() + STATIC_RETRY_COOLDOWN,
+                                missing_ffmpeg: false,
+                                large_video: false,
+                            },
+                        );
                         continue;
                     }
                     let mut tex_frames = Vec::with_capacity(frames.len());
@@ -384,7 +400,8 @@ impl ImageCache {
                         tex_frames.push((handle, delay));
                     }
                     let now = Instant::now();
-                    let bytes = crate::cache::evict::estimate_texture_bytes(size, tex_frames.len());
+                    let bytes = crate::cache::evict::estimate_texture_bytes(size, tex_frames.len())
+                        + original.as_ref().map_or(0, |data| data.capacity());
                     self.loaded.insert(
                         url,
                         CachedTexture {
@@ -394,6 +411,7 @@ impl ImageCache {
                             size,
                             bytes,
                             is_video,
+                            original,
                             last_used_frame: frame,
                             last_used_at: now,
                         },
@@ -403,12 +421,21 @@ impl ImageCache {
                 LoadResult::RevalidateDone { url } => {
                     slot_freed |= self.in_flight.remove(&url);
                 }
-                LoadResult::NotMedia { url, retry_after, missing_ffmpeg } => {
+                LoadResult::NotMedia {
+                    url,
+                    retry_after,
+                    missing_ffmpeg,
+                    large_video,
+                } => {
                     slot_freed |= self.in_flight.remove(&url);
-                    self.failed_until.insert(url, FailedPreview {
-                        until: Instant::now() + retry_after,
-                        missing_ffmpeg,
-                    });
+                    self.failed_until.insert(
+                        url,
+                        FailedPreview {
+                            until: Instant::now() + retry_after,
+                            missing_ffmpeg,
+                            large_video,
+                        },
+                    );
                 }
             }
         }
@@ -462,7 +489,9 @@ impl ImageCache {
     }
 
     pub fn missing_ffmpeg(&self, url: &str) -> bool {
-        self.failed_until.get(url).is_some_and(|failure| failure.missing_ffmpeg)
+        self.failed_until
+            .get(url)
+            .is_some_and(|failure| failure.missing_ffmpeg)
     }
 
     /// Get or asynchronously fetch/decode an image or video link (resolves YouTube/X/Redgifs/Imgur/direct media).
@@ -526,21 +555,27 @@ impl ImageCache {
                 } else {
                     let _permit = sem.acquire_owned().await;
                     match fetch_and_decode_media(&http, &url_owned).await {
-                        Ok((frames, size, is_video)) if !frames.is_empty() => {
+                        Ok((frames, size, is_video, original)) if !frames.is_empty() => {
                             let _ = tx.send(LoadResult::Ok {
                                 url: url_owned,
                                 frames,
                                 size,
                                 is_video,
+                                original,
                                 still_revalidating: false,
                             });
                         }
                         result => {
-                            let missing_ffmpeg = result.is_err_and(|e| e.is::<video::MissingFfmpeg>());
+                            let large_video = result
+                                .as_ref()
+                                .is_err_and(|e| e.is::<external::LargeVideo>());
+                            let missing_ffmpeg =
+                                result.is_err_and(|e| e.is::<video::MissingFfmpeg>());
                             let _ = tx.send(LoadResult::NotMedia {
                                 url: url_owned,
                                 retry_after: EXTERNAL_RETRY_COOLDOWN,
                                 missing_ffmpeg,
+                                large_video,
                             });
                         }
                     }
@@ -622,6 +657,7 @@ impl ImageCache {
     }
 
     pub fn clear_all_textures(&mut self) {
+        self.player = None;
         self.loaded.clear();
         self.failed_until.clear();
     }
@@ -829,8 +865,7 @@ async fn load_with_disk_cache(
     let mut served_from_disk = false;
     if let Some(bytes) = disk_bytes {
         if !bytes.is_empty() {
-            if let Ok((frames, size)) =
-                decode_image_bytes(bytes, is_gif_hint, MAX_EMBED_DIM).await
+            if let Ok((frames, size)) = decode_image_bytes(bytes, is_gif_hint, MAX_EMBED_DIM).await
             {
                 let stale = {
                     let t = target.clone();
@@ -844,6 +879,7 @@ async fn load_with_disk_cache(
                     frames,
                     size,
                     is_video: false,
+                    original: None,
                     still_revalidating: stale,
                 });
                 ctx.request_repaint();
@@ -922,6 +958,7 @@ async fn load_with_disk_cache(
                             frames,
                             size,
                             is_video: false,
+                            original: None,
                             still_revalidating: false,
                         });
                         ctx.request_repaint();
@@ -939,6 +976,7 @@ async fn load_with_disk_cache(
                     url: url.to_string(),
                     retry_after: STATIC_RETRY_COOLDOWN,
                     missing_ffmpeg: false,
+                    large_video: false,
                 });
             }
         }
@@ -952,242 +990,12 @@ async fn load_with_disk_cache(
                     url: url.to_string(),
                     retry_after: STATIC_RETRY_COOLDOWN,
                     missing_ffmpeg: false,
+                    large_video: false,
                 });
             }
         }
     }
     ctx.request_repaint();
-}
-
-/// Resolve common media wrapper URLs (Imgur gifv, YouTube, Twitter/X via fxtwitter, Redgifs) to direct media URLs.
-async fn resolve_media_url(http: &reqwest::Client, url: &str) -> (String, bool) {
-    let low = url.to_ascii_lowercase();
-
-    // Imgur .gifv -> .mp4
-    if low.contains("imgur.com/") && low.split('?').next().unwrap_or("").ends_with(".gifv") {
-        let base = url.split('?').next().unwrap_or(url);
-        let mp4 = format!("{}.mp4", &base[..base.len() - 5]);
-        return (mp4, true);
-    }
-
-    // YouTube thumbnail
-    if let Some(vid) = extract_youtube_id(url) {
-        return (format!("https://i3.ytimg.com/vi/{vid}/hqdefault.jpg"), true);
-    }
-
-    // Twitter / X / FixupX / FxTwitter via api.fxtwitter.com
-    if let Some(status_path) = extract_twitter_status_path(url) {
-        let api_url = format!("https://api.fxtwitter.com/{status_path}");
-        if let Ok(resp) = http.get(&api_url).send().await {
-            if let Ok(val) = resp.json::<Value>().await {
-                if let Some(photo) = val.pointer("/tweet/media/photos/0/url").and_then(Value::as_str) {
-                    return (photo.to_string(), false);
-                }
-                if let Some(video) = val.pointer("/tweet/media/videos/0/url").and_then(Value::as_str) {
-                    return (video.to_string(), true);
-                }
-                if let Some(thumb) = val
-                    .pointer("/tweet/media/videos/0/thumbnail_url")
-                    .and_then(Value::as_str)
-                {
-                    return (thumb.to_string(), true);
-                }
-            }
-        }
-    }
-
-    // Redgifs watch/ifr -> direct mp4 via public temporary token
-    if let Some(rg_id) = extract_redgifs_id(url) {
-        if let Ok(tok_resp) = http
-            .get("https://api.redgifs.com/v2/auth/temporary")
-            .send()
-            .await
-        {
-            if let Ok(tok_val) = tok_resp.json::<Value>().await {
-                if let Some(token) = tok_val.get("token").and_then(Value::as_str) {
-                    let meta_url = format!("https://api.redgifs.com/v2/gifs/{rg_id}");
-                    if let Ok(meta_resp) = http
-                        .get(&meta_url)
-                        .bearer_auth(token)
-                        .send()
-                        .await
-                    {
-                        if let Ok(meta) = meta_resp.json::<Value>().await {
-                            if let Some(sd) = meta.pointer("/gif/urls/sd").and_then(Value::as_str) {
-                                return (sd.to_string(), true);
-                            }
-                            if let Some(hd) = meta.pointer("/gif/urls/hd").and_then(Value::as_str) {
-                                return (hd.to_string(), true);
-                            }
-                            if let Some(poster) =
-                                meta.pointer("/gif/urls/poster").and_then(Value::as_str)
-                            {
-                                return (poster.to_string(), true);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    // e621 post page -> direct image/webm file URL
-    if let Some(post_id) = extract_e621_post_id(url) {
-        let api_url = format!("https://e621.net/posts/{post_id}.json");
-        if let Ok(resp) = http.get(&api_url).send().await {
-            if let Ok(val) = resp.json::<Value>().await {
-                if let Some(file_url) = val.pointer("/post/file/url").and_then(Value::as_str) {
-                    let is_vid = file_url.ends_with(".webm") || file_url.ends_with(".mp4");
-                    return (file_url.to_string(), is_vid);
-                }
-            }
-        }
-    }
-
-    (url.to_string(), false)
-}
-
-fn extract_e621_post_id(url: &str) -> Option<String> {
-    let parsed = url::Url::parse(url).ok()?;
-    let host = parsed.host_str()?.to_ascii_lowercase();
-    if host != "e621.net" && !host.ends_with(".e621.net") {
-        return None;
-    }
-    let segs: Vec<&str> = parsed.path().trim_matches('/').split('/').collect();
-    if segs.len() >= 2 && segs[0] == "posts" && segs[1].chars().all(|c| c.is_ascii_digit()) {
-        return Some(segs[1].to_string());
-    }
-    None
-}
-
-fn extract_youtube_id(url: &str) -> Option<String> {
-    let parsed = url::Url::parse(url).ok()?;
-    let host = parsed.host_str()?.to_ascii_lowercase();
-    if host == "youtu.be" {
-        let seg = parsed.path().trim_start_matches('/').split('/').next()?;
-        if !seg.is_empty() {
-            return Some(seg.to_string());
-        }
-    } else if host.ends_with("youtube.com") {
-        if parsed.path() == "/watch" {
-            for (k, v) in parsed.query_pairs() {
-                if k == "v" && !v.is_empty() {
-                    return Some(v.into_owned());
-                }
-            }
-        } else if let Some(rest) = parsed.path().strip_prefix("/shorts/") {
-            let seg = rest.split('/').next()?;
-            if !seg.is_empty() {
-                return Some(seg.to_string());
-            }
-        }
-    }
-    None
-}
-
-fn extract_twitter_status_path(url: &str) -> Option<String> {
-    let parsed = url::Url::parse(url).ok()?;
-    let host = parsed.host_str()?.to_ascii_lowercase();
-    let is_tw = matches!(
-        host.trim_start_matches("www."),
-        "twitter.com" | "x.com" | "fxtwitter.com" | "fixupx.com" | "vxtwitter.com" | "fixvx.com"
-    );
-    if !is_tw {
-        return None;
-    }
-    let segs: Vec<&str> = parsed.path().trim_matches('/').split('/').collect();
-    if segs.len() >= 3 && segs[1] == "status" && segs[2].chars().all(|c| c.is_ascii_digit()) {
-        return Some(format!("{}/status/{}", segs[0], segs[2]));
-    }
-    None
-}
-
-fn extract_redgifs_id(url: &str) -> Option<String> {
-    let parsed = url::Url::parse(url).ok()?;
-    let host = parsed.host_str()?.to_ascii_lowercase();
-    if !host.ends_with("redgifs.com") {
-        return None;
-    }
-    let segs: Vec<&str> = parsed.path().trim_matches('/').split('/').collect();
-    if segs.len() >= 2 && matches!(segs[0], "watch" | "ifr") && !segs[1].is_empty() {
-        return Some(segs[1].to_ascii_lowercase());
-    }
-    None
-}
-
-async fn fetch_and_decode_media(
-    http: &reqwest::Client,
-    original_url: &str,
-) -> Result<(Vec<DecodedFrame>, [u32; 2], bool), Box<dyn std::error::Error + Send + Sync>> {
-    let (resolved_url, hinted_video) = resolve_media_url(http, original_url).await;
-
-    let resp = http.get(&resolved_url).send().await?;
-    if !resp.status().is_success() {
-        return Err(format!("HTTP {}", resp.status()).into());
-    }
-
-    let content_type = resp
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("")
-        .to_ascii_lowercase();
-
-    if let Some(cl) = resp.content_length() {
-        if cl as usize > MAX_MEDIA_BYTES {
-            return Err("Media exceeds 25 MB preview limit".into());
-        }
-    }
-
-    let clean_path = resolved_url
-        .split('?')
-        .next()
-        .unwrap_or(&resolved_url)
-        .to_ascii_lowercase();
-
-    let is_video_stream = content_type.starts_with("video/")
-        || clean_path.ends_with(".mp4")
-        || clean_path.ends_with(".webm")
-        || clean_path.ends_with(".mov")
-        || clean_path.ends_with(".m4v");
-
-    let is_image_stream = content_type.starts_with("image/")
-        || clean_path.ends_with(".png")
-        || clean_path.ends_with(".jpg")
-        || clean_path.ends_with(".jpeg")
-        || clean_path.ends_with(".gif")
-        || clean_path.ends_with(".webp")
-        || clean_path.ends_with(".bmp");
-
-    if !is_video_stream && !is_image_stream {
-        return Err(format!("Not media content-type: {content_type}").into());
-    }
-
-    let bytes = resp.bytes().await?;
-    if bytes.len() > MAX_MEDIA_BYTES {
-        return Err("Media exceeds 25 MB preview limit".into());
-    }
-
-    if is_video_stream {
-        let (frames, size) = decode_video_with_ffmpeg(&bytes).await?;
-        return Ok((frames, size, true));
-    }
-
-    let is_gif = content_type.contains("gif")
-        || clean_path.ends_with(".gif")
-        || bytes.starts_with(b"GIF87a")
-        || bytes.starts_with(b"GIF89a");
-
-    let max_dim = if clean_path.contains("static.f-list.net/images/charimage/")
-        || clean_path.contains("static.f-list.net/images/charinline/")
-    {
-        MAX_GALLERY_DIM
-    } else {
-        MAX_EMBED_DIM
-    };
-
-    let (frames, size) = decode_image_bytes(bytes.to_vec(), is_gif, max_dim).await?;
-    Ok((frames, size, hinted_video))
 }
 
 async fn decode_image_bytes(
@@ -1265,8 +1073,11 @@ mod tests {
     #[test]
     fn test_disk_cache_routing_and_sanitization() {
         let root = Path::new("/tmp/feather_cache_test");
-        let av = disk_cache_target(root, "https://static.f-list.net/images/avatar/test%20user.png")
-            .expect("avatar cached");
+        let av = disk_cache_target(
+            root,
+            "https://static.f-list.net/images/avatar/test%20user.png",
+        )
+        .expect("avatar cached");
         assert!(av.file_path.starts_with(root.join("avatars")));
         assert!(!av.file_path.to_string_lossy().contains(".."));
 

@@ -1,0 +1,308 @@
+use super::ChatView;
+use crate::app::tabs::ChatUi;
+use crate::bbcode::editor::eicon;
+use crate::bbcode_render::BBCodeRenderCtx;
+use crate::icons::{toolbar_glyph_button, toolbar_icon_button, IconKind};
+use crate::modals::{ActiveModal, ModalAction};
+use crate::uploader::ImageUploadManager;
+use egui::{Color32, RichText, ScrollArea, Stroke, Vec2};
+use fchat_core::ConversationKind;
+use fchat_protocol::ChannelMode;
+
+impl ChatView<'_> {
+    pub(super) fn composer(
+        &mut self,
+        ui: &mut egui::Ui,
+        base_input_h: f32,
+        input_scroll_reserve: f32,
+        modal_open: bool,
+    ) {
+        let ctx = self.ctx;
+        let sess = &mut *self.sess;
+        let general = &mut *self.general;
+        let palette = self.palette;
+        let images = &mut *self.images;
+        let modals = &mut *self.modals;
+        let feed_cache = &mut *self.feed_cache;
+        let actions = &mut self.actions;
+        let ChatUi {
+            show_bbcode_toolbar,
+            chat_toolbar,
+            revealed_spoilers,
+            ..
+        } = &mut *self.chat_ui;
+        let conv_key = sess.selected_key.clone();
+        let conv_kind = sess.active_conversation().kind;
+
+        // BBCode Keyboard Shortcuts, Ctrl+D Color Autocomplete, & Icon Formatting Toolbar
+        let text_edit_id = eicon::chat_id(modals, &conv_key);
+        crate::chat_overlays::apply_pending_input_focus(
+            ctx,
+            &sess.own_character,
+            &conv_key,
+            conv_kind,
+            modal_open,
+            text_edit_id,
+        );
+        let mut input_changed = false;
+        let mut formatting = if modal_open {
+            None
+        } else {
+            chat_toolbar.begin(ui, text_edit_id, palette, false)
+        };
+
+        let is_sending_ads =
+            conv_kind == ConversationKind::Channel && sess.active_conversation().is_sending_ads;
+        let max_bytes = match conv_kind {
+            ConversationKind::Channel if is_sending_ads => sess.vars.lfrp_max,
+            ConversationKind::Channel => sess.vars.chat_max,
+            ConversationKind::Private => sess.vars.priv_max,
+            ConversationKind::Console => 4096,
+        };
+        let mut should_send = false;
+
+        // Unified Editor Bar: [Aa + BBCode Icons] on left, [Byte Count + Mode Toggle + Send] on right
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.0;
+            let rest = palette.text_muted;
+            let hov_bg = palette.button_hover_bg();
+            let hov_fg = palette.text_primary;
+
+            if toolbar_glyph_button(
+                ui,
+                RichText::new("Aa")
+                    .strong()
+                    .size(12.5)
+                    .color(if *show_bbcode_toolbar {
+                        palette.accent_hover
+                    } else {
+                        rest
+                    }),
+                "Toggle BBCode Formatting Icons",
+                hov_bg,
+            )
+            .clicked()
+            {
+                *show_bbcode_toolbar = !*show_bbcode_toolbar;
+            }
+
+            if *show_bbcode_toolbar {
+                formatting = chat_toolbar.buttons(ui, palette).or(formatting);
+                if toolbar_icon_button(
+                    ui,
+                    IconKind::HelpCircle,
+                    "Slash Commands Help",
+                    false,
+                    rest,
+                    hov_bg,
+                    palette.accent,
+                    hov_fg,
+                )
+                .clicked()
+                {
+                    modals.active = ActiveModal::CommandHelp;
+                }
+                if general.image_uploader.enabled && conv_kind != ConversationKind::Console {
+                    if toolbar_icon_button(
+                        ui,
+                        IconKind::ImageUpload,
+                        &format!(
+                            "Upload Image via {} (or Drag & Drop / Ctrl+V)",
+                            ImageUploadManager::active_provider_label(&general.image_uploader)
+                        ),
+                        false,
+                        rest,
+                        hov_bg,
+                        palette.accent,
+                        hov_fg,
+                    )
+                    .clicked()
+                    {
+                        actions.push(ModalAction::PickImageToUpload(conv_key.clone()));
+                    }
+                }
+            }
+
+            // Right-aligned controls on the exact same bar: Chat/Ad mode toggle
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+
+                if conv_kind == ConversationKind::Channel {
+                    let server_mode = sess
+                        .active_conversation()
+                        .channel_id
+                        .as_deref()
+                        .and_then(|id| sess.channels.get(&id.to_lowercase()))
+                        .map(|c| c.mode)
+                        .unwrap_or(ChannelMode::Both);
+                    if server_mode == ChannelMode::Both {
+                        let cd = sess
+                            .active_conversation()
+                            .ad_runner
+                            .remaining_manual_cooldown_secs();
+                        let lbl = if is_sending_ads {
+                            if cd > 0 {
+                                format!("Ad ({}m{}s)", cd / 60, cd % 60)
+                            } else {
+                                "Ad".into()
+                            }
+                        } else {
+                            "Chat".into()
+                        };
+                        let pill_fill = if is_sending_ads {
+                            palette.highlight_bg
+                        } else {
+                            palette.panel_bg
+                        };
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new(lbl).small().strong())
+                                    .fill(pill_fill)
+                                    .min_size(Vec2::new(46.0, 24.0)),
+                            )
+                            .on_hover_text("Toggle Chat vs RP Ad sending")
+                            .clicked()
+                        {
+                            let c = sess.active_conversation_mut();
+                            c.is_sending_ads = !c.is_sending_ads;
+                        }
+                    }
+                }
+            });
+        });
+
+        if let Some(action) = formatting {
+            let result = chat_toolbar.apply(
+                ctx,
+                text_edit_id,
+                sess.active_conversation_mut().entered_text_mut(),
+                action,
+            );
+            input_changed = result.changed;
+            if result.open_picker {
+                eicon::open(modals);
+            }
+        }
+
+        if chat_toolbar.preview {
+            let preview = feed_cache.preview(sess.active_conversation().entered_text());
+            egui::Frame::new()
+                .fill(palette.panel_bg)
+                .inner_margin(egui::Margin::symmetric(8, 4))
+                .corner_radius(4.0)
+                .show(ui, |ui| {
+                    ScrollArea::vertical().max_height(52.0).show(ui, |ui| {
+                        let chars = sess.characters_read();
+                        let mut rctx = BBCodeRenderCtx {
+                            palette,
+                            colorblind: general.colorblind_mode,
+                            show_gender_markers: general.show_gender_markers,
+                            animated_eicons: general.animated_eicons,
+                            base_font_size: general.font_size,
+                            characters: &chars,
+                            images,
+                            revealed_spoilers,
+                            scope_id: "bbcode_preview",
+                            hover_preview_links: true,
+                            inlines: None,
+                            underline_users: true,
+                            pinned_eicons: &general.pinned_eicons,
+                            char_pinned_eicons: &sess.char_settings.favorite_eicons,
+                        };
+                        let _ = preview.render(ui, &mut rctx);
+                    });
+                });
+        }
+
+        input_changed |= self.uploads(ui, text_edit_id, &conv_key);
+        let sess = &mut *self.sess;
+        let general = &mut *self.general;
+        let chat_toolbar = &self.chat_ui.chat_toolbar;
+        let enter_only = self.modals.active != ActiveModal::EIconPicker
+            && !chat_toolbar.picking_color()
+            && general.enter_send
+            && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
+
+        let input_fill = if is_sending_ads {
+            palette.highlight_bg
+        } else {
+            palette.input_bg
+        };
+        let rem_h = ui.available_height().max(base_input_h);
+
+        let input_frame = egui::Frame::new()
+            .fill(input_fill)
+            .stroke(Stroke::new(1.0_f32, palette.border))
+            .corner_radius(7.0)
+            .inner_margin(egui::Margin::symmetric(8, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_min_height((rem_h - 14.0).max(56.0));
+                // Lock inner text width before ScrollArea so scrollbar visibility never shifts
+                // wrap_width and causes sudden visual line breaks while typing.
+                let input_inner_w = (ui.available_width() - input_scroll_reserve).max(120.0);
+                ScrollArea::vertical()
+                    .id_salt(format!("chat_input_scroll:{conv_key}"))
+                    .max_height((rem_h - 14.0).max(56.0))
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let buf = sess.active_conversation_mut().entered_text_mut();
+                        let resp = crate::bbcode::editor::Input::Chat {
+                            size: Vec2::new(input_inner_w, (rem_h - 16.0).max(54.0)),
+                            console: conv_kind == ConversationKind::Console,
+                            sending_ads: is_sending_ads,
+                        }
+                        .show(ui, text_edit_id, buf, general, palette);
+                        if resp.changed() {
+                            input_changed = true;
+                        }
+                        if resp.has_focus() && enter_only {
+                            if buf.ends_with('\n') {
+                                buf.pop();
+                            }
+                            should_send = true;
+                        }
+                    });
+            });
+
+        // Non-clickable character/byte limit counter painted at the bottom-right inside the text input
+        let cur_bytes = sess.active_conversation().entered_text().len();
+        let counter_color = if cur_bytes > max_bytes {
+            palette.danger
+        } else {
+            Color32::from_rgba_unmultiplied(
+                palette.text_muted.r(),
+                palette.text_muted.g(),
+                palette.text_muted.b(),
+                190,
+            )
+        };
+        let counter_galley = ui.painter().layout_no_wrap(
+            format!("{cur_bytes} / {max_bytes}"),
+            egui::FontId::proportional(11.0),
+            counter_color,
+        );
+        let pad = Vec2::new(6.0, 2.0);
+        let pill_sz = counter_galley.size() + pad * 2.0;
+        let frame_rect = input_frame.response.rect;
+        let pill_rect = egui::Rect::from_min_size(
+            egui::pos2(
+                frame_rect.max.x - pill_sz.x - 8.0,
+                frame_rect.max.y - pill_sz.y - 5.0,
+            ),
+            pill_sz,
+        );
+        let pill_bg =
+            Color32::from_rgba_unmultiplied(input_fill.r(), input_fill.g(), input_fill.b(), 215);
+        ui.painter().rect_filled(pill_rect, 4.0, pill_bg);
+        ui.painter()
+            .galley(pill_rect.min + pad, counter_galley, counter_color);
+
+        if input_changed && conv_kind == ConversationKind::Private {
+            sess.notify_pm_input_changed(&conv_key);
+        }
+        if should_send {
+            sess.send_input(&conv_key, general);
+        }
+    }
+}

@@ -5,7 +5,6 @@
 //!   keyboard shortcuts, spellcheck + right-click menu, byte counter, and live BBCode preview.
 
 use crate::settings::preferences::Preferences;
-use super::forward_bbcode_action;
 use crate::bbcode::editor::eicon;
 use crate::bbcode_render::{render_bbcode, BBCodeRenderCtx};
 use crate::fonts::bold_font_family;
@@ -344,7 +343,7 @@ pub fn show_ad_center(
                                                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                                                         };
                                                         if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                                                            forward_bbcode_action(act, actions);
+                                                            actions.push(act.into());
                                                             clicked_ctrl = true;
                                                         }
                                                     }
@@ -596,7 +595,7 @@ pub fn show_ad_center(
                                                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                                                         };
                                                         if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                                                            forward_bbcode_action(act, actions);
+                                                            actions.push(act.into());
                                                         }
                                                     }
                                                 });

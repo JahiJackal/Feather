@@ -489,6 +489,7 @@ pub struct GeneralSettings {
     #[serde(alias = "show_horizon_name_colors")]
     pub show_custom_name_colors: bool,
     pub animated_eicons: bool,
+    pub keep_chat_focus_in_eicon_picker: bool,
     pub media_embed_policy: MediaEmbedPolicy,
     pub use_12_hour_time: bool,
     pub show_seconds: bool,
@@ -519,6 +520,7 @@ pub struct GeneralSettings {
     pub image_uploader: ImageUploaderSettings,
     pub search_history: Vec<SavedSearch>,
     pub pinned_eicons: Vec<String>,
+    pub eicon_mosaics: Vec<String>,
     /// Globally "vanished" users (soft-ignored across all characters: ads, online lists, and
     /// search results hidden, while PMs and public channel chat remain visible with distinct styling).
     pub vanished_users: Vec<String>,
@@ -552,6 +554,7 @@ impl Default for GeneralSettings {
             show_custom_portraits: true,
             show_custom_name_colors: true,
             animated_eicons: true,
+            keep_chat_focus_in_eicon_picker: false,
             media_embed_policy: MediaEmbedPolicy::default(),
             use_12_hour_time: false,
             show_seconds: false,
@@ -582,6 +585,7 @@ impl Default for GeneralSettings {
             image_uploader: ImageUploaderSettings::default(),
             search_history: Vec::new(),
             pinned_eicons: Vec::new(),
+            eicon_mosaics: Vec::new(),
             vanished_users: Vec::new(),
             character_prefixes: BTreeMap::new(),
             spellcheck_enabled: true,

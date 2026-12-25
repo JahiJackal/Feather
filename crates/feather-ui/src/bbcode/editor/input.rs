@@ -39,7 +39,14 @@ impl Input {
             ui.fonts(|fonts| fonts.layout_job(job))
         };
         let edit = TextEdit::multiline(draft).id(id).layouter(&mut layouter);
-        let output = match self {
+        // egui collapses the cursor range on any pointer press, including a
+        // right-click inside selected BBCode. Keep it for the context menu.
+        let selection = if ui.input(|i| i.pointer.secondary_pressed()) {
+            TextEdit::load_state(ui.ctx(), id).and_then(|state| state.cursor.char_range())
+        } else {
+            None
+        };
+        let mut output = match self {
             Self::Status => edit
                 .desired_rows(4)
                 .desired_width(f32::INFINITY)
@@ -75,14 +82,33 @@ impl Input {
             }
         }
         .show(ui);
-        let (changed, new_word) = crate::spellcheck::attach_text_edit_context_menu(
+        if let Some(range) = selection.filter(|_| output.response.hovered()) {
+            let a = range.primary.index;
+            let b = range.secondary.index;
+            if let Some(pos) = output.response.interact_pointer_pos() {
+                let click = output
+                    .galley
+                    .cursor_from_pos(pos - output.galley_pos)
+                    .ccursor
+                    .index;
+                if a != b && (a.min(b)..=a.max(b)).contains(&click) {
+                    output.state.cursor.set_char_range(Some(range));
+                    output.state.clone().store(ui.ctx(), id);
+                }
+            }
+        }
+        let mut mosaic = None;
+        let (changed, new_word) = super::menu::attach_text_edit_context_menu(
             ui.ctx(),
             &output,
             draft,
             spellcheck,
             &general.custom_dictionary,
-            true,
+            |code| mosaic = Some(code),
         );
+        if let Some(code) = mosaic {
+            crate::chat::eicon_picker::save_mosaic(general, code);
+        }
         if let Some(word) = new_word {
             general.custom_dictionary.push(word);
         }

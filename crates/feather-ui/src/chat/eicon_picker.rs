@@ -7,12 +7,16 @@
 //! - Right-click opens menu: "Pin/Unpin for this character" & "Pin/Unpin for all characters"
 
 use crate::media::ImageCache;
-use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
+use crate::modals::{show_centered_modal, ModalAction, ModalStates};
 use crate::theme::ThemePalette;
 use egui::{Color32, RichText, ScrollArea, Vec2};
 use fchat_core::ChatSession;
 use fchat_protocol::eicon_url;
 use fchat_storage::GeneralSettings;
+#[cfg(test)]
+mod focus_tests;
+mod mosaics;
+pub(crate) use mosaics::{save_mosaic, save_mosaic_button};
 mod search;
 pub use search::Search;
 
@@ -145,8 +149,6 @@ fn render_eicon_grid(
     });
 }
 
-const EICON_PICKER_LAST_FRAME_ID: &str = "fchat_rs_eicon_picker_last_frame";
-
 #[allow(clippy::too_many_arguments)]
 pub fn show_eicon_picker(
     ctx: &egui::Context,
@@ -159,12 +161,16 @@ pub fn show_eicon_picker(
     eicon_syncing: bool,
     actions: &mut Vec<ModalAction>,
 ) {
-    let cur_frame = ctx.cumulative_pass_nr();
-    let last_frame = ctx
-        .data(|d| d.get_temp::<u64>(modals.widget_id(EICON_PICKER_LAST_FRAME_ID)))
-        .unwrap_or(0);
-    let just_opened = last_frame == 0 || cur_frame > last_frame + 1;
-    ctx.data_mut(|d| d.insert_temp(modals.widget_id(EICON_PICKER_LAST_FRAME_ID), cur_frame));
+    let mut mosaic_action = None;
+    let mut just_opened = std::mem::take(&mut modals.eicon_focus_pending);
+    let chat_input = if general.keep_chat_focus_in_eicon_picker && modals.return_to_modal.is_none()
+    {
+        session
+            .as_deref()
+            .map(|sess| crate::bbcode::editor::eicon::chat_id(modals, &sess.selected_key))
+    } else {
+        None
+    };
 
     let mut open = true;
     let mut picked_eicon: Option<(String, bool)> = None;
@@ -185,6 +191,20 @@ pub fn show_eicon_picker(
         palette,
         &mut open,
         |ui| {
+            ui.horizontal(|ui| {
+                if ui
+                    .selectable_value(&mut modals.eicon_mosaics_tab, false, "Eicons")
+                    .changed()
+                {
+                    just_opened = true;
+                }
+                ui.selectable_value(&mut modals.eicon_mosaics_tab, true, "Mosaics");
+            });
+            ui.add_space(4.);
+            if modals.eicon_mosaics_tab {
+                mosaic_action = mosaics::show(ui, general, palette, images);
+                return;
+            }
             // Single unified search bar
             let mut enter_pressed = false;
             let mut shift_held_on_enter = false;
@@ -196,7 +216,7 @@ pub fn show_eicon_picker(
                         .desired_width(search_w),
                 );
                 if just_opened {
-                    resp.request_focus();
+                    ctx.memory_mut(|memory| memory.request_focus(chat_input.unwrap_or(resp.id)));
                 }
                 if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                     enter_pressed = true;
@@ -239,7 +259,12 @@ pub fn show_eicon_picker(
             ui.add_space(4.0);
             let is_searching = !modals.eicon_query.trim().is_empty();
             let list = &mut modals.character.eicon_search;
-            let reset = list.update(&modals.character.eicon_query, char_pins, global_pins, eicon_index);
+            let reset = list.update(
+                &modals.character.eicon_query,
+                char_pins,
+                global_pins,
+                eicon_index,
+            );
             if enter_pressed && list.len() > 0 {
                 picked_eicon = Some((list.item(0, eicon_index).0.to_owned(), shift_held_on_enter));
             }
@@ -297,6 +322,23 @@ pub fn show_eicon_picker(
         },
     );
 
+    match mosaic_action {
+        Some(mosaics::Action::Insert(index)) => {
+            crate::bbcode::editor::eicon::append_mosaic(
+                ctx,
+                modals,
+                session.as_deref_mut(),
+                &general.eicon_mosaics[index],
+            );
+            open = false;
+        }
+        Some(mosaics::Action::Remove(index)) => {
+            general.eicon_mosaics.remove(index);
+            actions.push(ModalAction::SaveGeneralSettings);
+        }
+        None => {}
+    }
+
     if let Some((name, global)) = toggle_pin {
         if global {
             if let Some(pos) = general
@@ -332,11 +374,16 @@ pub fn show_eicon_picker(
             sess.char_settings.recent_eicons.truncate(30);
             sess.save_char_settings();
         }
+        if keep_open {
+            if let Some(id) = chat_input {
+                ctx.memory_mut(|memory| memory.request_focus(id));
+            }
+        }
         open = keep_open;
     }
 
     if !open {
-        modals.active = modals.return_to_modal.take().unwrap_or(ActiveModal::None);
+        modals.dismiss();
     }
 }
 

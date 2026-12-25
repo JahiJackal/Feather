@@ -1,9 +1,6 @@
 pub mod connecting_overlay;
-pub mod close_tab_modal;
 pub mod eicon_picker;
-pub mod logout_modal;
 pub mod prefix_modal;
-pub mod quit_modal;
 pub mod sidebar_folders;
 pub mod status_card;
 pub mod tab_drag;

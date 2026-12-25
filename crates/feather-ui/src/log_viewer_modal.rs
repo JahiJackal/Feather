@@ -1,6 +1,6 @@
 //! Dedicated Log Viewer modal (`ActiveModal::LogViewer`) with full chat-style BBCode rendering.
 
-use crate::bbcode_render::{render_bbcode, BBCodeAction, BBCodeRenderCtx};
+use crate::bbcode_render::{render_bbcode, BBCodeRenderCtx};
 use crate::chat_overlays::{format_message_timestamp, render_date_divider};
 use crate::hover_card::check_character_hover;
 use crate::media::{add_avatar_image, ImageCache};
@@ -14,32 +14,6 @@ use fchat_protocol::Gender;
 use fchat_storage::{format_day_number, GeneralSettings, LogMessageType, LogStore};
 use std::collections::{HashMap, HashSet};
 
-fn push_log_bbcode_action(act: BBCodeAction, actions: &mut Vec<ModalAction>) {
-    match act {
-        BBCodeAction::LeftClickUser(u) => actions.push(ModalAction::OpenProfile(u)),
-        BBCodeAction::RightClickUser(u) => actions.push(ModalAction::OpenUserMenu(u)),
-        BBCodeAction::JoinChannel(c) => actions.push(ModalAction::JoinChannel(c)),
-        BBCodeAction::OpenUrl(u) => actions.push(ModalAction::OpenUrl(u)),
-        BBCodeAction::OpenMediaLightbox(u) => actions.push(ModalAction::OpenMediaLightbox(u)),
-        BBCodeAction::TogglePinEIcon { name, global } => {
-            actions.push(ModalAction::TogglePinEIcon { name, global })
-        }
-        BBCodeAction::VisualizeMeasurement {
-            label,
-            cm,
-            image_url,
-        } => {
-            actions.push(ModalAction::VisualizeMeasurement {
-                label,
-                cm,
-                width_cm: None,
-                subject: None,
-                preferred_shape: None,
-                image_url,
-            });
-        }
-    }
-}
 
 #[allow(clippy::too_many_arguments)]
 pub fn show_log_viewer_modal(
@@ -316,7 +290,7 @@ pub fn show_log_viewer_modal(
                                                 .unwrap_or(&[]),
                                         };
                                         if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                                            push_log_bbcode_action(act, actions);
+                                            actions.push(act.into());
                                         }
                                     });
                                 } else {
@@ -420,7 +394,7 @@ pub fn show_log_viewer_modal(
                                                 .unwrap_or(&[]),
                                             };
                                             if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                                                push_log_bbcode_action(act, actions);
+                                                actions.push(act.into());
                                             }
                                         });
                                     });

@@ -28,7 +28,7 @@ fn launch_error(error: std::io::Error) -> Box<dyn std::error::Error + Send + Syn
 const MAX_VIDEO_FRAMES: usize = 60;
 
 #[cfg(target_os = "windows")]
-fn preview_command() -> Command {
+pub(super) fn command() -> Command {
     let bundled = std::env::current_exe()
         .ok()
         .map(|exe| exe.with_file_name("feather-ffmpeg.exe"))
@@ -39,7 +39,7 @@ fn preview_command() -> Command {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn preview_command() -> Command {
+pub(super) fn command() -> Command {
     Command::new("ffmpeg")
 }
 
@@ -48,15 +48,27 @@ pub(super) async fn decode_video_with_ffmpeg(
     video_bytes: &[u8],
 ) -> Result<(Vec<DecodedFrame>, [u32; 2]), Box<dyn std::error::Error + Send + Sync>> {
     // Write to a temp file because MP4 moov atoms often live at EOF and require seeking
-    let tmp_path = std::env::temp_dir().join(format!("feather_vid_{}.bin", uuid::Uuid::new_v4()));
+    let (file, tmp_path) = tempfile::Builder::new()
+        .prefix("feather-preview-")
+        .tempfile()?
+        .into_parts();
     {
-        let mut f = tokio::fs::File::create(&tmp_path).await?;
+        let mut f = tokio::fs::File::from_std(file);
         f.write_all(video_bytes).await?;
         f.flush().await?;
     }
 
-    let output = preview_command()
-        .args(["-v", "error", "-i"])
+    let output = command()
+        .kill_on_drop(true)
+        .args([
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file,pipe",
+            "-threads",
+            "2",
+            "-i",
+        ])
         .arg(&tmp_path)
         .args([
             "-t",
@@ -77,7 +89,7 @@ pub(super) async fn decode_video_with_ffmpeg(
         .output()
         .await;
 
-    let _ = tokio::fs::remove_file(&tmp_path).await;
+    drop(tmp_path);
     let out = output.map_err(launch_error)?;
     if !out.status.success() || out.stdout.is_empty() {
         return Err("ffmpeg failed to decode video preview".into());

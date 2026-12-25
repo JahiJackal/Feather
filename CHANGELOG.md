@@ -4,6 +4,23 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.10.0] - 2026-12-25
+
+### Added
+- **Full Video Playback & Lightbox Player**: Clicking a video now opens a full-resolution player (up to 4K) with play/pause, restart/replay, a seekable timeline with elapsed and total time, volume slider, mute toggle, and zoom controls. Inline video embeds adapt by size: clips under 10 MB play full-length muted inline (one visible clip at a time), 10–25 MB show a lightweight preview with full playback on click, and clips over 25 MB offer click-to-download playback (up to 1 GiB). The bundled Windows FFmpeg helper now includes continuous video/audio decoding and seeking.
+- **Eicon Mosaics**: Added a **Mosaics** tab to the eicon picker. Select two or more eicons in chat or in draft BBCode and right-click **Save as mosaic** to save horizontal, vertical, 2×2, 3×3, or larger grids across characters. Clicking a mosaic always appends it on a fresh line at the end of the message; right-click to remove. Previews load lazily only while visible.
+- **Public Profile Friends Tab**: Profiles that share a public friend list now show a **Friends** tab with a responsive, virtualized avatar-only grid. Clicking an avatar opens that character's profile; private lists remain hidden.
+- **Eicon Picker Focus Toggle**: Added **Keep chat input focused when opening the eicon picker** under **Settings → Chat & BBCode** (off by default) so arrow keys can reposition the chat caret before inserting an eicon.
+
+### Changed
+- **Major Codebase Modularization**: Split `app.rs` (~5,496 → ~232 lines) and `modals.rs` (~3,652 → ~380 lines) into focused feature modules (`app/chat_view/`, `app/events/`, `modals/`, `profile/viewer/`, `media/player/`), keeping new modules under 500 lines and updating `ARCHITECTURE.md`.
+- **Unified Dialogs & Background Tasks**: Consolidated logout, close-tab, and quit confirmations into one shared component, unified modal frames and action dispatch, and moved image and uploader config file reads off the UI thread.
+
+### Fixed
+- **Confirmation Dialog Sizing**: Log Out, Close Tab, and Quit dialogs now auto-fit their content without excessive blank space below the buttons.
+- **Visualiser Cleanup on Escape**: Pressing `Escape` to close the Visualiser now runs the same media cleanup as closing it with the mouse.
+- **Cross-Tab Eicon Refresh**: Refreshing the eicon index now clears cached eicon search results on inactive tabs as well.
+
 ## [0.9.10] - 2026-12-24
 
 **Upgrading on Windows from v0.9.9 or earlier?** Download and extract the entire Windows ZIP once. Keep `feather-ffmpeg.exe` and its license beside `feather.exe`. Older updaters only install the main executable. Future in-app updates will also install the video preview helper.

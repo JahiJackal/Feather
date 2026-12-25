@@ -1,6 +1,7 @@
 //! Shared formatting tools. The caller owns its draft, text edit and submit behavior.
 mod colors;
 mod input;
+mod menu;
 pub use input::Input;
 pub mod eicon;
 

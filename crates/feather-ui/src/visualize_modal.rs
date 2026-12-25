@@ -706,7 +706,7 @@ pub fn show_visualize_modal(
     } else if !open {
         vis.release_loaded_media();
         clear_visualiser_preset_cache(ctx);
-        modals.active = modals.return_to_modal.take().unwrap_or(ActiveModal::None);
+        modals.dismiss();
     }
 }
 

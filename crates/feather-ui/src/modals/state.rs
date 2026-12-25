@@ -1,4 +1,12 @@
-use super::*;
+use crate::fonts::SystemFont;
+use crate::modals::ActiveModal;
+use fchat_protocol::Status;
+use fchat_storage::{
+    BackupArchiveEntry, BackupExportOptions, BackupExportReport, BackupImportOptions,
+    BackupImportReport, BackupInspection, LocalBackupInventory, LogRecord,
+};
+use std::collections::HashSet;
+use std::path::PathBuf;
 
 #[derive(Default)]
 pub struct ModalStates {
@@ -91,7 +99,8 @@ pub struct CharacterDialogs {
     pub profile_target: String,
     pub profile_history: Vec<String>,
     pub profile_history_idx: usize,
-    pub profile_tab: usize, // 0=Overview, 1=Info, 2=Images, 3=Guestbook
+    pub profile_tab: usize, // 0=Overview, 1=Info, 2=Images, 3=Guestbook, 4=Friends
+    pub profile_friends: crate::profile::viewer::friends::FriendsState,
     pub profile_guestbook: crate::guestbook_tab::ProfileGuestbookState,
     pub profile_memo_draft: String,
     pub profile_memo_loaded_for: String,
@@ -140,6 +149,8 @@ pub struct CharacterDialogs {
     pub launcher_interval_mins: u64,
 
     // Eicon picker
+    pub eicon_focus_pending: bool,
+    pub eicon_mosaics_tab: bool,
     pub eicon_query: String,
     pub eicon_search: crate::chat::eicon_picker::Search,
 
@@ -192,6 +203,13 @@ pub struct CharacterDialogs {
 }
 
 impl CharacterDialogs {
+    pub(crate) fn dismiss(&mut self) {
+        if self.active == ActiveModal::ConfirmCloseTab {
+            self.pending_close_tab = None;
+        }
+        self.active = self.return_to_modal.take().unwrap_or_default();
+    }
+
     pub fn widget_id(&self, salt: impl std::hash::Hash) -> egui::Id {
         egui::Id::new(("character", self.tab_id, salt))
     }
