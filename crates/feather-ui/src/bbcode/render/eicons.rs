@@ -1,54 +1,7 @@
+use super::menus::selection_menu;
 use super::{BBCodeAction, BBCodeRenderCtx, SelectableAtom};
-use crate::bbcode_select::active_selection_bbcode;
 use egui::{Sense, Ui, Vec2};
 use fchat_protocol::eicon_url;
-
-fn selection_menu(ui: &mut Ui, scope: &str, action: &mut Option<BBCodeAction>) {
-    let Some(text) = active_selection_bbcode(ui.ctx(), scope) else {
-        return;
-    };
-    if let Some(code) = crate::chat::eicon_picker::save_mosaic_button(ui, &text) {
-        *action = Some(BBCodeAction::SaveMosaic(code));
-    }
-    if ui.button("📋 Copy Selection (BBCode)").clicked() {
-        ui.ctx().copy_text(text);
-        ui.close_menu();
-    }
-}
-
-pub(super) fn attach_bbcode_text_context_menu(
-    resp: &egui::Response,
-    scope_id: &str,
-    span_bbcode: String,
-    action: &mut Option<BBCodeAction>,
-) {
-    let resp_id = resp.id;
-    resp.context_menu(|ui| {
-        if let Some((lbl, cm)) =
-            crate::unit_convert::get_rclick_length_measurement(ui.ctx(), resp_id)
-        {
-            if ui.button(format!("📏 Visualise \"{lbl}\"")).clicked() {
-                *action = Some(BBCodeAction::VisualizeMeasurement {
-                    label: lbl,
-                    cm,
-                    image_url: None,
-                });
-                ui.close_menu();
-            }
-            ui.separator();
-        }
-        selection_menu(ui, scope_id, action);
-        if let Some(full_bb) = crate::bbcode_select::cached_full_bbcode(ui.ctx(), scope_id) {
-            if ui.button("📋 Copy Full BBCode").clicked() {
-                ui.ctx().copy_text(full_bb);
-                ui.close_menu();
-            }
-        } else if ui.button("📋 Copy (BBCode)").clicked() {
-            ui.ctx().copy_text(span_bbcode.clone());
-            ui.close_menu();
-        }
-    });
-}
 
 pub(super) fn render(
     ui: &mut Ui,
@@ -56,22 +9,8 @@ pub(super) fn render(
     rctx: &mut BBCodeRenderCtx<'_>,
     atoms: &mut Vec<SelectableAtom>,
     action: &mut Option<BBCodeAction>,
-    interactive: bool,
 ) {
     let url = eicon_url(name, rctx.animated_eicons);
-    if !interactive {
-        if let Some(tex) = rctx.images.get_or_load(ui.ctx(), &url) {
-            ui.add(
-                egui::Image::new((tex.id(), Vec2::splat(50.0)))
-                    .corner_radius(0.0)
-                    .sense(Sense::empty()),
-            );
-        } else {
-            let (rect, _) = ui.allocate_exact_size(Vec2::splat(50.0), Sense::empty());
-            ui.painter().rect_filled(rect, 0.0, rctx.palette.panel_bg);
-        }
-        return;
-    }
     let resp = if let Some(tex) = rctx.images.get_or_load(ui.ctx(), &url) {
         ui.add(
             egui::Image::new((tex.id(), Vec2::splat(50.0)))

@@ -5,7 +5,7 @@ use egui::Vec2;
 use fchat_core::ChatSession;
 use fchat_protocol::{profile_url, CharacterProfile, Gender, MappingList};
 use fchat_storage::GeneralSettings;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 pub(crate) mod friends;
 mod info;
@@ -37,7 +37,7 @@ pub(crate) fn show(
     general: &mut GeneralSettings,
     palette: &ThemePalette,
     images: &mut ImageCache,
-    profiles: &HashMap<String, CharacterProfile>,
+    profiles: &crate::profile::cache::ProfileCache,
     loading_profiles: &HashSet<String>,
     mappings: Option<&MappingList>,
     revealed_spoilers: &mut HashSet<String>,
@@ -93,6 +93,11 @@ pub(crate) fn show(
                         modals.profile_target =
                             modals.profile_history[modals.profile_history_idx].clone();
                         modals.gallery_lightbox_idx = None;
+                    }
+                    if modals.profile_target != target
+                        && profiles.get(&modals.profile_target.to_lowercase()).is_none()
+                    {
+                        actions.push(ModalAction::FetchProfile(modals.profile_target.clone()));
                     }
                     if ui
                         .button("↻")

@@ -90,15 +90,13 @@ fn unavailable_guestbook_and_friends_tabs_return_to_overview() {
     let mut dialogs = ModalStates::default();
     dialogs.active = ActiveModal::ProfileViewer;
     dialogs.profile_target = "Alice".into();
-    let profiles = HashMap::from([(
-        "alice".into(),
-        CharacterProfile {
-            id: 1,
-            name: "Alice".into(),
-            description: "[b]Hello[/b]".into(),
-            ..Default::default()
-        },
-    )]);
+    let mut profiles = crate::profile::cache::ProfileCache::default();
+    profiles.insert(fchat_protocol::CharacterProfile {
+        id: 1,
+        name: "Alice".into(),
+        description: "[b]Hello[/b]".into(),
+        ..Default::default()
+    });
     for tab in 0..=4 {
         dialogs.profile_tab = tab;
         let _ = ctx.run(Default::default(), |ctx| {
@@ -181,16 +179,14 @@ fn public_friends_load_once_and_render_only_visible_clickable_icons() {
     let mut dialogs = ModalStates::default();
     dialogs.active = ActiveModal::ProfileViewer;
     dialogs.profile_target = "Alice".into();
-    let profiles = HashMap::from([(
-        "alice".into(),
-        CharacterProfile {
-            id: 42,
-            name: "Alice".into(),
-            show_friends: true,
-            guestbook_enabled: true,
-            ..Default::default()
-        },
-    )]);
+    let mut profiles = crate::profile::cache::ProfileCache::default();
+    profiles.insert(fchat_protocol::CharacterProfile {
+        id: 42,
+        name: "Alice".into(),
+        show_friends: true,
+        guestbook_enabled: true,
+        ..Default::default()
+    });
     let mut frame = |dialogs: &mut ModalStates, actions: &mut Vec<ModalAction>, events| {
         ctx.run(
             egui::RawInput {

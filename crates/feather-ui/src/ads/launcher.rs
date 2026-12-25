@@ -5,21 +5,22 @@
 //! - Schedule & rotation card
 
 use crate::fonts::bold_font_family;
-use crate::modals::{show_centered_modal, ActiveModal, ModalStates};
+use crate::modals::{ActiveModal, ModalStates};
 use crate::theme::ThemePalette;
 use egui::{Color32, CornerRadius, RichText, ScrollArea, Stroke, Vec2};
 use fchat_core::ChatSession;
 use fchat_protocol::ChannelMode;
 
-pub fn show_ad_launcher(
-    ctx: &egui::Context,
+/// Render the Ad Launcher tab inside the unified Ads modal.
+/// Returns `true` when the modal should close (after starting a campaign or clicking Close).
+pub(super) fn render_ad_launcher_tab(
+    ui: &mut egui::Ui,
     modals: &mut ModalStates,
     sess: &mut ChatSession,
     palette: &ThemePalette,
-) {
-    let mut open = true;
+    next_tab: &mut ActiveModal,
+) -> bool {
     let mut close_clicked = false;
-    let mut open_center = false;
     let mut start_campaign = false;
     let mut stop_campaign = false;
 
@@ -30,18 +31,14 @@ pub fn show_ad_launcher(
         modals.launcher_interval_mins = 10;
     }
 
-    let screen = ctx.screen_rect();
-    let modal_w = (screen.width() * 0.72).clamp(620.0, 780.0).min(screen.width() - 32.0);
-    let modal_h = (screen.height() * 0.80).clamp(520.0, 660.0).min(screen.height() - 32.0);
+    let body_h = (ui.available_height() - 64.0).max(120.0);
+    let mut matching_ads_count = 0usize;
 
-    show_centered_modal(
-        ctx,
-        "ad_launcher",
-        format!("Ad Launcher — {}", sess.own_character),
-        [modal_w, modal_h],
-        palette,
-        &mut open,
-        |ui| {
+    ScrollArea::vertical()
+        .id_salt("ad_launcher_body_scroll")
+        .max_height(body_h)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
             // Active Campaign Banner
             if sess.has_active_ads() {
                 let green = Color32::from_rgb(72, 196, 120);
@@ -93,7 +90,7 @@ pub fn show_ad_launcher(
             all_tags.sort_by_key(|t| t.to_lowercase());
             all_tags.dedup();
 
-            let matching_ads_count = if modals.launcher_tags.is_empty() {
+            matching_ads_count = if modals.launcher_tags.is_empty() {
                 enabled_ads.len()
             } else {
                 enabled_ads
@@ -154,7 +151,7 @@ pub fn show_ad_launcher(
                                     .color(palette.text_muted),
                             );
                             if ui.small_button("Create ads in Ad Center →").clicked() {
-                                open_center = true;
+                                *next_tab = ActiveModal::AdCenter;
                             }
                         });
                     } else {
@@ -207,7 +204,7 @@ pub fn show_ad_launcher(
                 .inner_margin(egui::Margin::same(10))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    let joined_chans: Vec<(String, String, ChannelMode)> = sess
+                    let ad_chans: Vec<(String, String, ChannelMode)> = sess
                         .channel_convs
                         .iter()
                         .filter_map(|conv| {
@@ -217,14 +214,17 @@ pub fn show_ad_launcher(
                                 .get(&cid.to_lowercase())
                                 .map(|c| c.mode)
                                 .unwrap_or(ChannelMode::Both);
+                            if mode == ChannelMode::Chat {
+                                return None;
+                            }
                             Some((cid, conv.name.clone(), mode))
                         })
                         .collect();
 
-                    let selected_chan_count = joined_chans
-                        .iter()
-                        .filter(|(cid, _, _)| modals.launcher_channels.contains(cid))
-                        .count();
+                    modals
+                        .launcher_channels
+                        .retain(|cid| ad_chans.iter().any(|(id, _, _)| id == cid));
+                    let selected_chan_count = modals.launcher_channels.len();
 
                     ui.horizontal(|ui| {
                         ui.label(
@@ -243,21 +243,9 @@ pub fn show_ad_launcher(
                             {
                                 modals.launcher_channels.clear();
                             }
-                            if !joined_chans.is_empty() && ui.small_button("All").clicked() {
-                                modals.launcher_channels = joined_chans
+                            if !ad_chans.is_empty() && ui.small_button("All").clicked() {
+                                modals.launcher_channels = ad_chans
                                     .iter()
-                                    .filter(|(_, _, m)| *m != ChannelMode::Chat)
-                                    .map(|(cid, _, _)| cid.clone())
-                                    .collect();
-                            }
-                            if ui
-                                .small_button("Ad Channels")
-                                .on_hover_text("Select all joined channels that allow RP ads")
-                                .clicked()
-                            {
-                                modals.launcher_channels = joined_chans
-                                    .iter()
-                                    .filter(|(_, _, m)| *m == ChannelMode::Ads || *m == ChannelMode::Both)
                                     .map(|(cid, _, _)| cid.clone())
                                     .collect();
                             }
@@ -265,29 +253,26 @@ pub fn show_ad_launcher(
                     });
                     ui.add_space(6.0);
 
-                    if joined_chans.is_empty() {
+                    if ad_chans.is_empty() {
                         ui.label(
-                            RichText::new("Join at least one channel first to launch ads.")
-                                .italics()
-                                .color(palette.text_muted),
+                            RichText::new(
+                                "Join at least one channel that allows RP ads to launch a campaign.",
+                            )
+                            .italics()
+                            .color(palette.text_muted),
                         );
                     } else {
                         ScrollArea::vertical()
                             .id_salt("ad_launcher_channels_scroll")
-                            .max_height(175.0)
+                            .max_height(150.0)
                             .auto_shrink([false, false])
                             .show(ui, |ui| {
                                 ui.columns(2, |cols| {
-                                    for (idx, (cid, cname, mode)) in joined_chans.iter().enumerate() {
+                                    for (idx, (cid, cname, mode)) in ad_chans.iter().enumerate() {
                                         let col = &mut cols[idx % 2];
-                                        let chat_only = *mode == ChannelMode::Chat;
                                         let mut sel = modals.launcher_channels.contains(cid);
                                         col.horizontal(|ui| {
-                                            let resp = ui.add_enabled(
-                                                !chat_only,
-                                                egui::Checkbox::new(&mut sel, cname),
-                                            );
-                                            if resp.changed() {
+                                            if ui.checkbox(&mut sel, cname).changed() {
                                                 if sel {
                                                     modals.launcher_channels.insert(cid.clone());
                                                 } else {
@@ -297,7 +282,7 @@ pub fn show_ad_launcher(
                                             let (badge, bcol) = match mode {
                                                 ChannelMode::Ads => ("ADS", palette.accent_hover),
                                                 ChannelMode::Both => ("BOTH", palette.text_muted),
-                                                ChannelMode::Chat => ("CHAT ONLY", palette.danger),
+                                                ChannelMode::Chat => unreachable!(),
                                             };
                                             ui.label(RichText::new(badge).size(9.5).color(bcol));
                                         });
@@ -340,45 +325,38 @@ pub fn show_ad_launcher(
                         );
                     });
                 });
+        });
 
-            ui.add_space(10.0);
+    ui.add_space(6.0);
+    ui.separator();
+    ui.add_space(4.0);
 
-            // ─── BOTTOM ACTION BAR ──────────────────────────────────────
-            let can_start = matching_ads_count > 0 && !modals.launcher_channels.is_empty();
-            ui.horizontal(|ui| {
-                let start_btn = egui::Button::new(
-                    RichText::new("▶ Start Ad Campaign")
-                        .strong()
-                        .color(Color32::WHITE),
+    // ─── BOTTOM ACTION BAR (fixed 32px row, Start on the right) ─────────
+    let can_start = matching_ads_count > 0 && !modals.launcher_channels.is_empty();
+    let bar_w = ui.available_width();
+    ui.allocate_ui_with_layout(
+        Vec2::new(bar_w, 32.0),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            let start_btn = egui::Button::new(
+                RichText::new("▶ Start Ad Campaign")
+                    .strong()
+                    .color(Color32::WHITE),
+            )
+            .fill(palette.accent)
+            .corner_radius(CornerRadius::same(6));
+            if ui
+                .add_enabled(can_start, start_btn)
+                .on_disabled_hover_text(
+                    "Select at least 1 enabled ad and 1 target channel to start.",
                 )
-                .fill(palette.accent)
-                .corner_radius(CornerRadius::same(6));
-                if ui
-                    .add_enabled(can_start, start_btn)
-                    .on_disabled_hover_text(
-                        "Select at least 1 enabled ad and 1 target channel to start.",
-                    )
-                    .clicked()
-                {
-                    start_campaign = true;
-                }
-
-                if ui
-                    .add(
-                        egui::Button::new("✎ Edit Ads (Ad Center)")
-                            .corner_radius(CornerRadius::same(6)),
-                    )
-                    .clicked()
-                {
-                    open_center = true;
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.button("Close").clicked() {
-                        close_clicked = true;
-                    }
-                });
-            });
+                .clicked()
+            {
+                start_campaign = true;
+            }
+            if ui.button("Close").clicked() {
+                close_clicked = true;
+            }
         },
     );
 
@@ -395,10 +373,7 @@ pub fn show_ad_launcher(
             modals.launcher_timeout_mins,
             modals.launcher_interval_mins,
         );
-        modals.active = ActiveModal::None;
-    } else if open_center {
-        modals.active = ActiveModal::AdCenter;
-    } else if !open || close_clicked {
-        modals.active = ActiveModal::None;
+        return true;
     }
+    close_clicked
 }

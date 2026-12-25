@@ -56,7 +56,7 @@ fn picker_focus_routes_typing_and_arrow_keys_to_the_opening_editor() {
                     general,
                     &palette,
                     &mut images,
-                    &[],
+                    &Default::default(),
                     false,
                     &mut vec![],
                 );

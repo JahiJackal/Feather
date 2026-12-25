@@ -163,21 +163,18 @@ pub(crate) fn text_format_for_style(
 
 /// Paint a contiguous run of styled inline text spans as a single wrapped `LayoutJob`,
 /// returning the `Response` so the caller can attach the BBCode context menu.
-/// When `interactive` is `false` (e.g. inside a click-through hover preview card), allocates
-/// with `Sense::empty()` so clicks pass straight through to widgets underneath.
 pub fn render_styled_text_run(
     ui: &mut Ui,
     run: &[(&str, TextStyleState)],
     palette: &ThemePalette,
     base_font_size: f32,
     atoms: &mut Vec<SelectableAtom>,
-    interactive: bool,
 ) -> egui::Response {
     let uses_inline_emoji = !crate::emoji::cache::current_emoji_style(ui.ctx()).uses_font_only()
         && run.iter().any(|(t, _)| crate::emoji::contains_emoji(t));
 
     if !uses_inline_emoji {
-        return render_plain_styled_text_run(ui, run, palette, base_font_size, atoms, interactive);
+        return render_plain_styled_text_run(ui, run, palette, base_font_size, atoms);
     }
 
     let mut pending_text: Vec<(&str, TextStyleState)> = Vec::new();
@@ -202,7 +199,6 @@ pub fn render_styled_text_run(
                             palette,
                             base_font_size,
                             atoms,
-                            interactive,
                         );
                         last_resp = Some(match last_resp {
                             Some(prev) => prev.union(r),
@@ -213,12 +209,10 @@ pub fn render_styled_text_run(
                     let fmt = text_format_for_style(style, palette, base_font_size);
                     let em_resp =
                         crate::emoji::render::add_inline_emoji(ui, em, fmt.font_id, fmt.color);
-                    if interactive {
-                        atoms.push(SelectableAtom::Atomic {
-                            rect: em_resp.rect,
-                            bbcode: em.to_string(),
-                        });
-                    }
+                    atoms.push(SelectableAtom::Atomic {
+                        rect: em_resp.rect,
+                        bbcode: em.to_string(),
+                    });
                     last_resp = Some(match last_resp {
                         Some(prev) => prev.union(em_resp),
                         None => em_resp,
@@ -229,23 +223,15 @@ pub fn render_styled_text_run(
     }
 
     if !pending_text.is_empty() {
-        let r = render_plain_styled_text_run(
-            ui,
-            &pending_text,
-            palette,
-            base_font_size,
-            atoms,
-            interactive,
-        );
+        let r = render_plain_styled_text_run(ui, &pending_text, palette, base_font_size, atoms);
         last_resp = Some(match last_resp {
             Some(prev) => prev.union(r),
             None => r,
         });
     }
 
-    last_resp.unwrap_or_else(|| {
-        render_plain_styled_text_run(ui, &[], palette, base_font_size, atoms, interactive)
-    })
+    last_resp
+        .unwrap_or_else(|| render_plain_styled_text_run(ui, &[], palette, base_font_size, atoms))
 }
 
 fn render_plain_styled_text_run(
@@ -254,7 +240,6 @@ fn render_plain_styled_text_run(
     palette: &ThemePalette,
     base_font_size: f32,
     atoms: &mut Vec<SelectableAtom>,
-    interactive: bool,
 ) -> egui::Response {
     let halign = run.first().map(|(_, s)| s.halign).unwrap_or(Align::Min);
     let avail_w = ui.available_width().max(24.0);
@@ -279,11 +264,7 @@ fn render_plain_styled_text_run(
     }
 
     let galley = ui.fonts(|f| f.layout_job(job));
-    let sense = if interactive {
-        Sense::click()
-    } else {
-        Sense::empty()
-    };
+    let sense = Sense::click();
     let alloc_size = match halign {
         egui::Align::Center | egui::Align::Max => {
             egui::vec2(avail_w.max(galley.size().x), galley.size().y)
@@ -299,31 +280,20 @@ fn render_plain_styled_text_run(
     ui.painter()
         .galley(galley_pos, galley.clone(), palette.text_primary);
 
-    if interactive {
-        crate::unit_convert::show_measurement_hover_on_galley(
-            ui,
-            &lbl_resp,
-            galley_pos,
-            &galley,
-            &combined,
-            palette,
-        );
-        crate::unit_convert::capture_rclick_length_measurement(
-            ui,
-            &lbl_resp,
-            galley_pos,
-            &galley,
-            &combined,
-        );
+    crate::unit_convert::show_measurement_hover_on_galley(
+        ui, &lbl_resp, galley_pos, &galley, &combined, palette,
+    );
+    crate::unit_convert::capture_rclick_length_measurement(
+        ui, &lbl_resp, galley_pos, &galley, &combined,
+    );
 
-        atoms.push(SelectableAtom::RichText {
-            rect,
-            galley_pos,
-            galley: Some(galley),
-            text: combined,
-            spans,
-        });
-    }
+    atoms.push(SelectableAtom::RichText {
+        rect,
+        galley_pos,
+        galley: Some(galley),
+        text: combined,
+        spans,
+    });
 
     lbl_resp
 }
@@ -357,7 +327,11 @@ pub fn layout_inline_bbcode_title(
                 }
             }
             InlineItem::Newline => {
-                job.append(" ", 0.0, text_format_for_style(base, palette, base_font_size));
+                job.append(
+                    " ",
+                    0.0,
+                    text_format_for_style(base, palette, base_font_size),
+                );
             }
             InlineItem::Widget { .. } => {}
         }
@@ -382,8 +356,14 @@ mod tests {
         assert_eq!(items.len(), 2);
         match (&items[0], &items[1]) {
             (
-                InlineItem::TextSpan { text: t0, style: s0 },
-                InlineItem::TextSpan { text: t1, style: s1 },
+                InlineItem::TextSpan {
+                    text: t0,
+                    style: s0,
+                },
+                InlineItem::TextSpan {
+                    text: t1,
+                    style: s1,
+                },
             ) => {
                 assert_eq!(*t0, "Header:");
                 assert!(s0.tags.bold);
@@ -429,9 +409,12 @@ mod tests {
                     }
                 }
                 let galley = ui.fonts(|f| f.layout_job(job));
-                let row_texts: Vec<String> = galley.rows.iter().map(|r| r.text().to_string()).collect();
+                let row_texts: Vec<String> =
+                    galley.rows.iter().map(|r| r.text().to_string()).collect();
                 assert!(
-                    !row_texts.iter().any(|r| r.trim() == r#""Maybe I can give it a chance""#),
+                    !row_texts
+                        .iter()
+                        .any(|r| r.trim() == r#""Maybe I can give it a chance""#),
                     "Middle quote should NOT be isolated on its own line! Rows: {row_texts:?}"
                 );
             });

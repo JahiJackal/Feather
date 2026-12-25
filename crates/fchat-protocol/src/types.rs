@@ -279,7 +279,6 @@ pub struct Character {
     pub gender: Gender,
     pub status: Status,
     pub status_text: String,
-    pub previous_status_text: String,
     pub is_friend: bool,
     pub is_character_friend: bool,
     pub is_bookmarked: bool,
@@ -295,7 +294,6 @@ impl Character {
             gender: Gender::None,
             status: Status::Offline,
             status_text: String::new(),
-            previous_status_text: String::new(),
             is_friend: false,
             is_character_friend: false,
             is_bookmarked: false,
@@ -309,8 +307,15 @@ impl Character {
         self.overrides.gender.unwrap_or(self.gender)
     }
 
-    pub fn has_status_text_changed(&self) -> bool {
-        self.status_text != self.previous_status_text
+    /// Preserve the identity and relationship flags used by historical messages.
+    /// Dropping the string also frees its allocation when the character logs off.
+    pub fn set_presence(&mut self, status: Status, text: String) {
+        self.status = status;
+        self.status_text = if status == Status::Offline {
+            String::new()
+        } else {
+            text
+        };
     }
 }
 

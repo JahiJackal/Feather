@@ -1,7 +1,7 @@
+use super::member_controls;
 use super::ChatView;
 use crate::app::tabs::ChatUi;
 use crate::app::MemberSortMode;
-use crate::icons::{header_icon_button, IconKind};
 use crate::modals::ModalAction;
 use crate::user_list::{
     render_all_friends_tab, render_featured_friend_card, render_online_friends_tab,
@@ -9,7 +9,6 @@ use crate::user_list::{
 };
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
 use fchat_core::ConversationKind;
-use fchat_protocol::{Gender, Status};
 
 impl ChatView<'_> {
     pub(super) fn members(&mut self) {
@@ -205,6 +204,17 @@ impl ChatView<'_> {
                                     }
                                 }
 
+                                let top_controls = member_controls::render_top_controls(
+                                    ui,
+                                    member_filter,
+                                    *member_sort,
+                                    member_filter_statuses,
+                                    member_filter_genders,
+                                    show_member_filter_panel,
+                                    palette,
+                                );
+                                ui.add_space(6.0);
+
                                 if names.len() != total {
                                     ui.label(
                                         RichText::new(format!(
@@ -215,14 +225,10 @@ impl ChatView<'_> {
                                         .small()
                                         .color(palette.text_muted),
                                     );
+                                    ui.add_space(2.0);
                                 }
 
-                                let filter_height = if *show_member_filter_panel {
-                                    174.0
-                                } else {
-                                    36.0
-                                };
-                                let list_h = (ui.available_height() - filter_height).max(100.0);
+                                let list_h = ui.available_height().max(100.0);
 
                                 let mut left_clicked_member: Option<String> = None;
                                 let mut right_clicked_member: Option<String> = None;
@@ -319,84 +325,16 @@ impl ChatView<'_> {
                                     actions.push(ModalAction::OpenUserMenu(u));
                                 }
 
-                                ui.separator();
-                                ui.horizontal(|ui| {
-                                    ui.add(
-                                        egui::TextEdit::singleline(member_filter)
-                                            .hint_text("Filter members...")
-                                            .desired_width((ui.available_width() - 36.0).max(80.0)),
-                                    );
-                                    let active_f = *member_sort != MemberSortMode::Normal
-                                        || !member_filter_statuses.is_empty()
-                                        || !member_filter_genders.is_empty();
-                                    if header_icon_button(
-                                        ui,
-                                        IconKind::Sliders,
-                                        None,
-                                        *show_member_filter_panel || active_f,
-                                        None,
-                                        palette.text_muted,
-                                        palette.text_primary,
-                                        palette.button_hover_bg(),
-                                        palette.accent,
-                                        "Sort & Filter Members",
-                                    )
-                                    .clicked()
-                                    {
-                                        *show_member_filter_panel = !*show_member_filter_panel;
-                                    }
-                                });
-
-                                if *show_member_filter_panel {
-                                    ui.horizontal(|ui| {
-                                        ui.label(RichText::new("Sort:").small());
-                                        ui.selectable_value(
-                                            member_sort,
-                                            MemberSortMode::Normal,
-                                            "Normal",
-                                        );
-                                        ui.selectable_value(
-                                            member_sort,
-                                            MemberSortMode::Status,
-                                            "Status",
-                                        );
-                                        ui.selectable_value(
-                                            member_sort,
-                                            MemberSortMode::Gender,
-                                            "Gender",
-                                        );
-                                    });
-                                    ui.horizontal_wrapped(|ui| {
-                                        for st in [
-                                            Status::Looking,
-                                            Status::Online,
-                                            Status::Idle,
-                                            Status::Away,
-                                            Status::Busy,
-                                        ] {
-                                            let mut chk = member_filter_statuses.contains(&st);
-                                            if ui.checkbox(&mut chk, st.as_str()).changed() {
-                                                if chk {
-                                                    member_filter_statuses.insert(st);
-                                                } else {
-                                                    member_filter_statuses.remove(&st);
-                                                }
-                                            }
-                                        }
-                                    });
-                                    ui.horizontal_wrapped(|ui| {
-                                        for g in Gender::ALL {
-                                            let mut chk = member_filter_genders.contains(&g);
-                                            if ui.checkbox(&mut chk, g.as_str()).changed() {
-                                                if chk {
-                                                    member_filter_genders.insert(g);
-                                                } else {
-                                                    member_filter_genders.remove(&g);
-                                                }
-                                            }
-                                        }
-                                    });
-                                }
+                                member_controls::render_sort_overlay(
+                                    ctx,
+                                    tab_id,
+                                    top_controls,
+                                    member_sort,
+                                    member_filter_statuses,
+                                    member_filter_genders,
+                                    show_member_filter_panel,
+                                    palette,
+                                );
                             }
                             ConversationKind::Private | ConversationKind::Console => {
                                 render_all_friends_tab(ui, sess, general, palette, images, actions);

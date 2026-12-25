@@ -15,7 +15,7 @@ use crate::settings::preferences::Preferences;
 use crate::theme::ThemePalette;
 use crate::uploader::ImageUploadManager;
 use fchat_core::GlobalAdCoordinator;
-use fchat_protocol::{ApiClient, CharacterProfile, MappingList, DEFAULT_WS_URL};
+use fchat_protocol::{ApiClient, MappingList, DEFAULT_WS_URL};
 use fchat_storage::{default_data_dir, LogStore, SettingsStore};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -60,13 +60,13 @@ pub struct FeatherApp {
     dev_tools: crate::dev_tools::DevToolsState,
 
     // Shared caches
-    profiles: HashMap<String, CharacterProfile>,
+    profiles: crate::profile::cache::ProfileCache,
     loading_profiles: HashSet<String>,
     auto_fetched_profiles: HashSet<String>,
     memos: HashMap<String, (u64, String)>,
     loading_memos: HashSet<String>,
     mappings: Option<MappingList>,
-    eicon_index: Vec<String>,
+    eicon_index: fchat_protocol::EIconIndex,
     eicon_as_of: i64,
     eicon_syncing: bool,
     eicon_next_sync: Option<Instant>,
@@ -158,7 +158,7 @@ impl FeatherApp {
         let init_font_path = general.custom_font_path.clone();
 
         let (cached_eicon_as_of, cached_eicons) =
-            settings_store.load_eicon_cache().unwrap_or((0, Vec::new()));
+            settings_store.load_eicon_cache().unwrap_or_default();
         let mut modals = ModalStates::default();
         modals.tab_id = initial_tab.id;
         modals.font_error = init_font_err;
@@ -180,7 +180,7 @@ impl FeatherApp {
             feed_cache: Default::default(),
             #[cfg(any(debug_assertions, feature = "dev-tools"))]
             dev_tools: crate::dev_tools::DevToolsState::default(),
-            profiles: HashMap::new(),
+            profiles: Default::default(),
             loading_profiles: HashSet::new(),
             auto_fetched_profiles: HashSet::new(),
             memos: HashMap::new(),

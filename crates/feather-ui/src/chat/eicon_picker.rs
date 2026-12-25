@@ -7,7 +7,7 @@
 //! - Right-click opens menu: "Pin/Unpin for this character" & "Pin/Unpin for all characters"
 
 use crate::media::ImageCache;
-use crate::modals::{show_centered_modal, ModalAction, ModalStates};
+use crate::modals::{show_centered_modal_tabs, ModalAction, ModalStates};
 use crate::theme::ThemePalette;
 use egui::{Color32, RichText, ScrollArea, Vec2};
 use fchat_core::ChatSession;
@@ -17,6 +17,7 @@ use fchat_storage::GeneralSettings;
 mod focus_tests;
 mod mosaics;
 pub(crate) use mosaics::{save_mosaic, save_mosaic_button};
+mod reorder;
 mod search;
 pub use search::Search;
 
@@ -34,6 +35,7 @@ fn render_eicon_tile(
     animated: bool,
     palette: &ThemePalette,
     images: &mut ImageCache,
+    mut drag: Option<&mut reorder::DragTracker>,
     picked_eicon: &mut Option<(String, bool)>,
     toggle_pin: &mut Option<(String, bool)>,
 ) {
@@ -44,13 +46,29 @@ fn render_eicon_tile(
         (false, true) => " (Global Pin)",
         (false, false) => "",
     };
-    let tooltip = format!(
-        "{name}{badge_note}\nClick: Insert • Shift+Click: Keep open • Right-click: Pin options"
-    );
+    let tooltip = if drag.is_some() {
+        format!(
+            "{name}{badge_note}\nClick: Insert • Shift+Click: Keep open • Drag: Reorder • Right-click: Pin"
+        )
+    } else {
+        format!(
+            "{name}{badge_note}\nClick: Insert • Shift+Click: Keep open • Right-click: Pin options"
+        )
+    };
 
     // Fixed 50x50 cell (uniform size so the grid can be virtualized and only visible tiles load).
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(50.0), egui::Sense::click());
-    let resp = resp.on_hover_text(&tooltip);
+    let sense = if drag.is_some() {
+        egui::Sense::click_and_drag()
+    } else {
+        egui::Sense::click()
+    };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(50.0), sense);
+    let dragging = drag.as_ref().is_some_and(|d| d.active.is_some());
+    let resp = if dragging {
+        resp
+    } else {
+        resp.on_hover_text(&tooltip)
+    };
 
     if let Some(tex) = images.get_or_load(ui.ctx(), &url) {
         egui::Image::new((tex.id(), Vec2::splat(50.0)))
@@ -80,7 +98,11 @@ fn render_eicon_tile(
         );
     }
 
-    if resp.clicked() {
+    if let Some(tracker) = drag.as_deref_mut() {
+        tracker.handle_tile(ui, rect, &resp, name, is_char_pinned, palette);
+    }
+
+    if resp.clicked() && !dragging {
         let keep_open = ui.input(|i| i.modifiers.shift);
         *picked_eicon = Some((name.to_string(), keep_open));
     }
@@ -157,7 +179,7 @@ pub fn show_eicon_picker(
     general: &mut GeneralSettings,
     palette: &ThemePalette,
     images: &mut ImageCache,
-    eicon_index: &[String],
+    eicon_index: &fchat_protocol::EIconIndex,
     eicon_syncing: bool,
     actions: &mut Vec<ModalAction>,
 ) {
@@ -175,6 +197,7 @@ pub fn show_eicon_picker(
     let mut open = true;
     let mut picked_eicon: Option<(String, bool)> = None;
     let mut toggle_pin: Option<(String, bool)> = None;
+    let mut pin_reorder: Option<reorder::PinReorder> = None;
 
     let has_character = session.is_some();
     let char_pins = session
@@ -183,23 +206,20 @@ pub fn show_eicon_picker(
         .unwrap_or_default();
     let global_pins = &general.pinned_eicons;
 
-    show_centered_modal(
+    let mut active_tab = usize::from(modals.eicon_mosaics_tab);
+    show_centered_modal_tabs(
         ctx,
         "eicon_picker",
-        "EIcon Picker",
+        &["Eicons", "Mosaics"],
+        &mut active_tab,
         [580.0, 500.0],
         palette,
         &mut open,
-        |ui| {
-            ui.horizontal(|ui| {
-                if ui
-                    .selectable_value(&mut modals.eicon_mosaics_tab, false, "Eicons")
-                    .changed()
-                {
-                    just_opened = true;
-                }
-                ui.selectable_value(&mut modals.eicon_mosaics_tab, true, "Mosaics");
-            });
+        |ui, tab_idx, tab_changed| {
+            modals.eicon_mosaics_tab = tab_idx == 1;
+            if tab_changed && tab_idx == 0 {
+                just_opened = true;
+            }
             ui.add_space(4.);
             if modals.eicon_mosaics_tab {
                 mosaic_action = mosaics::show(ui, general, palette, images);
@@ -283,15 +303,17 @@ pub fn show_eicon_picker(
                         .color(palette.text_primary),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new("Click: Insert • Shift+Click: Keep open • Right-click: Pin")
-                            .small()
-                            .color(palette.text_muted),
-                    );
+                    let hint = if is_searching {
+                        "Click: Insert • Shift+Click: Keep open • Right-click: Pin"
+                    } else {
+                        "Click: Insert • Drag: Reorder • Right-click: Pin"
+                    };
+                    ui.label(RichText::new(hint).small().color(palette.text_muted));
                 });
             });
             ui.separator();
 
+            let mut drag = reorder::DragTracker::begin(ctx, !is_searching);
             if list.len() == 0 {
                 ui.add_space(16.0);
                 ui.label(
@@ -314,11 +336,13 @@ pub fn show_eicon_picker(
                         general.animated_eicons,
                         palette,
                         images,
+                        (!is_searching).then_some(&mut drag),
                         &mut picked_eicon,
                         &mut toggle_pin,
                     );
                 });
             }
+            pin_reorder = drag.finish(ctx, general.animated_eicons, palette, images);
         },
     );
 
@@ -337,6 +361,28 @@ pub fn show_eicon_picker(
             actions.push(ModalAction::SaveGeneralSettings);
         }
         None => {}
+    }
+
+    if let Some(move_pin) = pin_reorder {
+        if move_pin.is_char_pin {
+            if let Some(sess) = session.as_deref_mut() {
+                if reorder::reorder_pin(
+                    &mut sess.char_settings.favorite_eicons,
+                    &move_pin.from,
+                    &move_pin.to,
+                    move_pin.insert_after,
+                ) {
+                    sess.save_char_settings();
+                }
+            }
+        } else if reorder::reorder_pin(
+            &mut general.pinned_eicons,
+            &move_pin.from,
+            &move_pin.to,
+            move_pin.insert_after,
+        ) {
+            actions.push(ModalAction::SaveGeneralSettings);
+        }
     }
 
     if let Some((name, global)) = toggle_pin {

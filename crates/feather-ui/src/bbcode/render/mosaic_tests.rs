@@ -1,4 +1,5 @@
 use super::*;
+use crate::bbcode_select::active_selection_bbcode;
 use crate::media::ImageCache;
 use crate::theme::ThemePalette;
 use egui::{pos2, Event, PointerButton, Pos2};
@@ -145,7 +146,7 @@ fn save_selected_draft_then_click_mosaics_tab_and_append_preview() {
                         &mut general,
                         &palette,
                         &mut images,
-                        &[],
+                        &Default::default(),
                         false,
                         &mut vec![],
                     );

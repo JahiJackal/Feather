@@ -187,22 +187,29 @@ impl ChatView<'_> {
             let cell_w = (total_w / 2.0).max(48.0);
             let cell_h = 30.0_f32;
 
-            let pager_items: [(IconKind, usize, &str, &str); 2] = [
+            let notif_shines = general
+                .site_notifications_should_shine(&sess.account, sess.unread_notifications_count);
+            let notes_shines =
+                general.site_notes_should_shine(&sess.account, sess.unread_notes_count);
+
+            let pager_items: [(IconKind, usize, bool, &str, &str); 2] = [
                 (
                     IconKind::Bell,
                     sess.unread_notifications_count,
+                    notif_shines,
                     "F-List Notifications (messages.php)",
                     "https://www.f-list.net/messages.php",
                 ),
                 (
                     IconKind::Mail,
                     sess.unread_notes_count,
+                    notes_shines,
                     "F-List Notes (read_notes.php)",
                     "https://www.f-list.net/read_notes.php",
                 ),
             ];
 
-            for (idx, (icon, count, tooltip, url)) in pager_items.iter().enumerate() {
+            for (idx, (icon, count, shines, tooltip, url)) in pager_items.iter().enumerate() {
                 let (rect, resp) =
                     ui.allocate_exact_size(Vec2::new(cell_w, cell_h), Sense::click());
                 let full_tip = if *count > 0 {
@@ -212,7 +219,7 @@ impl ChatView<'_> {
                 };
                 let resp = resp.on_hover_text(full_tip);
 
-                let has_unread = *count > 0;
+                let has_unread = *shines;
                 if resp.is_pointer_button_down_on() {
                     ui.painter()
                         .rect_filled(rect.shrink(2.0), 6.0, palette.accent);
@@ -278,9 +285,9 @@ impl ChatView<'_> {
 
                 if resp.clicked() {
                     if idx == 0 {
-                        sess.unread_notifications_count = 0;
+                        general.acknowledge_site_notifications(&sess.account, *count);
                     } else {
-                        sess.unread_notes_count = 0;
+                        general.acknowledge_site_notes(&sess.account, *count);
                     }
                     actions.push(ModalAction::OpenUrl((*url).to_string()));
                 }

@@ -18,7 +18,7 @@ feather-ui        (binary: `feather` — egui/eframe UI, rendering, media cache,
 - **`crates/fchat-bbcode`**: Pure BBCode parser (`BBCodeParser::chat()` / `standard()`), unaccepted-tag hiding, safe truncation, notification text stripping.
 - **`crates/fchat-storage`**: `GeneralSettings`, `CharacterSettings`, `CustomVisualiserPreset`, Horizon-compatible binary log reader/writer (`logs.rs`), two-way Horizon v2 `.zip` backup import/export (`backup.rs`), credential storage.
 - **`crates/fchat-core`**:
-  - `session.rs`: Per-character `ChatSession` (WebSocket task, conversations, per-character friends/ignores, log persistence, notifications).
+  - `session/`: Per-character `ChatSession` split into focused modules — `mod.rs` (core state, connection lifecycle, character/ad helpers), `conversations.rs` (selection, history, ordering, close/read), `outgoing.rs` (slash commands, formatting, throttle queue), `tick.rs` (event drain, staggered joins, typing pause, auto-ads), `logging.rs` (PM status cards, console events, log persistence, notifications), `ws.rs` (WebSocket loop & event handling), `incoming/` (`mod.rs`, `presence.rs`, `channels.rs`, `messages.rs`), and `tests.rs`.
   - `shared_state.rs`: `SharedServerState` — cross-tab shared online `characters` table and bounded `user_ads` cache (deduplicated across channels, max 4 distinct ads/sender, 600 senders, 4h TTL).
   - `conversation.rs`: `Conversation` ring buffers (`MAX_RING_MESSAGES = 500`), highlight matching, unread tracking.
   - `ads.rs`: `ChannelAdRunner` and cross-tab `GlobalAdCoordinator` (7.5s minimum spacing).
@@ -27,9 +27,11 @@ feather-ui        (binary: `feather` — egui/eframe UI, rendering, media cache,
   - `app/frame.rs` handles frame setup, session ticks, notifications, shortcuts, and end-of-frame maintenance. `app/tab_bar.rs` and `app/windows.rs` render the tab strip, current view, dialogs, and overlays.
   - `app/chat_view/` assembles the three chat columns. Each panel borrows the same session and tab state through `ChatView`. Sidebar edits apply after both conversation lists finish rendering.
   - `chat/` contains reusable chat widgets, the eicon picker, and the virtualized message feed in `chat/feed/`.
+  - `fchat-protocol/src/api/eicons.rs` packs eicon names into one UTF-8 string with 32-bit byte offsets. Background sync shares the immutable index. Picker matches are 32-bit positions in that snapshot, so `app/events/sync.rs` clears each tab's search when replacing it. The disk cache remains line-oriented text.
   - `app/events/` routes actions and results to handlers grouped by feature, including sessions, profiles, friends, file selection, backups, synchronization, and the Visualiser.
-  - `bbcode/` & `bbcode_render.rs` & `bbcode_select.rs`: Inline `LayoutJob` batching, drag-selection with exact BBCode + eicon reconstruction, measurement hover conversions.
+  - `bbcode/render/` and `bbcode_select.rs` handle interactive rendering, measurement previews and BBCode-preserving selection.
   - `cache/evict.rs` & `media.rs`: Two-tier (RAM + disk) media/avatar/eicon/video cache with priority fetch queue (newest visible message first) and hybrid tiered idle-TTL + 180 MB byte-budget LRU eviction.
+  - `media/decode.rs` allows two concurrent image decodes. GIF previews read at most 60 frames, with one frame of lookahead to distinguish still images. Cached eicon and avatar textures use maximum dimensions of 128 and 512 pixels respectively. Disk files retain their original resolution.
   - `media/external.rs` resolves links and caps automatic downloads at 25 MiB. Compressed originals count toward the RAM cache budget. `media/player/` runs one FFmpeg player for the lightbox or a visible inline video under 10 MiB. It uses a temporary seekable file, a bounded RGBA frame queue and a reusable texture. Closing the player releases its decoders, audio stream and file.
   - `visualiser/`: Measurement visualiser (`stage.rs`, `sidebar.rs`, `preset_cache.rs`) plus `visualize_modal.rs`, `visualize_presets.rs`, `svg_silhouettes.rs`, `unit_convert.rs`.
   - `hover_card.rs`: Click-through character hover preview card.
@@ -45,6 +47,9 @@ When multiple character tabs are open (up to 3):
   - `shared_servers: HashMap<String, SharedServerState>` (keyed by server host): online `characters` map and `user_ads` cache. Only marks characters offline when the *last* connected tab on that host disconnects.
   - `images: ImageCache` (decoded GPU textures + disk cache metadata).
   - `profiles`, `memos`, `mappings`, `eicon_index`, `ad_coordinator`, `general` settings.
+  - `profile/cache.rs` tracks the 100 most recently used full profiles. A sweep every minute expires entries idle for 30 minutes. `app/frame.rs` protects logged-in characters, selected DM partners, visible or parked profile viewers and active profile comparisons. Evicted profiles load again on demand.
+  - `media/appearance.rs` retains custom portrait URLs and name colors independently. Only a successful profile fetch changes these values. Background writers lock `appearance.lock`, merge the fetched characters into the latest JSON maps and atomically replace each changed file. Running instances read the maps at startup.
+  - Offline characters keep their names, gender, overrides and relationship flags for chat history. Sign-out releases status text. Disconnecting a tab clears shared presence only after the last tab on that server disconnects.
 - **Per-character UI in `app/tabs.rs` and `modals/state.rs`**:
   - Each tab owns its chat controls, sidebar filters, spoiler and embed visibility, and conversation upload queue. The active tab's dialogs live in `ModalStates.character`. Switching tabs parks those dialogs on the outgoing tab and restores the incoming tab's drafts. Settings, backup jobs and update checks stay shared.
   - Use the stable tab ID for widget state, tray actions and asynchronous dialog results. Reordering preserves this ID and logout replaces it. The feed cache keeps only the active view.
@@ -59,8 +64,18 @@ When multiple character tabs are open (up to 3):
 3. `app/events/results.rs` drains the queue during `tick_sessions`. Capture the initiating tab ID before launching character-specific work and look it up again on completion. A closed tab must never redirect a result to another character.
 4. Per-tab WebSocket events still go through `ChatSession::tick`. The frame loop dispatches notifications, updates the window title, and renders the active character.
 
+## Tracking down BBCode rendering differences
+
+Start with the smallest failing example and the parser mode used by the view. Chat and profiles accept different tags. Check the parsed nodes in `fchat-bbcode` before changing layout.
+
+- `bbcode/inline_layout.rs` applies inline styles and splits explicit newlines. Hover cards and dropdown titles also use this step.
+- `bbcode/render/document.rs` prepares logical lines, inherited block styles, icon heights and source-order IDs for dropdowns and spoilers. Hidden descendants keep their IDs. Chat can cache this structure across frames.
+- `bbcode/render/mod.rs` draws every level with the same line loop. It applies the current width, theme and action-message styling at draw time. `rows.rs` measures mixed text and icon rows. `blocks.rs` draws containers and dropdown headers. `widgets.rs` and `eicons.rs` handle individual interactive elements.
+- For style or line breaks, assert against `PreparedText` in `bbcode/render/tests.rs`. For clipping, alignment or interaction, use the headless egui harness there to check painted shapes or selection rectangles at the affected width.
+
 ## Key Invariants & Gotchas
 
+- **Modal layout convention (`modals/surface.rs`)**: Standard modals (`show_centered_modal`) center their title horizontally in the top header bar alongside the `✕` close button. Modals with **2 sections** use `show_centered_modal_tabs` to place a centered segmented tab bar directly in the top header bar (Ads, EIcon Picker, Channel Browser, Recent Conversations). Modals with **3 or more sections** use a left-sidebar navigation layout (Settings, Backup Center).
 - **General preferences (`settings/preferences.rs`)**: `Preferences` tracks mutable access. Pass read-only views a `&GeneralSettings` so normal repaints skip change detection. The end-of-frame autosave compares potentially edited settings with the last successful save and writes JSON only for real changes. Quit and restart flush pending edits.
 - **Click-through hover cards (`hover_card.rs`)**: `egui::Area::interactable(false)` and `Ui::new(Order::Tooltip)` still register `WidgetRect`s that can swallow clicks or cause hover-blinking. Keep hover cards painted purely via `ctx.layer_painter(LayerId::new(Order::Tooltip, ...))`.
 - **Inline BBCode layout (`bbcode/inline_layout.rs`)**: Consecutive inline styled runs (`[b]`, `[i]`, `[color]`, etc.) must be batched into a single `LayoutJob` so closing tags never cause spurious line breaks while preserving drag-select BBCode reconstruction.

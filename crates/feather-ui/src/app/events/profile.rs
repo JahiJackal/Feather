@@ -2,9 +2,7 @@ use crate::app::events::BgResult;
 use crate::app::tabs::AppTab;
 use crate::app::FeatherApp;
 use crate::modals::ActiveModal;
-use fchat_protocol::{
-    extract_custom_name_color, extract_safe_custom_portrait_url, CharacterProfile,
-};
+use fchat_protocol::CharacterProfile;
 
 impl FeatherApp {
     pub(in crate::app) fn fetch_profile(&mut self, name: String) {
@@ -87,7 +85,7 @@ impl FeatherApp {
             self.modals.return_to_modal = None;
         }
         self.modals.active = ActiveModal::ProfileViewer;
-        if !self.profiles.contains_key(&name.to_lowercase()) {
+        if self.profiles.get(&name.to_lowercase()).is_none() {
             self.fetch_profile(name);
         }
     }
@@ -95,18 +93,17 @@ impl FeatherApp {
     pub(super) fn profile_ok(&mut self, prof: CharacterProfile) {
         let low = prof.name.to_lowercase();
         self.loading_profiles.remove(&low);
-        let portrait = extract_safe_custom_portrait_url(&prof.description);
-        self.images.set_portrait_override(&prof.name, portrait);
-        let custom_color = extract_custom_name_color(&prof.description);
-        self.images
-            .set_name_color_override(&prof.name, custom_color);
+        self.images.remember_appearance(&prof.name, &prof.description);
         if prof.id > 0 {
             self.memos.insert(
                 low.clone(),
                 (prof.id, prof.memo.clone().unwrap_or_default()),
             );
         }
-        self.profiles.insert(low, prof);
+        // A successful fetch may be repeated after eviction. Keep failed
+        // auto-fetches suppressed to avoid retrying on every DM frame.
+        self.auto_fetched_profiles.remove(&low);
+        self.profiles.insert(prof);
     }
 
     pub(super) fn profile_err(&mut self, name: String, error: String) {

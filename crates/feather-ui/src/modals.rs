@@ -2,7 +2,7 @@ use crate::media::ImageCache;
 use crate::settings::preferences::Preferences;
 use crate::theme::ThemePalette;
 use fchat_core::ChatSession;
-use fchat_protocol::{CharacterProfile, MappingList};
+use fchat_protocol::MappingList;
 use fchat_storage::LogStore;
 use std::collections::{HashMap, HashSet};
 
@@ -15,7 +15,7 @@ mod report;
 pub(crate) mod surface;
 mod user_details;
 mod user_menu;
-pub(crate) use surface::show_centered_modal;
+pub(crate) use surface::{show_centered_modal, show_centered_modal_tabs};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActiveModal {
@@ -68,12 +68,12 @@ pub fn render_modals(
     general: &mut Preferences,
     palette: &ThemePalette,
     images: &mut ImageCache,
-    profiles: &HashMap<String, CharacterProfile>,
+    profiles: &crate::profile::cache::ProfileCache,
     loading_profiles: &HashSet<String>,
     memos: &HashMap<String, (u64, String)>,
     loading_memos: &HashSet<String>,
     mappings: Option<&MappingList>,
-    eicon_index: &[String],
+    eicon_index: &fchat_protocol::EIconIndex,
     eicon_syncing: bool,
     log_store: &LogStore,
     revealed_spoilers: &mut HashSet<String>,
@@ -175,9 +175,9 @@ pub fn render_modals(
                 &mut actions,
             );
         }
-        ActiveModal::AdCenter => {
+        ActiveModal::AdCenter | ActiveModal::AdLauncher => {
             if let Some(sess) = session {
-                crate::ads::show_ad_center(
+                crate::ads::show_ads_modal(
                     ctx,
                     modals,
                     sess,
@@ -187,11 +187,6 @@ pub fn render_modals(
                     revealed_spoilers,
                     &mut actions,
                 );
-            }
-        }
-        ActiveModal::AdLauncher => {
-            if let Some(sess) = session {
-                crate::ads::show_ad_launcher(ctx, modals, sess, palette);
             }
         }
         ActiveModal::StatusSwitcher => {

@@ -76,7 +76,7 @@ pub struct CharacterDialogs {
     // Channel browser
     pub chan_tab_private: bool,
     pub chan_filter: String,
-    pub chan_sort_count: bool,
+    pub chan_next_refresh: Option<std::time::Instant>,
     pub new_room_name: String,
 
     // Character search

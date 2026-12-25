@@ -1,13 +1,14 @@
+mod appearance;
+mod decode;
 mod external;
 pub(crate) mod player;
 mod video;
+
+use decode::decode_image_bytes;
 use egui::{ColorImage, TextureHandle, TextureOptions};
 use external::fetch_and_decode_media;
 use fchat_protocol::CharacterColor;
-use image::codecs::gif::GifDecoder;
-use image::{AnimationDecoder, ImageReader};
 use std::collections::{HashMap, HashSet};
-use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -15,7 +16,6 @@ use tokio::sync::{mpsc, Semaphore};
 
 const MAX_MEDIA_BYTES: usize = 25 * 1024 * 1024; // 25 MB safety cap
 const MAX_EMBED_DIM: u32 = 2048;
-const MAX_EMBED_ANIM_DIM: u32 = 720;
 const MAX_GALLERY_DIM: u32 = 2048;
 
 const MAX_RAM_TEXTURES: usize = 2400;
@@ -192,7 +192,7 @@ pub fn profile_avatar_display_size(tex_size: [u32; 2], base_width: f32) -> egui:
 /// - F-List avatars & eicons are cached on disk with stale-while-revalidate (`ETag` / `Last-Modified`),
 ///   so restarts and room switches load profile pics instantaneously while still picking up avatar updates.
 /// - Horizon/Rising custom portraits (`[url=...]Horizon Portrait[/url]`, including animated GIFs & videos)
-///   are mapped via `portrait_overrides` and fall back seamlessly to the standard F-List avatar while loading or on error.
+///   are mapped via `appearance` and fall back seamlessly to the standard F-List avatar while loading or on error.
 /// - External chat link previews (images, animated GIFs, MP4/WebM/MOV via `ffmpeg`) stay RAM-only.
 pub struct ImageCache {
     http: reqwest::Client,
@@ -206,8 +206,7 @@ pub struct ImageCache {
     pending_fetches: HashMap<String, u32>,
     current_fetch_priority: u32,
     failed_until: HashMap<String, FailedPreview>,
-    portrait_overrides: HashMap<String, String>,
-    name_color_overrides: HashMap<String, CharacterColor>,
+    appearance: appearance::Appearance,
     show_custom_portraits: bool,
     show_custom_name_colors: bool,
     current_frame: u64,
@@ -219,18 +218,7 @@ pub struct ImageCache {
 impl ImageCache {
     pub fn new(http: reqwest::Client, rt: tokio::runtime::Handle, cache_dir: PathBuf) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
-        // Load persisted Horizon/Rising portrait URL overrides from disk for instant startup
-        let overrides_path = cache_dir.join("portrait_overrides.json");
-        let portrait_overrides: HashMap<String, String> = std::fs::read_to_string(&overrides_path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
-        let color_overrides_path = cache_dir.join("name_color_overrides.json");
-        let name_color_overrides: HashMap<String, CharacterColor> =
-            std::fs::read_to_string(&color_overrides_path)
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or_default();
+        let appearance = appearance::Appearance::load(&cache_dir);
 
         // Prune oldest cached avatar/eicon files on startup in the background
         let avatars_dir = cache_dir.join("avatars");
@@ -251,8 +239,7 @@ impl ImageCache {
             pending_fetches: HashMap::new(),
             current_fetch_priority: DEFAULT_FETCH_PRIORITY,
             failed_until: HashMap::new(),
-            portrait_overrides,
-            name_color_overrides,
+            appearance,
             show_custom_portraits: true,
             show_custom_name_colors: true,
             current_frame: 1,
@@ -281,51 +268,12 @@ impl ImageCache {
         self.current_fetch_priority = DEFAULT_FETCH_PRIORITY;
     }
 
-    /// Update (or clear) a character's Horizon/Rising custom portrait URL and persist to disk.
-    pub fn set_portrait_override(&mut self, character_name: &str, url: Option<String>) {
-        let key = character_name.to_lowercase();
-        let changed = match url {
-            Some(u) => {
-                self.portrait_overrides.insert(key, u.clone()).as_deref() != Some(u.as_str())
-            }
-            None => self.portrait_overrides.remove(&key).is_some(),
-        };
-        if changed {
-            let path = self.cache_dir.join("portrait_overrides.json");
-            if let Ok(json) = serde_json::to_string(&self.portrait_overrides) {
-                self.rt.spawn_blocking(move || {
-                    write_atomic_bytes(&path, json.as_bytes());
-                });
-            }
-        }
-    }
-
-    /// Update (or clear) a character's Horizon custom name color and persist to disk.
-    pub fn set_name_color_override(&mut self, character_name: &str, color: Option<CharacterColor>) {
-        let key = character_name.to_lowercase();
-        let changed = match color.filter(|&c| c != CharacterColor::None) {
-            Some(c) => self.name_color_overrides.insert(key, c) != Some(c),
-            None => self.name_color_overrides.remove(&key).is_some(),
-        };
-        if changed {
-            let path = self.cache_dir.join("name_color_overrides.json");
-            if let Ok(json) = serde_json::to_string(&self.name_color_overrides) {
-                self.rt.spawn_blocking(move || {
-                    write_atomic_bytes(&path, json.as_bytes());
-                });
-            }
-        }
-    }
-
     /// Look up a cached Horizon custom name color for a character (returns `None` if disabled).
     pub fn effective_name_color_override(&self, character_name: &str) -> Option<CharacterColor> {
         if !self.show_custom_name_colors {
             return None;
         }
-        self.name_color_overrides
-            .get(&character_name.to_lowercase())
-            .copied()
-            .filter(|&c| c != CharacterColor::None)
+        self.appearance.color(character_name)
     }
 
     /// Get or load a character's avatar, automatically honoring their Horizon/Rising custom portrait
@@ -337,11 +285,7 @@ impl ImageCache {
         character_name: &str,
     ) -> Option<(TextureHandle, [u32; 2])> {
         if self.show_custom_portraits {
-            let custom_url = self
-                .portrait_overrides
-                .get(&character_name.to_lowercase())
-                .cloned();
-            if let Some(url) = custom_url {
+            if let Some(url) = self.appearance.portrait(character_name) {
                 if let MediaStatus::Ready { texture, size, .. } = self.get_or_load_media(ctx, &url)
                 {
                     return Some((texture, size));
@@ -678,6 +622,7 @@ struct DiskCacheTarget {
     file_path: PathBuf,
     meta_path: PathBuf,
     revalidate_after: Duration,
+    max_dim: u32,
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -723,11 +668,13 @@ fn sanitize_cache_filename(raw: &str) -> String {
 }
 
 fn disk_cache_target(cache_root: &Path, url: &str) -> Option<DiskCacheTarget> {
-    let (subdir, rest, revalidate_after) =
+    // Leave headroom for high-DPI tiles and profile portraits. Keep the
+    // original compressed file on disk for future decodes.
+    let (subdir, rest, revalidate_after, max_dim) =
         if let Some(rest) = url.strip_prefix("https://static.f-list.net/images/avatar/") {
-            ("avatars", rest, AVATAR_REVALIDATE_AGE)
+            ("avatars", rest, AVATAR_REVALIDATE_AGE, 512)
         } else if let Some(rest) = url.strip_prefix("https://static.f-list.net/images/eicon/") {
-            ("eicons", rest, EICON_REVALIDATE_AGE)
+            ("eicons", rest, EICON_REVALIDATE_AGE, 128)
         } else {
             return None;
         };
@@ -740,6 +687,7 @@ fn disk_cache_target(cache_root: &Path, url: &str) -> Option<DiskCacheTarget> {
         file_path,
         meta_path,
         revalidate_after,
+        max_dim,
     })
 }
 
@@ -865,7 +813,7 @@ async fn load_with_disk_cache(
     let mut served_from_disk = false;
     if let Some(bytes) = disk_bytes {
         if !bytes.is_empty() {
-            if let Ok((frames, size)) = decode_image_bytes(bytes, is_gif_hint, MAX_EMBED_DIM).await
+            if let Ok((frames, size)) = decode_image_bytes(bytes, is_gif_hint, target.max_dim).await
             {
                 let stale = {
                     let t = target.clone();
@@ -940,8 +888,7 @@ async fn load_with_disk_cache(
 
             match resp.bytes().await {
                 Ok(raw) if !raw.is_empty() && raw.len() <= MAX_MEDIA_BYTES => {
-                    let bytes = raw.to_vec();
-                    let bytes_for_disk = bytes.clone();
+                    let bytes_for_disk = raw.clone();
                     let fp = target.file_path.clone();
                     let mp = target.meta_path.clone();
                     let _ = tokio::task::spawn_blocking(move || {
@@ -951,7 +898,7 @@ async fn load_with_disk_cache(
                     .await;
 
                     if let Ok((frames, size)) =
-                        decode_image_bytes(bytes, is_gif_hint || ct_is_gif, MAX_EMBED_DIM).await
+                        decode_image_bytes(raw, is_gif_hint || ct_is_gif, target.max_dim).await
                     {
                         let _ = tx.send(LoadResult::Ok {
                             url: url.to_string(),
@@ -998,74 +945,6 @@ async fn load_with_disk_cache(
     ctx.request_repaint();
 }
 
-async fn decode_image_bytes(
-    bytes: Vec<u8>,
-    is_gif_hint: bool,
-    max_dim: u32,
-) -> Result<(Vec<DecodedFrame>, [u32; 2]), String> {
-    let is_gif = is_gif_hint || bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a");
-    tokio::task::spawn_blocking(move || -> Result<(Vec<DecodedFrame>, [u32; 2]), String> {
-        if is_gif {
-            if let Ok(decoder) = GifDecoder::new(Cursor::new(&bytes)) {
-                if let Ok(raw_frames) = decoder.into_frames().collect_frames() {
-                    let frame_max_dim = if raw_frames.len() > 1 {
-                        max_dim.min(MAX_EMBED_ANIM_DIM)
-                    } else {
-                        max_dim
-                    };
-                    let mut out = Vec::with_capacity(raw_frames.len().min(60));
-                    let mut dims = [0u32; 2];
-                    for frame in raw_frames.into_iter().take(60) {
-                        let (num, den) = frame.delay().numer_denom_ms();
-                        let ms = if den == 0 { 100 } else { (num / den).max(40) };
-                        let buf = frame.into_buffer();
-                        let mut dyn_img = image::DynamicImage::ImageRgba8(buf);
-                        if dyn_img.width() > frame_max_dim || dyn_img.height() > frame_max_dim {
-                            dyn_img = dyn_img.thumbnail(frame_max_dim, frame_max_dim);
-                        }
-                        let rgba = dyn_img.to_rgba8();
-                        dims = [rgba.width(), rgba.height()];
-                        let img = ColorImage::from_rgba_unmultiplied(
-                            [rgba.width() as usize, rgba.height() as usize],
-                            rgba.as_raw(),
-                        );
-                        out.push(DecodedFrame {
-                            image: img,
-                            delay: Duration::from_millis(ms as u64),
-                        });
-                    }
-                    if !out.is_empty() {
-                        return Ok((out, dims));
-                    }
-                }
-            }
-        }
-        let mut dyn_img = ImageReader::new(Cursor::new(&bytes))
-            .with_guessed_format()
-            .map_err(|e| e.to_string())?
-            .decode()
-            .map_err(|e| e.to_string())?;
-        if dyn_img.width() > max_dim || dyn_img.height() > max_dim {
-            dyn_img = dyn_img.resize(max_dim, max_dim, image::imageops::FilterType::Lanczos3);
-        }
-        let rgba = dyn_img.to_rgba8();
-        let dims = [rgba.width(), rgba.height()];
-        let img = ColorImage::from_rgba_unmultiplied(
-            [rgba.width() as usize, rgba.height() as usize],
-            rgba.as_raw(),
-        );
-        Ok((
-            vec![DecodedFrame {
-                image: img,
-                delay: Duration::from_millis(100),
-            }],
-            dims,
-        ))
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1078,11 +957,13 @@ mod tests {
             "https://static.f-list.net/images/avatar/test%20user.png",
         )
         .expect("avatar cached");
+        assert_eq!(av.max_dim, 512);
         assert!(av.file_path.starts_with(root.join("avatars")));
         assert!(!av.file_path.to_string_lossy().contains(".."));
 
         let ei = disk_cache_target(root, "https://static.f-list.net/images/eicon/my_icon.gif")
             .expect("eicon cached");
+        assert_eq!(ei.max_dim, 128);
         assert!(ei.file_path.starts_with(root.join("eicons")));
 
         assert!(disk_cache_target(root, "https://example.com/random.png").is_none());

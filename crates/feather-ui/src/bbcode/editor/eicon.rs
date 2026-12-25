@@ -36,7 +36,7 @@ pub fn append_mosaic(
     code: &str,
 ) {
     edit_draft(modals, session, |id, draft| {
-        if !draft.is_empty() && !draft.ends_with('\n') {
+        if !draft.ends_with('\n') {
             draft.push('\n');
         }
         draft.push_str(code);
@@ -109,7 +109,12 @@ mod tests {
         let mut modals = ModalStates::default();
         let id = modals.widget_id(STATUS_INPUT_ID);
         let code = "[eicon]a[/eicon]\n[eicon]b[/eicon]";
-        for (draft, prefix) in [("", ""), ("🌙abc", "🌙abc\n"), ("abc\n", "abc\n")] {
+        for (draft, prefix) in [
+            ("", "\n"),
+            ("\n", "\n"),
+            ("🌙abc", "🌙abc\n"),
+            ("abc\n", "abc\n"),
+        ] {
             modals.active = ActiveModal::StatusSwitcher;
             modals.status_msg_draft = draft.into();
             let mut state = egui::text_edit::TextEditState::default();

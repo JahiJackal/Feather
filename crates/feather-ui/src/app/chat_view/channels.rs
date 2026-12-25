@@ -8,7 +8,6 @@ use crate::sidebar_list::{
 };
 use egui::{RichText, Vec2};
 use fchat_core::UnreadState;
-use fchat_protocol::ClientCommand;
 use fchat_storage::ChannelGroup;
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -50,8 +49,7 @@ impl ChatView<'_> {
                 )
                 .clicked()
                 {
-                    sess.send_protocol(ClientCommand::Cha);
-                    sess.send_protocol(ClientCommand::Ors);
+                    modals.chan_next_refresh = None;
                     modals.active = ActiveModal::ChannelBrowser;
                 }
                 if header_icon_button(

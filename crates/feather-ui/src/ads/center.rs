@@ -9,7 +9,7 @@ use crate::bbcode::editor::eicon;
 use crate::bbcode_render::{render_bbcode, BBCodeRenderCtx};
 use crate::fonts::bold_font_family;
 use crate::media::ImageCache;
-use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
+use crate::modals::{ModalAction, ModalStates};
 use crate::theme::ThemePalette;
 use egui::{Color32, CornerRadius, RichText, ScrollArea, Stroke, Vec2};
 use fchat_bbcode::{truncate_bbcode_safe, BBCodeParser};
@@ -34,8 +34,8 @@ fn parse_tags(raw: &str) -> Vec<String> {
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn show_ad_center(
-    ctx: &egui::Context,
+pub(super) fn render_ad_center_tab(
+    ui: &mut egui::Ui,
     modals: &mut ModalStates,
     sess: &mut ChatSession,
     general: &mut Preferences,
@@ -44,6 +44,7 @@ pub fn show_ad_center(
     revealed_spoilers: &mut HashSet<String>,
     actions: &mut Vec<ModalAction>,
 ) {
+    let ctx = ui.ctx().clone();
     // Auto-select first ad if none is selected yet and ads exist
     if modals.ad_edit_id.is_none() {
         if let Some(first) = sess.char_settings.ads.first() {
@@ -53,7 +54,6 @@ pub fn show_ad_center(
         }
     }
 
-    let mut open = true;
     let mut filter_text = ctx.data(|d| {
         d.get_temp::<String>(modals.widget_id(AD_FILTER_ID))
             .unwrap_or_default()
@@ -64,59 +64,34 @@ pub fn show_ad_center(
     });
     let now_secs = ctx.input(|i| i.time);
 
-    let mut open_launcher = false;
     let bb_parser = BBCodeParser::chat().with_disallowed(general.disallowed_tags.clone());
     let shared_state = sess.shared.clone();
     let chars = shared_state.characters_read();
 
-    let screen = ctx.screen_rect();
-    let modal_w = (screen.width() * 0.88).clamp(740.0, 1080.0).min(screen.width() - 32.0);
-    let modal_h = (screen.height() * 0.86).clamp(560.0, 780.0).min(screen.height() - 32.0);
+    // ─── TOP ACTION BAR ─────────────────────────────────────────
+    ui.horizontal(|ui| {
+        if ui
+            .add(
+                egui::Button::new(RichText::new("+ New Ad").strong().color(Color32::WHITE))
+                    .fill(palette.accent)
+                    .corner_radius(CornerRadius::same(6)),
+            )
+            .clicked()
+        {
+            let id = Uuid::new_v4().to_string();
+            sess.char_settings.ads.push(AdEntry {
+                id: id.clone(),
+                disabled: false,
+                tags: vec!["default".into()],
+                content: String::new(),
+            });
+            modals.ad_edit_id = Some(id);
+            modals.ad_edit_tags = "default".into();
+            modals.ad_edit_content.clear();
+            sess.save_char_settings();
+        }
 
-    show_centered_modal(
-        ctx,
-        "ad_center",
-        format!("Ad Center — {}", sess.own_character),
-        [modal_w, modal_h],
-        palette,
-        &mut open,
-        |ui| {
-            // ─── TOP ACTION BAR ─────────────────────────────────────────
-            ui.horizontal(|ui| {
-                if ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new("+ New Ad").strong().color(Color32::WHITE),
-                        )
-                        .fill(palette.accent)
-                        .corner_radius(CornerRadius::same(6)),
-                    )
-                    .clicked()
-                {
-                    let id = Uuid::new_v4().to_string();
-                    sess.char_settings.ads.push(AdEntry {
-                        id: id.clone(),
-                        disabled: false,
-                        tags: vec!["default".into()],
-                        content: String::new(),
-                    });
-                    modals.ad_edit_id = Some(id);
-                    modals.ad_edit_tags = "default".into();
-                    modals.ad_edit_content.clear();
-                    sess.save_char_settings();
-                }
-
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("🚀 Open Ad Launcher").strong())
-                            .corner_radius(CornerRadius::same(6)),
-                    )
-                    .clicked()
-                {
-                    open_launcher = true;
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if sess.has_active_ads() {
                         let green = Color32::from_rgb(72, 196, 120);
                         egui::Frame::new()
@@ -601,12 +576,10 @@ pub fn show_ad_center(
                                                 });
                                         });
                                 }
-                            });
-                    },
-                );
-            });
-        },
-    );
+                        });
+                },
+            );
+        });
 
     drop(chars);
 
@@ -614,10 +587,4 @@ pub fn show_ad_center(
         d.insert_temp(modals.widget_id(AD_FILTER_ID), filter_text);
         d.insert_temp(modals.widget_id(AD_SAVED_UNTIL_ID), saved_until);
     });
-
-    if open_launcher {
-        modals.active = ActiveModal::AdLauncher;
-    } else if !open {
-        modals.active = ActiveModal::None;
-    }
 }

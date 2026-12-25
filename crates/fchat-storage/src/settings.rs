@@ -1,3 +1,5 @@
+mod eicons;
+
 use crate::safe_path_component;
 use fchat_protocol::ChannelMode;
 use serde::{Deserialize, Serialize};
@@ -535,6 +537,16 @@ pub struct GeneralSettings {
     pub dismissed_update_version: Option<String>,
     pub auto_backup: AutoBackupSettings,
     pub custom_visualiser_presets: Vec<CustomVisualiserPreset>,
+    /// Last-clicked F-List site notification & note counts per account (lowercased account name),
+    /// so the sidebar Bell/Mail buttons only shine when the count changes since last clicked.
+    pub acknowledged_site_counts: BTreeMap<String, AcknowledgedSiteCounts>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct AcknowledgedSiteCounts {
+    pub notifications: Option<usize>,
+    pub notes: Option<usize>,
 }
 
 impl Default for GeneralSettings {
@@ -596,6 +608,7 @@ impl Default for GeneralSettings {
             dismissed_update_version: None,
             auto_backup: AutoBackupSettings::default(),
             custom_visualiser_presets: Vec::new(),
+            acknowledged_site_counts: BTreeMap::new(),
         }
     }
 }
@@ -646,6 +659,39 @@ impl GeneralSettings {
         self.vanished_users
             .retain(|u| !u.eq_ignore_ascii_case(name));
         self.vanished_users.len() != before
+    }
+
+    pub fn site_notifications_should_shine(&self, account: &str, count: usize) -> bool {
+        let seen = self
+            .acknowledged_site_counts
+            .get(&account.trim().to_lowercase())
+            .and_then(|c| c.notifications);
+        count > 0 && seen != Some(count)
+    }
+
+    pub fn site_notes_should_shine(&self, account: &str, count: usize) -> bool {
+        let seen = self
+            .acknowledged_site_counts
+            .get(&account.trim().to_lowercase())
+            .and_then(|c| c.notes);
+        count > 0 && seen != Some(count)
+    }
+
+    pub fn acknowledge_site_notifications(&mut self, account: &str, count: usize) {
+        let key = account.trim().to_lowercase();
+        if !key.is_empty() {
+            self.acknowledged_site_counts
+                .entry(key)
+                .or_default()
+                .notifications = Some(count);
+        }
+    }
+
+    pub fn acknowledge_site_notes(&mut self, account: &str, count: usize) {
+        let key = account.trim().to_lowercase();
+        if !key.is_empty() {
+            self.acknowledged_site_counts.entry(key).or_default().notes = Some(count);
+        }
     }
 
     pub fn character_prefix(&self, name: &str) -> Option<&str> {
@@ -923,48 +969,6 @@ impl SettingsStore {
             .join(format!(".cred_{}", safe_path_component(account)));
         let _ = fs::remove_file(path);
     }
-
-    fn eicon_cache_path(&self) -> PathBuf {
-        self.data_dir.join("eicon_index.cache")
-    }
-
-    /// Load the locally cached eicon index (`(as_of_unix_secs, names)`).
-    pub fn load_eicon_cache(&self) -> Option<(i64, Vec<String>)> {
-        let text = fs::read_to_string(self.eicon_cache_path()).ok()?;
-        let mut lines = text.lines();
-        let first = lines.next()?.trim();
-        let as_of = first.strip_prefix("# As Of:")?.trim().parse::<i64>().ok()?;
-        let names: Vec<String> = lines
-            .map(|l| l.trim())
-            .filter(|l| !l.is_empty() && !l.starts_with('#'))
-            .map(String::from)
-            .collect();
-        if names.is_empty() || as_of <= 0 {
-            return None;
-        }
-        Some((as_of, names))
-    }
-
-    /// Persist the eicon index and its `# As Of:` server timestamp to disk.
-    pub fn save_eicon_cache(&self, as_of: i64, names: &[String]) {
-        if names.is_empty() || as_of <= 0 {
-            return;
-        }
-        let _ = fs::create_dir_all(&self.data_dir);
-        let path = self.eicon_cache_path();
-        let tmp_path = self.data_dir.join("eicon_index.cache.tmp");
-        let mut buf = String::with_capacity(32 + names.len() * 14);
-        buf.push_str("# As Of: ");
-        buf.push_str(&as_of.to_string());
-        buf.push('\n');
-        for name in names {
-            buf.push_str(name);
-            buf.push('\n');
-        }
-        if fs::write(&tmp_path, buf).is_ok() {
-            let _ = fs::rename(&tmp_path, &path);
-        }
-    }
 }
 
 #[cfg(test)]
@@ -1034,5 +1038,36 @@ mod tests {
         let never = MediaEmbedPolicy::Never;
         assert!(!never.allows_by_default(true, false, true, true));
         assert!(!never.allows_by_default(false, false, true, true));
+    }
+
+    #[test]
+    fn test_acknowledged_site_counts_shine_only_on_change() {
+        let mut general = GeneralSettings::default();
+        // Zero never shines; unacknowledged non-zero shines.
+        assert!(!general.site_notifications_should_shine("AliceAcct", 0));
+        assert!(general.site_notifications_should_shine("AliceAcct", 5));
+        assert!(!general.site_notes_should_shine("AliceAcct", 0));
+        assert!(general.site_notes_should_shine("AliceAcct", 2));
+
+        // Clicking acknowledges the current count (case-insensitive per account).
+        general.acknowledge_site_notifications("AliceAcct", 5);
+        general.acknowledge_site_notes("AliceAcct", 2);
+        assert!(!general.site_notifications_should_shine("aliceacct", 5));
+        assert!(!general.site_notes_should_shine("aliceacct", 2));
+        // Other accounts remain independent.
+        assert!(general.site_notifications_should_shine("BobAcct", 5));
+
+        // Any change in non-zero count shines again; dropping to 0 stays quiet.
+        assert!(general.site_notifications_should_shine("AliceAcct", 6));
+        assert!(general.site_notifications_should_shine("AliceAcct", 4));
+        assert!(!general.site_notifications_should_shine("AliceAcct", 0));
+        assert!(general.site_notes_should_shine("AliceAcct", 3));
+
+        // Persists across JSON serialization.
+        let json = serde_json::to_string(&general).unwrap();
+        let loaded: GeneralSettings = serde_json::from_str(&json).unwrap();
+        assert!(!loaded.site_notifications_should_shine("AliceAcct", 5));
+        assert!(!loaded.site_notes_should_shine("AliceAcct", 2));
+        assert!(loaded.site_notifications_should_shine("AliceAcct", 6));
     }
 }

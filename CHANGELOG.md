@@ -4,6 +4,33 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.10.1] - 2026-12-25
+
+### Added
+- **Pinned Eicon Drag Reordering**: Hold and drag pinned eicons in the EIcon Picker to reorder them within per-character and global pin groups, with a floating preview and insertion bar.
+- **Account-Aware F-List Notification & Note Indicators**: Clicking the sidebar Notifications or Notes button remembers the current count per account and only highlights the button again when the count changes.
+- **Floating Channel Member Controls**: Replaced the bottom member filter bar with a top floating search pill, circular sort/filter button, and Visualiser-inspired translucent glass sort & filter overlay.
+
+### Changed
+- **Unified Ads Modal & Ad-Only Targets**: Combined Ad Launcher and Ad Center into a single 2-tab dialog (`Ad Launcher` | `Ad Center`), and filtered Target Channels to show only channels where RP ads are allowed.
+- **Consistent Modal Headers & Tabs**: Centered titles across all standard modals and standardized 2-section dialogs (Ads, EIcon Picker, Channel Browser, Recent Conversations, Character Search) onto a shared top-header segmented tab bar.
+- **Character Search Results Layout**: Removed the redundant Search Again button, moved the name/status filter (left) and Looking Only toggle (right) to a pinned bottom bar, and centered the results summary and section dividers.
+- **Channel Browser Auto-Refresh & Sorting**: Refreshes official channels and open rooms on open and every 60 seconds while visible, sorts both lists by descending user count, and centers the filter input.
+- **Eicon Mosaic Alignment**: Mosaics now always skip the first line (even on an empty draft) so rows stay aligned in clients that render the sender's name inline.
+- **Visualiser Penis Mode Defaults**: Opening or switching to Penis mode (and Auto-Pick for phallic shapes) now selects only the 2 L bottle as the built-in reference while keeping the personal "You" comparison available.
+- **Core & Asset Modularization**: Split `session.rs` into focused submodules under `fchat-core/src/session/`, extracted all 25 Visualiser silhouettes into standalone `.svg` files under `assets/silhouettes/`, and unified BBCode rendering under `bbcode/render/`.
+
+### Fixed
+- **BBCode Layout, Spoilers & Emoji Copy**: Styled BBCode blocks now start cleanly on separate lines, opening nested dropdowns preserves revealed spoiler IDs, and copying mixed text/emoji preserves the full text run.
+- **Modal Footer Clipping**: Fixed bottom button clipping in the Channel Browser (including at larger font sizes) and Ad Launcher footers.
+- **Session Reconnect & PM Status Cards**: Queued outgoing messages now pause during reconnects instead of dropping, explicit disconnects clear pending sends, and consecutive duplicate PM status cards are properly suppressed.
+- **Profile Appearance Persistence**: Custom portraits and name colors survive profile cache eviction, and multiple updated instances merge saved appearance changes instead of overwriting unrelated characters.
+
+### Performance
+- **Packed Eicon Index**: Significantly reduced eicon index and search memory; background sync shares the current index and applies small deltas without copying every name.
+- **Bounded Animated GIF & Image Decoding**: Animated GIF previews stop decoding after 60 frames, and bounded image decoding reduces peak memory spikes.
+- **Idle Profile & Offline Status Eviction**: Full cached profiles expire after 30 idle minutes (capped at 100 profiles with active views protected), and offline characters release status text while keeping their identity and relationships.
+
 ## [0.10.0] - 2026-12-25
 
 ### Added

@@ -204,6 +204,27 @@ impl FeatherApp {
         palette
     }
 
+    fn sweep_profiles(&mut self) {
+        let now = Instant::now();
+        if !self.profiles.due(now) {
+            return;
+        }
+        let mut protected = std::collections::HashSet::new();
+        crate::profile::cache::protect_dialogs(&self.modals.character, &mut protected);
+        for tab in &self.tabs {
+            if let Some(dialogs) = &tab.parked {
+                crate::profile::cache::protect_dialogs(dialogs, &mut protected);
+            }
+            if let TabMode::Connected(session) = &tab.mode {
+                protected.insert(session.own_character.to_lowercase());
+                if let Some(partner) = &session.active_conversation().partner {
+                    protected.insert(partner.to_lowercase());
+                }
+            }
+        }
+        self.profiles.sweep(now, &protected);
+    }
+
     pub(super) fn tick_sessions(&mut self, ctx: &egui::Context) {
         // Auto-login on first frame if configured
         if !self.auto_login_triggered {
@@ -227,6 +248,7 @@ impl FeatherApp {
             .set_show_custom_name_colors(self.general.show_custom_name_colors);
         self.images.poll(ctx);
         self.poll_background(ctx);
+        self.sweep_profiles();
         // Poll active image uploads and insert completed links into target conversations
         self.test_uploader.poll();
         self.modals.uploader_test_busy = self.test_uploader.has_active_test();
@@ -236,12 +258,12 @@ impl FeatherApp {
         for tab in &mut self.tabs {
             tab.poll_uploads();
         }
-        // Auto-fetch active DM partner's profile once per session so their Horizon Portrait & memo appear automatically
+        // Reload an evicted DM profile on demand.
         if let Some(TabMode::Connected(sess)) = self.tabs.get(self.active_tab_idx).map(|t| &t.mode)
         {
             if let Some(partner) = sess.active_conversation().partner.clone() {
                 let low = partner.to_lowercase();
-                if !self.profiles.contains_key(&low)
+                if self.profiles.get(&low).is_none()
                     && !self.loading_profiles.contains(&low)
                     && self.auto_fetched_profiles.insert(low)
                 {

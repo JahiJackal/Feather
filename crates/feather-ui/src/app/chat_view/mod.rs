@@ -14,6 +14,7 @@ mod console;
 mod conversation;
 mod dm_header;
 mod header;
+mod member_controls;
 mod members;
 mod private;
 mod sidebar;

@@ -1,5 +1,5 @@
 use crate::media::{add_avatar_image, ImageCache};
-use crate::modals::{show_centered_modal, ActiveModal, ModalStates};
+use crate::modals::{show_centered_modal_tabs, ActiveModal, ModalStates};
 use crate::theme::{status_glyph, ThemePalette};
 use egui::{RichText, ScrollArea};
 use fchat_core::{channel_conv_key, ChatSession};
@@ -23,26 +23,19 @@ pub(super) fn show_recent_conversations(
     let recent_pms = sess.char_settings.recent_private.clone();
     let recent_chans = sess.char_settings.recent_channels.clone();
 
-    show_centered_modal(
+    let mut active_tab = modals.recent_tab.min(1);
+    let pm_lbl = format!("Private Messages ({})", recent_pms.len());
+    let ch_lbl = format!("Channels ({})", recent_chans.len());
+    show_centered_modal_tabs(
         ctx,
         "recent_conversations",
-        "Recent Conversations",
+        &[pm_lbl.as_str(), ch_lbl.as_str()],
+        &mut active_tab,
         [520.0, 480.0],
         palette,
         &mut open,
-        |ui| {
-            ui.horizontal(|ui| {
-                ui.selectable_value(
-                    &mut modals.recent_tab,
-                    0,
-                    format!("Private Messages ({})", recent_pms.len()),
-                );
-                ui.selectable_value(
-                    &mut modals.recent_tab,
-                    1,
-                    format!("Channels ({})", recent_chans.len()),
-                );
-            });
+        |ui, tab_idx, _| {
+            modals.recent_tab = tab_idx;
             ui.add_space(4.0);
             ui.add(
                 egui::TextEdit::singleline(&mut modals.recent_filter)

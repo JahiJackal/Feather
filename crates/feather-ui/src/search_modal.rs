@@ -4,7 +4,7 @@ use crate::bbcode_render::{render_bbcode, BBCodeRenderCtx};
 use crate::fonts::bold_font_family;
 use crate::hover_card::check_character_hover;
 use crate::media::{add_avatar_image, ImageCache};
-use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
+use crate::modals::{show_centered_modal_tabs, ActiveModal, ModalAction, ModalStates};
 use crate::theme::{gender_marker, status_glyph, ThemePalette};
 use egui::{Color32, RichText, ScrollArea, Vec2};
 use fchat_bbcode::BBCodeParser;
@@ -35,53 +35,57 @@ pub fn show_character_search(
     let modal_h = (screen.height() * 0.86).clamp(560.0, 780.0);
 
     let mut open = true;
-    show_centered_modal(
+    let mut active_tab = usize::from(modals.search_show_results);
+    let res_label = if sess.search_in_progress {
+        "Results (Searching...)".to_string()
+    } else {
+        format!("Results ({})", sess.search_results.len())
+    };
+    show_centered_modal_tabs(
         ctx,
         "character_search",
-        "Character Search",
+        &["Search Filters", res_label.as_str()],
+        &mut active_tab,
         [modal_w, modal_h],
         palette,
         &mut open,
-        |ui| {
-            // Top tab strip
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut modals.search_show_results, false, "Search Filters");
-                let res_label = if sess.search_in_progress {
-                    "Results (Searching...)".to_string()
-                } else {
-                    format!("Results ({})", sess.search_results.len())
-                };
-                ui.selectable_value(&mut modals.search_show_results, true, res_label);
+        |ui, tab_idx, _| {
+            modals.search_show_results = tab_idx == 1;
 
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !modals.search_show_results {
-                        let hist_lbl = if general.search_history.is_empty() {
-                            "History".to_string()
-                        } else {
-                            format!("History ({})", general.search_history.len())
-                        };
-                        if ui
-                            .selectable_label(modals.search_show_history, hist_lbl)
-                            .clicked()
-                        {
-                            modals.search_show_history = !modals.search_show_history;
+            // Secondary action strip (History toggle on Filters tab / loading indicator)
+            let show_strip = !modals.search_show_results || mappings.is_none();
+            if show_strip {
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if !modals.search_show_results {
+                            let hist_lbl = if general.search_history.is_empty() {
+                                "History".to_string()
+                            } else {
+                                format!("History ({})", general.search_history.len())
+                            };
+                            if ui
+                                .selectable_label(modals.search_show_history, hist_lbl)
+                                .clicked()
+                            {
+                                modals.search_show_history = !modals.search_show_history;
+                            }
                         }
-                    } else if ui.button("← Search Again").clicked() {
-                        modals.search_show_results = false;
-                    }
-                    if mappings.is_none() {
-                        ui.horizontal(|ui| {
-                            ui.spinner();
-                            ui.label(
-                                RichText::new("Loading F-List filters...")
-                                    .small()
-                                    .color(palette.text_muted),
-                            );
-                        });
-                    }
+                        if mappings.is_none() {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(
+                                    RichText::new("Loading F-List filters...")
+                                        .small()
+                                        .color(palette.text_muted),
+                                );
+                            });
+                        }
+                    });
                 });
-            });
-            ui.separator();
+                ui.add_space(4.0);
+            } else {
+                ui.add_space(4.0);
+            }
 
             let body_h = (modal_h - 148.0).max(320.0);
 
@@ -97,7 +101,6 @@ pub fn show_character_search(
                     images,
                     revealed_spoilers,
                     actions,
-                    body_h,
                 );
             }
         },
@@ -442,7 +445,6 @@ fn render_search_results_view(
     images: &mut ImageCache,
     revealed_spoilers: &mut HashSet<String>,
     actions: &mut Vec<ModalAction>,
-    body_h: f32,
 ) {
     if sess.search_in_progress {
         ui.horizontal(|ui| {
@@ -482,7 +484,7 @@ fn render_search_results_view(
     looking_results.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
     other_results.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
 
-    ui.horizontal(|ui| {
+    ui.vertical_centered(|ui| {
         ui.label(
             RichText::new(format!(
                 "{} Results — {} Looking • {} Others",
@@ -493,14 +495,6 @@ fn render_search_results_view(
             .family(bold_font_family())
             .color(palette.text_primary),
         );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.checkbox(&mut modals.search_looking_only, "Looking only");
-            ui.add(
-                egui::TextEdit::singleline(&mut modals.search_results_filter)
-                    .hint_text("Filter results by name or status...")
-                    .desired_width(220.0),
-            );
-        });
     });
     ui.add_space(4.0);
 
@@ -512,10 +506,12 @@ fn render_search_results_view(
         + ui.spacing().scroll.bar_outer_margin
         + 6.0;
     let results_w = (ui.available_width() - scroll_reserve).max(320.0);
+    let scroll_h = (ui.available_height() - 48.0).max(180.0);
 
     ScrollArea::vertical()
         .id_salt("search_results_scroll")
-        .max_height((body_h - 32.0).max(260.0))
+        .max_height(scroll_h)
+        .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.set_width(results_w);
 
@@ -531,11 +527,11 @@ fn render_search_results_view(
 
             // Section 1: LOOKING — Bigger Friends-style cards with 56px avatars & full BBCode status text
             if !looking_results.is_empty() {
-                ui.label(
-                    RichText::new(format!("LOOKING FOR RP ({})", looking_results.len()))
-                        .small()
-                        .strong()
-                        .color(palette.status_color(Status::Looking)),
+                render_centered_section_divider(
+                    ui,
+                    &format!("LOOKING FOR RP ({})", looking_results.len()),
+                    palette.status_color(Status::Looking),
+                    palette.border,
                 );
                 ui.add_space(4.0);
 
@@ -723,11 +719,11 @@ fn render_search_results_view(
                 if !looking_results.is_empty() {
                     ui.add_space(8.0);
                 }
-                ui.label(
-                    RichText::new(format!("OTHER STATUSES ({})", other_results.len()))
-                        .small()
-                        .strong()
-                        .color(palette.text_muted),
+                render_centered_section_divider(
+                    ui,
+                    &format!("OTHER STATUSES ({})", other_results.len()),
+                    palette.text_muted,
+                    palette.border,
                 );
                 ui.add_space(3.0);
 
@@ -878,6 +874,26 @@ fn render_search_results_view(
             }
         });
 
+    ui.add_space(4.0);
+    ui.separator();
+    ui.add_space(4.0);
+    let bar_w = ui.available_width();
+    ui.allocate_ui_with_layout(
+        Vec2::new(bar_w, 28.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            let search_w = (bar_w - 135.0).max(180.0);
+            ui.add(
+                egui::TextEdit::singleline(&mut modals.search_results_filter)
+                    .hint_text("Filter results by name or status...")
+                    .desired_width(search_w),
+            );
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.checkbox(&mut modals.search_looking_only, "Looking only");
+            });
+        },
+    );
+
     drop(chars);
     if let Some(target) = open_pm_for {
         let k = sess.ensure_private_conversation(&target);
@@ -885,6 +901,39 @@ fn render_search_results_view(
         modals.return_to_modal = None;
         modals.active = ActiveModal::None;
     }
+}
+
+fn render_centered_section_divider(
+    ui: &mut egui::Ui,
+    text: &str,
+    text_color: Color32,
+    line_color: Color32,
+) {
+    let w = ui.available_width().max(120.0);
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(w, 18.0), egui::Sense::hover());
+    let galley = ui.painter().layout_no_wrap(
+        text.to_string(),
+        egui::FontId::new(11.0, bold_font_family()),
+        text_color,
+    );
+    let tpos = egui::pos2(
+        rect.center().x - galley.size().x * 0.5,
+        rect.center().y - galley.size().y * 0.5,
+    );
+    let y = rect.center().y;
+    let gap = 10.0;
+    let stroke = egui::Stroke::new(1.0_f32, line_color);
+    let left_end = (tpos.x - gap).max(rect.left());
+    let right_start = (tpos.x + galley.size().x + gap).min(rect.right());
+    if left_end > rect.left() + 4.0 {
+        ui.painter()
+            .line_segment([egui::pos2(rect.left(), y), egui::pos2(left_end, y)], stroke);
+    }
+    if rect.right() > right_start + 4.0 {
+        ui.painter()
+            .line_segment([egui::pos2(right_start, y), egui::pos2(rect.right(), y)], stroke);
+    }
+    ui.painter().galley(tpos, galley, text_color);
 }
 
 fn mapping_list_values(map: &MappingList, list_name: &str) -> Vec<String> {

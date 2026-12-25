@@ -15,7 +15,7 @@ impl From<[f32; 2]> for ModalSize {
 }
 
 /// Render an unmovable, viewport-clamped, centered modal overlay with a dimmed backdrop,
-/// header bar (title + ✕ close button), and click-outside-to-close (matching the Profile modal).
+/// top-centered title bar + `✕` close button, and click-outside-to-close.
 pub(crate) fn show_centered_modal(
     ctx: &egui::Context,
     id_salt: &str,
@@ -24,6 +24,142 @@ pub(crate) fn show_centered_modal(
     palette: &ThemePalette,
     open: &mut bool,
     add_contents: impl FnOnce(&mut egui::Ui),
+) {
+    let title_str = title.into();
+    show_centered_modal_shell(
+        ctx,
+        id_salt,
+        size,
+        palette,
+        open,
+        |ui, header_rect| {
+            let galley = ui.painter().layout_no_wrap(
+                title_str,
+                egui::FontId::proportional(15.5),
+                palette.text_primary,
+            );
+            let tpos = egui::pos2(
+                header_rect.center().x - galley.size().x * 0.5,
+                header_rect.center().y - galley.size().y * 0.5,
+            );
+            ui.painter().galley(tpos, galley, palette.text_primary);
+        },
+        |ui, ()| add_contents(ui),
+    );
+}
+
+/// Centered modal with a sleek, symmetrically centered segmented tab bar integrated directly
+/// into the top header row alongside the `✕` close button.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn show_centered_modal_tabs(
+    ctx: &egui::Context,
+    id_salt: &str,
+    tabs: &[&str],
+    active_tab: &mut usize,
+    size: impl Into<ModalSize>,
+    palette: &ThemePalette,
+    open: &mut bool,
+    add_contents: impl FnOnce(&mut egui::Ui, usize, bool),
+) {
+    let initial_tab = (*active_tab).min(tabs.len().saturating_sub(1));
+    let mut final_tab = initial_tab;
+    show_centered_modal_shell(
+        ctx,
+        id_salt,
+        size,
+        palette,
+        open,
+        |ui, header_rect| {
+            let mut tab_idx = initial_tab;
+            let mut tab_changed = false;
+            // Symmetrically centered opposite the ✕ close button on the right.
+            let max_tabs_w = (header_rect.width() - 76.0).max(180.0);
+            let tabs_w = max_tabs_w.min((tabs.len() as f32) * 210.0);
+            let tabs_rect = egui::Rect::from_center_size(
+                header_rect.center(),
+                Vec2::new(tabs_w, header_rect.height()),
+            );
+            let mut tab_ui = ui.new_child(egui::UiBuilder::new().max_rect(tabs_rect));
+            egui::Frame::new()
+                .fill(palette.sidebar_bg)
+                .corner_radius(6.0)
+                .inner_margin(egui::Margin::same(3))
+                .stroke(egui::Stroke::new(1.0_f32, palette.border))
+                .show(&mut tab_ui, |ui| {
+                    ui.set_width((tabs_w - 6.0).max(160.0));
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 3.0;
+                        let n = tabs.len().max(1) as f32;
+                        let seg_w = ((ui.available_width() - 3.0 * (n - 1.0)) / n).max(72.0);
+                        for (idx, lbl) in tabs.iter().enumerate() {
+                            let active = tab_idx == idx;
+                            let (rect, resp) = ui.allocate_exact_size(
+                                Vec2::new(seg_w, 24.0),
+                                egui::Sense::click(),
+                            );
+                            let fill = if active {
+                                palette.panel_bg
+                            } else if resp.hovered() {
+                                Color32::from_rgba_unmultiplied(
+                                    palette.panel_bg.r(),
+                                    palette.panel_bg.g(),
+                                    palette.panel_bg.b(),
+                                    130,
+                                )
+                            } else {
+                                Color32::TRANSPARENT
+                            };
+                            if fill != Color32::TRANSPARENT {
+                                ui.painter().rect_filled(rect, 4.0, fill);
+                            }
+                            if active {
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    4.0,
+                                    egui::Stroke::new(1.0_f32, palette.border),
+                                    egui::StrokeKind::Inside,
+                                );
+                            }
+                            let text_col = if active || resp.hovered() {
+                                palette.text_primary
+                            } else {
+                                palette.text_muted
+                            };
+                            let galley = ui.painter().layout_no_wrap(
+                                (*lbl).to_string(),
+                                egui::FontId::proportional(13.0),
+                                text_col,
+                            );
+                            let tpos = egui::pos2(
+                                rect.center().x - galley.size().x * 0.5,
+                                rect.center().y - galley.size().y * 0.5,
+                            );
+                            ui.painter().galley(tpos, galley, text_col);
+                            if resp.clicked() && !active {
+                                tab_idx = idx;
+                                tab_changed = true;
+                            }
+                        }
+                    });
+                });
+            (tab_idx, tab_changed)
+        },
+        |ui, (tab_idx, tab_changed)| {
+            final_tab = tab_idx;
+            add_contents(ui, tab_idx, tab_changed);
+        },
+    );
+    *active_tab = final_tab;
+}
+
+fn show_centered_modal_shell<R>(
+    ctx: &egui::Context,
+    id_salt: &str,
+    size: impl Into<ModalSize>,
+    palette: &ThemePalette,
+    open: &mut bool,
+    add_header: impl FnOnce(&mut egui::Ui, egui::Rect) -> R,
+    add_contents: impl FnOnce(&mut egui::Ui, R),
 ) {
     let screen = ctx.screen_rect();
     let max_w = (screen.width() * 0.92)
@@ -47,24 +183,31 @@ pub(crate) fn show_centered_modal(
     let modal_w = width.min(max_w).max(280.0).round();
     let modal_h = height.min(max_h).max(140.0).round();
     let modal_rect = egui::Rect::from_center_size(screen.center(), Vec2::new(modal_w, modal_h));
-    let title_str = title.into();
 
     show_surface(ctx, id, modal_rect, palette, |ui, inner_rect, outside| {
         if outside {
             *open = false;
         }
-        ui.horizontal(|ui| {
-            ui.label(
-                RichText::new(&title_str)
-                    .strong()
-                    .size(15.5)
-                    .color(palette.text_primary),
-            );
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if close_button(ui, "Close (Esc)") {
-                    *open = false;
-                }
-            });
+        let header_h = 30.0;
+        let (header_rect, _) = ui.allocate_exact_size(
+            Vec2::new(inner_rect.width().max(200.0), header_h),
+            egui::Sense::hover(),
+        );
+        let header_out = add_header(ui, header_rect);
+
+        // Close button anchored cleanly on the far right of the header bar
+        let close_rect = egui::Rect::from_min_max(
+            egui::pos2(
+                (header_rect.right() - 32.0).max(header_rect.left()),
+                header_rect.top(),
+            ),
+            header_rect.max,
+        );
+        let mut close_ui = ui.new_child(egui::UiBuilder::new().max_rect(close_rect));
+        close_ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if close_button(ui, "Close (Esc)") {
+                *open = false;
+            }
         });
         ui.separator();
 
@@ -76,7 +219,7 @@ pub(crate) fn show_centered_modal(
             |ui| {
                 ui.set_max_width(body_w);
                 ui.set_max_height(body_h);
-                add_contents(ui);
+                add_contents(ui, header_out);
                 // Preserve the frame inset when the text wraps or font size changes.
                 if matches!(size, ModalSize::FitContent { .. }) {
                     let needed = modal_h + ui.min_rect().bottom() - inner_rect.bottom();

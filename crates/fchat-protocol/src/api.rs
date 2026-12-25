@@ -1,8 +1,9 @@
+mod eicons;
 mod profile_friends;
 
-use crate::{
-    decode_html, API_BASE_URL, CLIENT_VERSION, EICON_BASE_URL, EICON_DELTA_URL, JSON_BASE_URL,
-};
+pub use eicons::*;
+
+use crate::{decode_html, API_BASE_URL, CLIENT_VERSION, JSON_BASE_URL};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -1273,184 +1274,11 @@ impl ApiClient {
 
         Ok(out)
     }
-
-    /// Fetch the full eicon name database and its `# As Of:` timestamp from xariah.net.
-    pub async fn fetch_eicon_index(&self) -> Result<EIconIndexData, ApiError> {
-        let text = self
-            .http
-            .get(EICON_BASE_URL)
-            .send()
-            .await?
-            .error_for_status()?
-            .text()
-            .await?;
-        Ok(parse_eicon_base(&text))
-    }
-
-    /// Fetch incremental eicon additions/removals since `since_ts` (Unix seconds).
-    pub async fn fetch_eicon_delta(&self, since_ts: i64) -> Result<EIconDeltaData, ApiError> {
-        let url = format!("{EICON_DELTA_URL}{since_ts}");
-        let text = self
-            .http
-            .get(url)
-            .send()
-            .await?
-            .error_for_status()?
-            .text()
-            .await?;
-        Ok(parse_eicon_delta(&text))
-    }
-
-    /// Synchronize the local eicon index using an incremental delta when possible,
-    /// falling back to a full download when empty, missing a timestamp, or >2000 delta entries.
-    pub async fn sync_eicon_index(
-        &self,
-        mut existing: Vec<String>,
-        since_ts: i64,
-    ) -> Result<EIconIndexData, ApiError> {
-        if existing.is_empty() || since_ts <= 0 {
-            return self.fetch_eicon_index().await;
-        }
-        match self.fetch_eicon_delta(since_ts).await {
-            Ok(delta) if delta.as_of > 0 && delta.added.len() + delta.removed.len() <= 2000 => {
-                apply_eicon_delta(&mut existing, &delta);
-                Ok(EIconIndexData {
-                    as_of: delta.as_of,
-                    names: existing,
-                })
-            }
-            Ok(_) => self.fetch_eicon_index().await,
-            Err(e) => {
-                // If the server returned an HTTP status error for an old timestamp, retry full download.
-                if matches!(&e, ApiError::Http(he) if he.status().is_some()) {
-                    self.fetch_eicon_index().await
-                } else {
-                    Err(e)
-                }
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EIconIndexData {
-    pub as_of: i64,
-    pub names: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct EIconDeltaData {
-    pub as_of: i64,
-    pub added: Vec<String>,
-    pub removed: Vec<String>,
-}
-
-fn parse_as_of_timestamp(text: &str) -> i64 {
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if let Some(rest) = trimmed.strip_prefix("# As Of:") {
-            if let Ok(ts) = rest.trim().parse::<i64>() {
-                return ts;
-            }
-        }
-    }
-    0
-}
-
-pub fn parse_eicon_base(text: &str) -> EIconIndexData {
-    let as_of = parse_as_of_timestamp(text);
-    let mut seen = std::collections::HashSet::new();
-    let mut names = Vec::new();
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        if let Some(raw_name) = trimmed.split('\t').next() {
-            let name = raw_name.trim().to_lowercase();
-            if !name.is_empty() && seen.insert(name.clone()) {
-                names.push(name);
-            }
-        }
-    }
-    EIconIndexData { as_of, names }
-}
-
-pub fn parse_eicon_delta(text: &str) -> EIconDeltaData {
-    let as_of = parse_as_of_timestamp(text);
-    let mut added = Vec::new();
-    let mut removed = Vec::new();
-    for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || trimmed.starts_with('#') {
-            continue;
-        }
-        let mut parts = trimmed.split('\t');
-        let action = parts.next().unwrap_or("").trim();
-        let name = parts.next().unwrap_or("").trim().to_lowercase();
-        if name.is_empty() {
-            continue;
-        }
-        match action {
-            "+" => added.push(name),
-            "-" => removed.push(name),
-            _ => {}
-        }
-    }
-    EIconDeltaData {
-        as_of,
-        added,
-        removed,
-    }
-}
-
-pub fn apply_eicon_delta(existing: &mut Vec<String>, delta: &EIconDeltaData) {
-    if !delta.removed.is_empty() {
-        let rm_set: std::collections::HashSet<&str> =
-            delta.removed.iter().map(|s| s.as_str()).collect();
-        existing.retain(|n| !rm_set.contains(n.as_str()));
-    }
-    if !delta.added.is_empty() {
-        let mut present: std::collections::HashSet<String> = existing.iter().cloned().collect();
-        for name in &delta.added {
-            if present.insert(name.clone()) {
-                existing.push(name.clone());
-            }
-        }
-    }
 }
 
 #[cfg(test)]
-mod eicon_tests {
+mod tests {
     use super::*;
-
-    #[test]
-    fn test_parse_eicon_base_and_delta() {
-        let base_doc = "\
-# As Of: 1700000000
-# comment
-AlphaIcon\t12345
-Beta_Icon\t67890
-alphaicon\t99999
-";
-        let mut idx = parse_eicon_base(base_doc);
-        assert_eq!(idx.as_of, 1700000000);
-        assert_eq!(idx.names, vec!["alphaicon", "beta_icon"]);
-
-        let delta_doc = "\
-# As Of: 1700003600
--\tBeta_Icon\t67890
-+\tGammaIcon\t77777
-+\tAlphaIcon\t88888
-";
-        let delta = parse_eicon_delta(delta_doc);
-        assert_eq!(delta.as_of, 1700003600);
-        assert_eq!(delta.removed, vec!["beta_icon"]);
-        assert_eq!(delta.added, vec!["gammaicon", "alphaicon"]);
-
-        apply_eicon_delta(&mut idx.names, &delta);
-        assert_eq!(idx.names, vec!["alphaicon", "gammaicon"]);
-    }
 
     #[test]
     fn test_parse_guestbook_json() {

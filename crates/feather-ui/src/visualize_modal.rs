@@ -251,10 +251,7 @@ impl VisualizeState {
         self.sidebar_open = false;
         self.selected = None;
         self.rename_buffer.clear();
-        self.apply_smart_defaults();
-        if let Some(sh) = preferred_shape {
-            self.target_shape = sh;
-        }
+        self.apply_defaults_for_shape(preferred_shape);
     }
 
     /// Open the Visualiser with a character's full profile comparison context (Height &/or Penis)
@@ -322,77 +319,6 @@ impl VisualizeState {
                 inp.remote_state = RemoteImageState::None;
             }
             inp.remote_rx = None;
-        }
-    }
-
-    pub fn apply_smart_defaults(&mut self) {
-        self.selected_refs.clear();
-        self.selected_custom_refs.clear();
-        self.custom_inputs.clear();
-        self.custom_target_preset_id = None;
-        if self.mode == VisualizeMode::Weight {
-            self.apply_smart_weight_defaults();
-        } else {
-            self.apply_smart_length_defaults();
-        }
-    }
-
-    fn apply_smart_length_defaults(&mut self) {
-        let cm = self.target_cm;
-        if cm < 42.0 {
-            self.target_shape = TargetShape::Cylinder;
-            self.selected_refs.insert(RefObjectKind::SodaCan);
-            self.selected_refs.insert(RefObjectKind::SodaBottle500);
-            self.selected_refs.insert(RefObjectKind::SodaBottle2L);
-        } else if cm < 115.0 {
-            self.target_shape = TargetShape::Male;
-            self.selected_refs.insert(RefObjectKind::SodaBottle2L);
-            self.selected_refs.insert(RefObjectKind::BaseballBat);
-            self.selected_refs.insert(RefObjectKind::AvgFemale);
-        } else if cm < 450.0 {
-            self.target_shape = TargetShape::Male;
-            self.selected_refs.insert(RefObjectKind::AvgFemale);
-            self.selected_refs.insert(RefObjectKind::AvgMale);
-            self.selected_refs.insert(RefObjectKind::Doorway);
-        } else if cm < 2_500.0 {
-            self.target_shape = TargetShape::Male;
-            self.selected_refs.insert(RefObjectKind::AvgMale);
-            self.selected_refs.insert(RefObjectKind::Giraffe);
-            self.selected_refs.insert(RefObjectKind::TwoStoryHouse);
-        } else {
-            self.target_shape = TargetShape::Male;
-            self.selected_refs.insert(RefObjectKind::StatueOfLiberty);
-            self.selected_refs.insert(RefObjectKind::EiffelTower);
-            self.selected_refs.insert(RefObjectKind::EmpireState);
-        }
-    }
-
-    fn apply_smart_weight_defaults(&mut self) {
-        let kg = self.target_kg;
-        if kg < 1.0 {
-            self.selected_refs.insert(RefObjectKind::Smartphone);
-            self.selected_refs.insert(RefObjectKind::SodaCan);
-            self.selected_refs.insert(RefObjectKind::Ruler1Ft);
-            self.selected_refs.insert(RefObjectKind::SodaBottle500);
-        } else if kg < 20.0 {
-            self.selected_refs.insert(RefObjectKind::SodaBottle2L);
-            self.selected_refs.insert(RefObjectKind::HouseCat);
-            self.selected_refs.insert(RefObjectKind::BaseballBat);
-            self.selected_refs.insert(RefObjectKind::AvgFemale);
-        } else if kg < 200.0 {
-            self.selected_refs.insert(RefObjectKind::AvgFemale);
-            self.selected_refs.insert(RefObjectKind::AvgMale);
-            self.selected_refs.insert(RefObjectKind::Doorway);
-        } else if kg < 2_000.0 {
-            self.selected_refs.insert(RefObjectKind::AvgMale);
-            self.selected_refs.insert(RefObjectKind::Giraffe);
-            self.selected_refs.insert(RefObjectKind::CarSedan);
-            self.selected_refs.insert(RefObjectKind::Elephant);
-        } else {
-            self.selected_refs.insert(RefObjectKind::SchoolBus);
-            self.selected_refs.insert(RefObjectKind::TwoStoryHouse);
-            self.selected_refs.insert(RefObjectKind::StatueOfLiberty);
-            self.selected_refs.insert(RefObjectKind::EiffelTower);
         }
     }
 }

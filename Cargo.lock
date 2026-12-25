@@ -1230,7 +1230,7 @@ checksum = "caf1079563223d5d59d83c85886a56e586cfd5c1a26292e971a0fa266531ac5a"
 
 [[package]]
 name = "fchat-bbcode"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "regex",
  "serde",
@@ -1238,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "fchat-core"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "chrono",
  "fchat-bbcode",
@@ -1258,7 +1258,7 @@ dependencies = [
 
 [[package]]
 name = "fchat-protocol"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "hex",
  "regex",
@@ -1274,7 +1274,7 @@ dependencies = [
 
 [[package]]
 name = "fchat-storage"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "chrono",
  "directories",
@@ -1299,7 +1299,7 @@ dependencies = [
 
 [[package]]
 name = "feather-ui"
-version = "0.10.0"
+version = "0.10.1"
 dependencies = [
  "arboard",
  "chrono",

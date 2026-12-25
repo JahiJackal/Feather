@@ -1,3 +1,4 @@
+use fchat_protocol::EIconIndex;
 use std::collections::HashSet;
 
 /// Keep only one query. The protocol index is already lowercase and deduplicated.
@@ -7,7 +8,7 @@ pub struct Search {
     character: Vec<String>,
     global: Vec<String>,
     leading: Vec<(String, bool, bool)>,
-    matches: Vec<usize>,
+    matches: Vec<u32>,
 }
 
 impl Search {
@@ -16,7 +17,7 @@ impl Search {
         query: &str,
         character: &[String],
         global: &[String],
-        index: &[String],
+        index: &EIconIndex,
     ) -> bool {
         let reset = self.query != query;
         if !reset && self.character == character && self.global == global {
@@ -50,7 +51,7 @@ impl Search {
         let mut matches = Vec::new();
         if !q.is_empty() {
             for prefix in [true, false] {
-                matches.extend(index.iter().enumerate().filter_map(|(i, name)| {
+                matches.extend((0u32..).zip(index.iter()).filter_map(|(i, name)| {
                     let hit = if prefix {
                         name.starts_with(&q)
                     } else {
@@ -74,11 +75,15 @@ impl Search {
         self.leading.len() + self.matches.len()
     }
 
-    pub(super) fn item<'a>(&'a self, i: usize, index: &'a [String]) -> (&'a str, bool, bool) {
+    pub(super) fn item<'a>(&'a self, i: usize, index: &'a EIconIndex) -> (&'a str, bool, bool) {
         if let Some((name, local, global)) = self.leading.get(i) {
             (name, *local, *global)
         } else {
-            (&index[self.matches[i - self.leading.len()]], false, false)
+            (
+                index.name(self.matches[i - self.leading.len()]),
+                false,
+                false,
+            )
         }
     }
 }
@@ -93,6 +98,8 @@ mod tests {
         global: &[String],
         index: &[String],
     ) -> Vec<String> {
+        let packed = EIconIndex::from_names(index).unwrap();
+        let index = &packed;
         let mut search = Search::default();
         search.update(query, character, global, index);
         (0..search.len())
@@ -101,8 +108,18 @@ mod tests {
     }
 
     #[test]
+    fn compact_results_keep_utf8_names_and_large_positions() {
+        let index = EIconIndex::from_names((0..70_000).map(|i| format!("猫{i}"))).unwrap();
+        let mut search = Search::default();
+        search.update("猫", &[], &[], &index);
+        assert_eq!(search.matches.len(), 70_000);
+        assert_eq!(std::mem::size_of_val(search.matches.as_slice()), 70_000 * 4);
+        assert_eq!(search.item(70_000, &index).0, "猫69999");
+    }
+
+    #[test]
     fn scroll_past_first_page_and_refresh_pins() {
-        let index: Vec<_> = (0..1000).map(|i| format!("cat{i}")).collect();
+        let index = EIconIndex::from_names((0..1000).map(|i| format!("cat{i}"))).unwrap();
         let mut search = Search::default();
         assert!(search.update("cat", &[], &[], &index));
         assert_eq!(search.item(1000, &index).0, "cat999");

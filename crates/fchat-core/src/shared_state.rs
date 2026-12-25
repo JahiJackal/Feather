@@ -81,7 +81,7 @@ impl SharedServerState {
         if is_last {
             let mut chars = self.characters_write();
             for ch in chars.values_mut() {
-                ch.status = Status::Offline;
+                ch.set_presence(Status::Offline, String::new());
             }
         }
         is_last
@@ -210,7 +210,11 @@ mod tests {
         let shared = SharedServerState::new();
         shared.mark_tab_connected("Alice");
         shared.mark_tab_connected("Bob");
-        shared.with_character_mut("Charlie", |c| c.status = Status::Looking);
+        shared.with_character_mut("Charlie", |c| {
+            c.set_presence(Status::Looking, "Available".repeat(100));
+            c.gender = fchat_protocol::Gender::Male;
+            c.is_bookmarked = true;
+        });
 
         // Alice disconnects while Bob is still connected -> Charlie stays Looking
         assert!(!shared.mark_tab_disconnected("Alice"));
@@ -219,12 +223,20 @@ mod tests {
             Some(Status::Looking)
         );
 
+        assert!(shared.with_character("Charlie", |c| !c.status_text.is_empty()).unwrap());
+
         // Bob disconnects (last tab) -> Charlie marked Offline
         assert!(shared.mark_tab_disconnected("Bob"));
         assert_eq!(
             shared.with_character("Charlie", |c| c.status),
             Some(Status::Offline)
         );
+        shared.with_character("charlie", |c| {
+            assert_eq!(c.name, "Charlie");
+            assert_eq!(c.effective_gender(), fchat_protocol::Gender::Male);
+            assert!(c.is_bookmarked);
+            assert_eq!(c.status_text.capacity(), 0);
+        }).unwrap();
     }
 
     #[test]
