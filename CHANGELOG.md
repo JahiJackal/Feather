@@ -4,6 +4,22 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.10.2] - 2026-12-25
+
+### Added
+- **Volume (Cumshot) Comparison Mode**: Added a **Volume** tab to the Visualiser and a **💧 Compare Volume** button below the `Cumshot size` field on F-List profiles. Maps all 8 F-List cumshot tiers (`Nothing` through `Infinite`) and custom volumes onto a real-world-scale container ladder (**Cups → 600mL Bottles → Milk Jugs → Standard Barrels → Olympic Pools → Oceans**) with bottom-up pyramid stacking, fractional apex fill levels, and explicit per-unit range thresholds.
+- **Penis View Modes & Side View**: Added **Opposite** (alternating left/right) and **Left → Right** layouts plus a **Side View** toggle inside the collapsible Visualiser sidebar. Side-view images and the new horizontal side-view silhouette are measured left-to-right, spin `-90°` in Vertical mode, stay unrotated on the left, and mirror horizontally on the right in Opposite mode.
+- **FPM Visualiser Extensions (`featherpenissideimg` & `feathercumvol`)**: Added support for custom penis side-view images and custom cumshot output volumes in FPM profile metadata (`[i=fpm1://...][/i]`), complete with generator inputs and live detection checks under **Settings → Profile Metadata (FPM)**.
+- **Visualiser Share Menu (Clean Image Auto-Upload & `"See comparison"` BBCode)**: Replaced the top-right share button with a bottom-right floating Share button offering:
+  - **Save Image**: hides all UI overlays for a spotless canvas capture with a unique random filename, automatically uploading and copying the link when an image uploader is configured (or saving to PNG + clipboard otherwise).
+  - **BBCode**: copies a compact `[i=fvis1://...]` snapshot that renders as plain italic text on other F-Chat clients and as a clickable **`📏 See comparison`** button inside Feather chat messages that recreates the exact Visualiser state and view settings.
+- **Floating Translucent Character Cards & Profile Pic Only Toggle**: Replaced bottom stage labels with slightly translucent cards showing the character's profile picture, clean character name, and measurement. Cards anchor to each figure's topmost opaque pixel (Vertical) or farthest opaque tip (Horizontal), tuck into unoccupied transparent alpha pockets inside images, cap drift distance, and automatically widen figure spacing if needed. Added a **Profile Pic Only** toggle in the sidebar to display just the character's portrait.
+
+### Changed
+- **Pixel-Accurate 4px Alpha-Outline Nesting**: All Visualiser layouts (**Vertical**, **Opposite**, and **Left → Right**) now extract per-texture opaque contours and pack adjacent silhouettes tightly within 4px of each other's opaque pixels.
+- **Crisp 1024px SVG Silhouettes**: Increased built-in and custom SVG silhouette rasterization resolution from `384px` to `1024px`, doubled curve/ellipse tessellation, and enabled linear mipmapping for sharp edges at every zoom level.
+- **Unified Visualiser Mode Bar**: Styled the top-center `Length | Weight | Volume` switcher as a framed segmented bar matching the sidebar's `Friends | Members` control, and moved Penis layout options into the collapsible left menu.
+
 ## [0.10.1] - 2026-12-25
 
 ### Added

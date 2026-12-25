@@ -109,11 +109,14 @@ pub fn get_or_load_preset(
                 Ok(Ok(dl)) => {
                     let aspect =
                         (dl.image.size[0].max(1) as f32) / (dl.image.size[1].max(1) as f32);
+                    let outline =
+                        crate::visualiser::outline::OutlineProfile::from_color_image(&dl.image);
                     let tex = ctx.load_texture(
                         format!("vis_preset_{}", preset.id),
                         dl.image,
                         TextureOptions::LINEAR,
                     );
+                    crate::visualiser::outline::record_outline_profile(ctx, tex.id(), outline);
                     *slot = PresetTexSlot::Ready(tex.clone(), aspect);
                     return PresetTexLookup::Ready(tex, aspect);
                 }
@@ -133,11 +136,13 @@ pub fn get_or_load_preset(
     if !preset.image_path.as_os_str().is_empty() && preset.image_path.exists() {
         if let Ok(img) = load_preset_color_image(&preset.image_path) {
             let aspect = (img.size[0].max(1) as f32) / (img.size[1].max(1) as f32);
+            let outline = crate::visualiser::outline::OutlineProfile::from_color_image(&img);
             let tex = ctx.load_texture(
                 format!("vis_preset_{}", preset.id),
                 img,
                 TextureOptions::LINEAR,
             );
+            crate::visualiser::outline::record_outline_profile(ctx, tex.id(), outline);
             guard
                 .slots
                 .insert(preset.id.clone(), PresetTexSlot::Ready(tex.clone(), aspect));

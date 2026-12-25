@@ -67,6 +67,7 @@ pub enum ModalAction {
         character_name: String,
         initial_mode: Option<crate::profile::measurements::ProfileCompareMode>,
     },
+    OpenVisualiserSnapshot(String),
     PickBackupFile,
     InspectBackup(PathBuf),
     RunBackupImport {
@@ -115,6 +116,7 @@ impl From<BBCodeAction> for ModalAction {
                 preferred_shape: None,
                 image_url,
             },
+            BBCodeAction::OpenVisualiserSnapshot(payload) => Self::OpenVisualiserSnapshot(payload),
         }
     }
 }

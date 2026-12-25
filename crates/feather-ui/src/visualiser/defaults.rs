@@ -102,6 +102,7 @@ mod tests {
             width_cm: None,
             shape,
             image_url: None,
+            side_image_url: None,
         }
     }
 
@@ -114,8 +115,10 @@ mod tests {
                 active_mode: ProfileCompareMode::Height,
                 target_height: Some(entry(180., TargetShape::Female)),
                 target_penis: Some(entry(cm, TargetShape::Phallic)),
+                target_volume: None,
                 own_height: None,
                 own_penis: Some(entry(16., TargetShape::Phallic)),
+                own_volume: None,
             });
             let height_refs = vis.selected_refs.clone();
             assert!(height_refs.contains(&RefObjectKind::Doorway));

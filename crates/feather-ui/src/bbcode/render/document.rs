@@ -136,7 +136,8 @@ impl Item {
             | N::EIcon(_)
             | N::Url { .. }
             | N::User(_)
-            | N::Channel { .. } => return Self::Widget(node.clone(), style),
+            | N::Channel { .. }
+            | N::VisualiserCompare { .. } => return Self::Widget(node.clone(), style),
             N::Text(_)
             | N::Bold(_)
             | N::Italic(_)

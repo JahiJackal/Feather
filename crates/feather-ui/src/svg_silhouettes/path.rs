@@ -225,7 +225,7 @@ pub fn parse_svg_path(d: &str) -> Vec<Vec<[f32; 2]>> {
 }
 
 fn flatten_cubic(out: &mut Vec<[f32; 2]>, p0: [f32; 2], p1: [f32; 2], p2: [f32; 2], p3: [f32; 2]) {
-    const STEPS: usize = 16;
+    const STEPS: usize = 32;
     for s in 1..=STEPS {
         let t = s as f32 / STEPS as f32;
         let mt = 1.0 - t;
@@ -242,7 +242,7 @@ fn flatten_cubic(out: &mut Vec<[f32; 2]>, p0: [f32; 2], p1: [f32; 2], p2: [f32; 
 }
 
 fn flatten_quad(out: &mut Vec<[f32; 2]>, p0: [f32; 2], p1: [f32; 2], p2: [f32; 2]) {
-    const STEPS: usize = 12;
+    const STEPS: usize = 24;
     for s in 1..=STEPS {
         let t = s as f32 / STEPS as f32;
         let mt = 1.0 - t;

@@ -125,7 +125,7 @@ pub fn load_preset_color_image(path: &Path) -> Result<ColorImage, String> {
         let svg_text =
             std::fs::read_to_string(path).map_err(|e| format!("Failed to read SVG: {e}"))?;
         let ink = Color32::from_rgb(18, 20, 26);
-        return rasterize_svg_document(&svg_text, 384, ink);
+        return rasterize_svg_document(&svg_text, 1024, ink);
     }
 
     let raw = std::fs::read(path).map_err(|e| format!("Failed to read image: {e}"))?;
@@ -144,7 +144,7 @@ pub fn decode_preset_bytes(raw: &[u8], ext_hint: &str) -> Result<ColorImage, Str
         let svg_text = std::str::from_utf8(raw)
             .map_err(|e| format!("Invalid UTF-8 in SVG: {e}"))?;
         let ink = Color32::from_rgb(18, 20, 26);
-        return rasterize_svg_document(svg_text, 384, ink);
+        return rasterize_svg_document(svg_text, 1024, ink);
     }
 
     let decoded =

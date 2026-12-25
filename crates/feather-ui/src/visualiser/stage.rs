@@ -4,23 +4,62 @@
 //! aspect ratio (`draw_w / draw_h == aspect`) while keeping all heights 100% proportional
 //! to the dual Metric/Imperial ruler on the left.
 
-use crate::fonts::bold_font_family;
-use egui::{Color32, Pos2, Rect, Stroke, TextureHandle};
+use super::cards::{
+    measure_stage_card, paint_stage_card, place_card_avoiding_overlaps, StageObstacle,
+};
+use super::outline::{get_texture_outline, OutlineProfile};
+use super::packing::{
+    compute_vertical_packed_layout_with_clearance, CONTOUR_CLEARANCE_PX,
+};
+use egui::{Color32, Pos2, Rect, Stroke, TextureHandle, TextureId};
 
 /// Comparison axis shown by the Visualiser stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VisualizeMode {
     Length,
     Weight,
+    Volume,
 }
 
 impl VisualizeMode {
-    pub const ALL: &'static [Self] = &[Self::Length, Self::Weight];
+    pub const ALL: &'static [Self] = &[Self::Length, Self::Weight, Self::Volume];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Length => "Length",
             Self::Weight => "Weight",
+            Self::Volume => "Volume",
+        }
+    }
+}
+
+/// Visual orientation layout for Penis comparison mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StageLayoutMode {
+    #[default]
+    Vertical,
+    /// Alternates left-to-right and right-to-left down the stage (left, right, left...).
+    OppositeSides,
+    /// All items start on the left and extend rightward, stacked top-to-bottom.
+    LeftToRight,
+}
+
+impl StageLayoutMode {
+    pub const ALL: &'static [Self] = &[Self::Vertical, Self::OppositeSides, Self::LeftToRight];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Vertical => "Vertical",
+            Self::OppositeSides => "Opposite",
+            Self::LeftToRight => "Left → Right",
+        }
+    }
+
+    pub fn tooltip(self) -> &'static str {
+        match self {
+            Self::Vertical => "Standing side-by-side from bottom to top",
+            Self::OppositeSides => "Alternating from opposite sides (left, right, left...)",
+            Self::LeftToRight => "Stacked top-to-bottom extending from left to right",
         }
     }
 }
@@ -33,6 +72,10 @@ pub struct StageItem {
     pub texture: TextureHandle,
     pub aspect: f32,
     pub is_target: bool,
+    /// When `true`, the source texture is oriented horizontally (left=base, right=tip, e.g. side-view).
+    pub horizontal_source: bool,
+    /// Optional character avatar shown on the left of the floating measurement card.
+    pub avatar: Option<TextureId>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -47,76 +90,6 @@ pub struct StageLayout {
     pub px_per_cm: f64,
     pub scale_max_cm: f64,
     pub slots: Vec<ComputedSlot>,
-}
-
-/// Compute aspect-ratio-preserving sizes and horizontal positions for all items on the stage.
-/// If the combined natural widths exceed `plot_w`, `px_per_cm` is scaled down uniformly for
-/// every item (and the ruler) so nothing is ever horizontally squished or clipped.
-pub fn compute_stage_layout(
-    item_specs: &[(f64, f32)], // (height_cm, aspect)
-    plot_left: f32,
-    plot_w: f32,
-    plot_h: f32,
-) -> StageLayout {
-    if item_specs.is_empty() {
-        return StageLayout {
-            px_per_cm: (plot_h as f64) / 100.0,
-            scale_max_cm: 100.0,
-            slots: Vec::new(),
-        };
-    }
-
-    let max_cm = item_specs
-        .iter()
-        .map(|&(cm, _)| cm)
-        .fold(1.0_f64, f64::max);
-    let mut scale_max_cm = (max_cm * 1.14).max(1.0);
-    let mut px_per_cm = (plot_h as f64) / scale_max_cm;
-
-    let gap = 20.0_f32;
-    let total_gaps = (item_specs.len() as f32 + 1.0) * gap;
-    let avail_img_w = (plot_w - total_gaps).max(40.0);
-
-    let sum_nat_w: f32 = item_specs
-        .iter()
-        .map(|&(cm, aspect)| {
-            let h = ((cm * px_per_cm) as f32).max(2.0);
-            h * aspect.max(0.05)
-        })
-        .sum();
-
-    if sum_nat_w > avail_img_w && sum_nat_w > 0.0 {
-        let shrink = (avail_img_w / sum_nat_w) as f64;
-        px_per_cm *= shrink;
-        scale_max_cm = (plot_h as f64) / px_per_cm.max(1e-9);
-    }
-
-    let dims: Vec<(f32, f32)> = item_specs
-        .iter()
-        .map(|&(cm, aspect)| {
-            let draw_h = ((cm * px_per_cm) as f32).max(2.0);
-            let draw_w = (draw_h * aspect.max(0.05)).max(1.0);
-            (draw_w, draw_h)
-        })
-        .collect();
-
-    let sum_w: f32 = dims.iter().map(|&(w, _)| w).sum();
-    let free_w = (plot_w - sum_w).max(0.0);
-    let slot_gap = free_w / (dims.len() as f32 + 1.0);
-
-    let mut x = plot_left + slot_gap;
-    let mut slots = Vec::with_capacity(dims.len());
-    for (draw_w, draw_h) in dims {
-        let cx = x + draw_w * 0.5;
-        slots.push(ComputedSlot { cx, draw_w, draw_h });
-        x += draw_w + slot_gap;
-    }
-
-    StageLayout {
-        px_per_cm,
-        scale_max_cm,
-        slots,
-    }
 }
 
 pub fn format_short_metric(cm: f64) -> String {
@@ -181,8 +154,8 @@ pub fn format_short_weight_imperial(kg: f64) -> String {
     }
 }
 
-/// Pick a clean human-friendly ruler step in cm so the vertical axis has ~5–9 tick lines.
-fn nice_grid_step_cm(max_cm: f64) -> f64 {
+/// Pick a clean human-friendly ruler step in cm so the axis has ~5–9 tick lines.
+pub(super) fn nice_grid_step_cm(max_cm: f64) -> f64 {
     const STEPS: &[f64] = &[
         1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 250.0, 500.0, 1_000.0, 2_000.0,
         5_000.0, 10_000.0, 20_000.0, 25_000.0, 50_000.0, 100_000.0,
@@ -199,14 +172,28 @@ fn nice_grid_step_cm(max_cm: f64) -> f64 {
 /// Paint the white comparison canvas, Metric/Imperial ruler, dashed target height guide,
 /// and all aspect-ratio-preserved silhouettes with captions.
 /// Returns one interactive hit-rect per item (covering its silhouette + caption), in item order.
+#[allow(clippy::too_many_arguments)]
 pub fn paint_comparison_stage(
     painter: &egui::Painter,
     stage_rect: Rect,
     target_value: f64,
     items: &[StageItem],
     mode: VisualizeMode,
+    layout_mode: StageLayoutMode,
     selected_idx: Option<usize>,
+    avatar_only_cards: bool,
 ) -> Vec<Rect> {
+    if mode == VisualizeMode::Length && layout_mode != StageLayoutMode::Vertical {
+        return super::horizontal::paint_horizontal_stage(
+            painter,
+            stage_rect,
+            target_value,
+            items,
+            layout_mode,
+            selected_idx,
+            avatar_only_cards,
+        );
+    }
     let white_bg = Color32::from_rgb(252, 252, 253);
     let grid_col = Color32::from_rgb(224, 228, 235);
     let axis_col = Color32::from_rgb(130, 138, 150);
@@ -223,9 +210,9 @@ pub fn paint_comparison_stage(
     );
 
     let ruler_w = 108.0_f32;
-    let pad_top = 26.0_f32;
+    let pad_top = 56.0_f32;
     let pad_right = 20.0_f32;
-    let pad_bottom = 62.0_f32;
+    let pad_bottom = 22.0_f32;
 
     let plot_left = stage_rect.min.x + ruler_w;
     let plot_right = stage_rect.max.x - pad_right;
@@ -234,8 +221,104 @@ pub fn paint_comparison_stage(
     let plot_h = (ground_y - plot_top).max(60.0);
     let plot_w = (plot_right - plot_left).max(80.0);
 
-    let specs: Vec<(f64, f32)> = items.iter().map(|i| (i.height_cm, i.aspect)).collect();
-    let layout = compute_stage_layout(&specs, plot_left, plot_w, plot_h);
+    let specs: Vec<(f64, f32, bool)> = items
+        .iter()
+        .map(|i| (i.height_cm, i.aspect, i.horizontal_source))
+        .collect();
+    let outlines: Vec<OutlineProfile> = items
+        .iter()
+        .map(|i| {
+            get_texture_outline(painter.ctx(), i.texture.id())
+                .unwrap_or_else(OutlineProfile::full)
+        })
+        .collect();
+
+    // Pre-measure cards so if tight 4px contour packing leaves no room within MAX_CARD_DIST_PX
+    // for a card, we automatically widen figure clearance until every card fits cleanly nearby.
+    let measured_cards: Vec<_> = items
+        .iter()
+        .map(|item| {
+            let card_sub = if mode == VisualizeMode::Weight {
+                if let Some(ref cap) = item.top_cap {
+                    format!("{cap}  •  {}", item.subtitle.replace('\n', " / "))
+                } else {
+                    item.subtitle.clone()
+                }
+            } else {
+                item.subtitle.clone()
+            };
+            measure_stage_card(
+                painter,
+                &item.title,
+                &card_sub,
+                item.avatar,
+                item.is_target,
+                avatar_only_cards,
+            )
+        })
+        .collect();
+    let card_bounds = Rect::from_min_max(
+        Pos2::new(plot_left + 4.0, stage_rect.min.y + 44.0),
+        Pos2::new(plot_right - 4.0, ground_y - 4.0),
+    );
+
+    let mut chosen = None;
+    for clearance in [CONTOUR_CLEARANCE_PX, 28.0_f32, 64.0_f32, 110.0_f32] {
+        let cand_layout = compute_vertical_packed_layout_with_clearance(
+            &specs, &outlines, plot_left, plot_w, plot_h, clearance,
+        );
+        let cand_rects: Vec<Rect> = cand_layout
+            .slots
+            .iter()
+            .map(|slot| {
+                Rect::from_min_max(
+                    Pos2::new(slot.cx - slot.draw_w * 0.5, ground_y - slot.draw_h),
+                    Pos2::new(slot.cx + slot.draw_w * 0.5, ground_y),
+                )
+            })
+            .collect();
+        let cand_obs: Vec<StageObstacle> = cand_rects
+            .iter()
+            .zip(items.iter())
+            .zip(outlines.iter())
+            .map(|((&rect, item), &outline)| StageObstacle {
+                rect,
+                outline,
+                horizontal_source: item.horizontal_source,
+                from_right: false,
+                vertical_stage: true,
+            })
+            .collect();
+        let mut cand_cards: Vec<Rect> = Vec::with_capacity(cand_rects.len());
+        let mut cand_anchors: Vec<Pos2> = Vec::with_capacity(cand_rects.len());
+        let mut all_clean = true;
+        for (idx, card) in measured_cards.iter().enumerate() {
+            let img_rect = cand_rects[idx];
+            let top_anchor = cand_obs[idx].opaque_top_anchor();
+            let pref = Pos2::new(
+                top_anchor.x - card.size.x * 0.5,
+                top_anchor.y - card.size.y - 8.0,
+            );
+            let (card_rect, ok) = place_card_avoiding_overlaps(
+                pref,
+                card.size,
+                card_bounds,
+                img_rect,
+                &cand_cards,
+                &cand_obs,
+            );
+            cand_cards.push(card_rect);
+            cand_anchors.push(top_anchor);
+            if !ok {
+                all_clean = false;
+            }
+        }
+        chosen = Some((cand_layout, cand_rects, cand_cards, cand_anchors));
+        if all_clean {
+            break;
+        }
+    }
+    let (layout, img_rects, placed_cards, top_anchors) = chosen.unwrap();
     let px_per_cm = layout.px_per_cm;
     let scale_max_cm = layout.scale_max_cm;
 
@@ -302,38 +385,60 @@ pub fn paint_comparison_stage(
 
     let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
     let n_slots = layout.slots.len();
+    for (item, &img_rect) in items.iter().zip(img_rects.iter()) {
+        if item.horizontal_source {
+            // Spin horizontal side-view source -90° (90° CCW) so base rests on ground_y and tip points up.
+            let mut mesh = egui::Mesh::with_texture(item.texture.id());
+            for (pos, uv_p) in [
+                (img_rect.left_top(), Pos2::new(1.0, 0.0)),
+                (img_rect.right_top(), Pos2::new(1.0, 1.0)),
+                (img_rect.right_bottom(), Pos2::new(0.0, 1.0)),
+                (img_rect.left_bottom(), Pos2::new(0.0, 0.0)),
+            ] {
+                mesh.vertices.push(egui::epaint::Vertex {
+                    pos,
+                    uv: uv_p,
+                    color: Color32::WHITE,
+                });
+            }
+            mesh.add_triangle(0, 1, 2);
+            mesh.add_triangle(0, 2, 3);
+            painter.add(egui::Shape::mesh(mesh));
+        } else {
+            painter.image(item.texture.id(), img_rect, uv, Color32::WHITE);
+        }
+    }
+
+    // Paint selection highlights and pre-solved floating translucent cards in a second pass.
     let mut hit_rects = Vec::with_capacity(n_slots);
-    for (idx, (item, slot)) in items.iter().zip(layout.slots.iter()).enumerate() {
-        let img_rect = Rect::from_min_max(
-            Pos2::new(slot.cx - slot.draw_w * 0.5, ground_y - slot.draw_h),
-            Pos2::new(slot.cx + slot.draw_w * 0.5, ground_y),
-        );
-        painter.image(item.texture.id(), img_rect, uv, Color32::WHITE);
+    for (idx, ((&top_anchor, card), (&img_rect, &card_rect))) in top_anchors
+        .iter()
+        .zip(measured_cards.into_iter())
+        .zip(img_rects.iter().zip(placed_cards.iter()))
+        .enumerate()
+    {
+        if card_rect.max.y + 2.0 < top_anchor.y {
+            let anchor_x = top_anchor.x.clamp(
+                card_rect.min.x + 8.0,
+                (card_rect.max.x - 8.0).max(card_rect.min.x + 8.0),
+            );
+            painter.line_segment(
+                [
+                    Pos2::new(anchor_x, card_rect.max.y),
+                    Pos2::new(top_anchor.x, top_anchor.y - 2.0),
+                ],
+                Stroke::new(
+                    1.0_f32,
+                    Color32::from_rgba_unmultiplied(150, 160, 176, 130),
+                ),
+            );
+        }
+        paint_stage_card(painter, card_rect, card);
 
-        // Compute non-overlapping horizontal label band from neighbor midpoints
-        let band_left = if idx == 0 {
-            plot_left
-        } else {
-            (layout.slots[idx - 1].cx + slot.cx) * 0.5 + 3.0
-        };
-        let band_right = if idx + 1 == n_slots {
-            plot_right
-        } else {
-            (slot.cx + layout.slots[idx + 1].cx) * 0.5 - 3.0
-        };
-        let label_clip = Rect::from_min_max(
-            Pos2::new(band_left.min(slot.cx - 20.0), stage_rect.min.y),
-            Pos2::new(band_right.max(slot.cx + 20.0), stage_rect.max.y),
-        );
-        let band_painter = painter.with_clip_rect(label_clip);
-
-        let hit_rect = Rect::from_min_max(
-            Pos2::new(band_left, (ground_y - slot.draw_h).max(stage_rect.min.y + 4.0)),
-            Pos2::new(band_right, (ground_y + 58.0).min(stage_rect.max.y)),
-        );
+        let hit_rect = img_rect.union(card_rect).expand(2.0);
         if selected_idx == Some(idx) {
             painter.rect(
-                hit_rect.shrink(2.0),
+                img_rect.expand(3.0),
                 7.0,
                 Color32::TRANSPARENT,
                 Stroke::new(2.0_f32, target_accent),
@@ -341,51 +446,6 @@ pub fn paint_comparison_stage(
             );
         }
         hit_rects.push(hit_rect);
-
-        if let Some(cap_lbl) = &item.top_cap {
-            let cap_g = painter.layout_no_wrap(
-                cap_lbl.clone(),
-                egui::FontId::new(11.5, bold_font_family()),
-                target_accent,
-            );
-            band_painter.galley(
-                Pos2::new(
-                    slot.cx - cap_g.size().x * 0.5,
-                    (ground_y - slot.draw_h - cap_g.size().y - 3.0).max(stage_rect.min.y + 4.0),
-                ),
-                cap_g,
-                target_accent,
-            );
-        }
-
-        let title_col = if item.is_target { target_accent } else { ink_col };
-        let name_g = painter.layout_no_wrap(
-            item.title.clone(),
-            egui::FontId::new(if item.is_target { 11.5 } else { 11.0 }, bold_font_family()),
-            title_col,
-        );
-        let name_h = name_g.size().y;
-        band_painter.galley(
-            Pos2::new(slot.cx - name_g.size().x * 0.5, ground_y + 6.0),
-            name_g,
-            title_col,
-        );
-
-        let mut sub_y = ground_y + 6.0 + name_h + 2.0;
-        for line in item.subtitle.lines() {
-            let dim_g = painter.layout_no_wrap(
-                line.to_string(),
-                egui::FontId::proportional(10.0),
-                sub_ink,
-            );
-            let line_h = dim_g.size().y;
-            band_painter.galley(
-                Pos2::new(slot.cx - dim_g.size().x * 0.5, sub_y),
-                dim_g,
-                sub_ink,
-            );
-            sub_y += line_h + 1.0;
-        }
     }
     hit_rects
 }
@@ -397,11 +457,14 @@ mod tests {
     #[test]
     fn test_stage_layout_preserves_exact_aspect_ratio_even_for_wide_items() {
         // Wide landscape image (3.2:1) alongside a tall human (0.35:1) and a sedan (2.6:1)
-        let specs = [(180.0, 3.2), (177.0, 0.35), (145.0, 2.6)];
-        let layout = compute_stage_layout(&specs, 100.0, 700.0, 450.0);
+        let specs = [(180.0, 3.2, false), (177.0, 0.35, false), (145.0, 2.6, false)];
+        let outlines = [OutlineProfile::full(); 3];
+        let layout = crate::visualiser::packing::compute_vertical_packed_layout(
+            &specs, &outlines, 100.0, 700.0, 450.0,
+        );
         assert_eq!(layout.slots.len(), 3);
 
-        for ((_, expected_aspect), slot) in specs.iter().zip(layout.slots.iter()) {
+        for ((_, expected_aspect, _), slot) in specs.iter().zip(layout.slots.iter()) {
             let actual_aspect = slot.draw_w / slot.draw_h;
             assert!(
                 (actual_aspect - expected_aspect).abs() < 1e-3,

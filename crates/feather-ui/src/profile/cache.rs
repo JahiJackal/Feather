@@ -134,8 +134,10 @@ mod tests {
             active_mode: ProfileCompareMode::Height,
             target_height: None,
             target_penis: None,
+            target_volume: None,
             own_height: None,
             own_penis: None,
+            own_volume: None,
         });
         let mut protected = HashSet::new();
         protect_dialogs(&dialogs, &mut protected);

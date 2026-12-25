@@ -98,6 +98,8 @@ pub fn render_fpm_settings_tab(
                 timezone: meta.timezone.unwrap_or_default(),
                 feather_height_img: meta.feather_height_img.unwrap_or_default(),
                 feather_penis_img: meta.feather_penis_img.unwrap_or_default(),
+                feather_penis_side_img: meta.feather_penis_side_img.unwrap_or_default(),
+                feather_cum_vol: meta.feather_cum_vol.unwrap_or_default(),
             };
         } else {
             state.gen_input = FpmGeneratorInput::default();
@@ -200,6 +202,22 @@ pub fn render_fpm_settings_tab(
                     ui.add(
                         egui::TextEdit::singleline(&mut state.gen_input.feather_penis_img)
                             .hint_text("https://... (shown on Compare Penis & 'You')")
+                            .desired_width(340.0),
+                    );
+                    ui.end_row();
+
+                    ui.label(RichText::new("Penis Side View Image:").small());
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.gen_input.feather_penis_side_img)
+                            .hint_text("https://... (shown when Side View is toggled on)")
+                            .desired_width(340.0),
+                    );
+                    ui.end_row();
+
+                    ui.label(RichText::new("Custom Cum Output:").small());
+                    ui.add(
+                        egui::TextEdit::singleline(&mut state.gen_input.feather_cum_vol)
+                            .hint_text("e.g. 300ml, 2.5L, 24gal, 3pools, infinite")
                             .desired_width(340.0),
                     );
                     ui.end_row();
@@ -402,6 +420,18 @@ fn render_fpm_detection_report(ui: &mut egui::Ui, meta: &FpmMetadata, palette: &
                 ui,
                 "featherpenisimg",
                 meta.feather_penis_img.as_deref(),
+                palette,
+            );
+            resolved_row(
+                ui,
+                "featherpenissideimg",
+                meta.feather_penis_side_img.as_deref(),
+                palette,
+            );
+            resolved_row(
+                ui,
+                "feathercumvol",
+                meta.feather_cum_vol.as_deref(),
                 palette,
             );
         });

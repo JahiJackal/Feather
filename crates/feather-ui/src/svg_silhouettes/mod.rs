@@ -66,7 +66,7 @@ fn extract_svg_contours(svg_text: &str) -> Vec<Vec<[f32; 2]>> {
                     .unwrap_or(0.0);
                 if let Some(r) = extract_xml_attr(attrs, "r").and_then(|s| parse_svg_num(&s)) {
                     if r > 0.0 {
-                        contours.push(make_ellipse_contour(cx, cy, r, r, 40));
+                        contours.push(make_ellipse_contour(cx, cy, r, r, 96));
                     }
                 }
             }
@@ -82,7 +82,7 @@ fn extract_svg_contours(svg_text: &str) -> Vec<Vec<[f32; 2]>> {
                     extract_xml_attr(attrs, "ry").and_then(|s| parse_svg_num(&s)),
                 ) {
                     if rx > 0.0 && ry > 0.0 {
-                        contours.push(make_ellipse_contour(cx, cy, rx, ry, 40));
+                        contours.push(make_ellipse_contour(cx, cy, rx, ry, 96));
                     }
                 }
             }
@@ -242,7 +242,7 @@ fn rasterize_contours(
     ink: Color32,
 ) -> ColorImage {
     let h = target_px_h.max(32);
-    let w = ((h as f32) * (vb_w / vb_h)).round().clamp(16.0, 1536.0) as usize;
+    let w = ((h as f32) * (vb_w / vb_h)).round().clamp(16.0, 2048.0) as usize;
     let sx = w as f32 / vb_w;
     let sy = h as f32 / vb_h;
 
@@ -341,9 +341,19 @@ impl SvgSilhouetteDef {
     }
 }
 
+const SILHOUETTE_CACHE_ID: &str = "fchat_rs_svg_silhouette_tex_cache";
+const SILHOUETTE_RASTER_PX_H: usize = 1024;
+
+/// Release all cached built-in silhouette textures (called when the Visualiser closes).
+pub fn clear_silhouette_cache(ctx: &egui::Context) {
+    ctx.data_mut(|d| {
+        d.remove::<HashMap<&'static str, TextureHandle>>(egui::Id::new(SILHOUETTE_CACHE_ID));
+    });
+}
+
 /// Get or lazily rasterize & upload a cached `TextureHandle` for an `SvgSilhouetteDef`.
 pub fn get_or_rasterize_silhouette(ctx: &egui::Context, def: SvgSilhouetteDef) -> TextureHandle {
-    let cache_id = egui::Id::new("fchat_rs_svg_silhouette_tex_cache");
+    let cache_id = egui::Id::new(SILHOUETTE_CACHE_ID);
     if let Some(existing) = ctx.data(|d| {
         d.get_temp::<HashMap<&'static str, TextureHandle>>(cache_id)
             .and_then(|m| m.get(def.key).cloned())
@@ -352,8 +362,22 @@ pub fn get_or_rasterize_silhouette(ctx: &egui::Context, def: SvgSilhouetteDef) -
     }
 
     let ink = Color32::from_rgb(18, 20, 26);
-    let img = rasterize_svg_silhouette(def.svg_xml, def.vb_w, def.vb_h, 384, ink);
-    let handle = ctx.load_texture(format!("svg_sil:{}", def.key), img, TextureOptions::LINEAR);
+    let img = rasterize_svg_silhouette(
+        def.svg_xml,
+        def.vb_w,
+        def.vb_h,
+        SILHOUETTE_RASTER_PX_H,
+        ink,
+    );
+    let outline = crate::visualiser::outline::OutlineProfile::from_color_image(&img);
+    let opts = TextureOptions {
+        magnification: egui::TextureFilter::Linear,
+        minification: egui::TextureFilter::Linear,
+        wrap_mode: egui::TextureWrapMode::ClampToEdge,
+        mipmap_mode: Some(egui::TextureFilter::Linear),
+    };
+    let handle = ctx.load_texture(format!("svg_sil:{}", def.key), img, opts);
+    crate::visualiser::outline::record_outline_profile(ctx, handle.id(), outline);
     ctx.data_mut(|d| {
         let map = d.get_temp_mut_or_default::<HashMap<&'static str, TextureHandle>>(cache_id);
         map.insert(def.key, handle.clone());
@@ -398,7 +422,13 @@ silhouette!(SVG_GREAT_PYRAMID, "great_pyramid", 280.0, 176.0);
 silhouette!(SVG_EIFFEL_TOWER, "eiffel_tower", 120.0, 280.0);
 silhouette!(SVG_EMPIRE_STATE, "empire_state", 84.0, 280.0);
 silhouette!(SVG_PHALLIC, "phallic", 100.0, 300.0);
+silhouette!(SVG_PHALLIC_SIDE, "phallic_side", 300.0, 110.0);
 silhouette!(SVG_BURJ_KHALIFA, "burj_khalifa", 74.0, 280.0);
+silhouette!(SVG_MEASURING_CUP, "measuring_cup", 180.0, 180.0);
+silhouette!(SVG_MILK_JUG, "milk_jug", 180.0, 240.0);
+silhouette!(SVG_BARREL, "barrel", 160.0, 220.0);
+silhouette!(SVG_OLYMPIC_POOL, "olympic_pool", 260.0, 130.0);
+silhouette!(SVG_OCEAN, "ocean", 260.0, 130.0);
 
 #[cfg(test)]
 mod tests {
@@ -411,6 +441,7 @@ mod tests {
             SVG_HUMAN_FEMALE,
             SVG_CYLINDER,
             SVG_PHALLIC,
+            SVG_PHALLIC_SIDE,
             SVG_BOX_PILLAR,
             SVG_SPHERE,
             SVG_SODA_CAN,
@@ -432,6 +463,11 @@ mod tests {
             SVG_EIFFEL_TOWER,
             SVG_EMPIRE_STATE,
             SVG_BURJ_KHALIFA,
+            SVG_MEASURING_CUP,
+            SVG_MILK_JUG,
+            SVG_BARREL,
+            SVG_OLYMPIC_POOL,
+            SVG_OCEAN,
         ];
         let ink = Color32::from_rgb(18, 20, 26);
         for def in all {

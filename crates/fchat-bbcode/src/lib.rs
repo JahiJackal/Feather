@@ -144,6 +144,12 @@ pub enum BBCodeNode {
         id: String,
         title: String,
     },
+    /// Feather-only shareable Visualiser comparison snapshot embedded inside `[i=fvis1://...]<summary>[/i]`.
+    /// Other F-Chat clients ignore the parameter and render `<summary>` as plain italic text.
+    VisualiserCompare {
+        payload: String,
+        summary: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -334,7 +340,30 @@ impl BBCodeParser {
 
             let node = match tag_name.as_str() {
                 "b" => BBCodeNode::Bold(children),
-                "i" => BBCodeNode::Italic(children),
+                "i" => {
+                    if let Some(p) = param.map(str::trim) {
+                        if let Some(payload) = p
+                            .strip_prefix("fvis1://")
+                            .or_else(|| p.strip_prefix("FVIS1://"))
+                        {
+                            let payload_clean = payload.trim();
+                            if !payload_clean.is_empty() && payload_clean.len() <= 3500 {
+                                let summary = plain_text_from_nodes(&children).trim().to_string();
+                                nodes.push(BBCodeNode::VisualiserCompare {
+                                    payload: payload_clean.to_string(),
+                                    summary: if summary.is_empty() {
+                                        "See comparison".to_string()
+                                    } else {
+                                        summary
+                                    },
+                                });
+                                pos = next_pos;
+                                continue;
+                            }
+                        }
+                    }
+                    BBCodeNode::Italic(children)
+                }
                 "u" => BBCodeNode::Underline(children),
                 "s" => BBCodeNode::Strikethrough(children),
                 "sub" => BBCodeNode::Sub(children),
@@ -596,6 +625,37 @@ fn autolink_segment(seg: &str) -> String {
             }
         })
         .into_owned()
+}
+
+fn plain_text_from_nodes(nodes: &[BBCodeNode]) -> String {
+    let mut out = String::new();
+    for node in nodes {
+        match node {
+            BBCodeNode::Text(t) => out.push_str(t),
+            BBCodeNode::Bold(c)
+            | BBCodeNode::Italic(c)
+            | BBCodeNode::Underline(c)
+            | BBCodeNode::Strikethrough(c)
+            | BBCodeNode::Sub(c)
+            | BBCodeNode::Sup(c)
+            | BBCodeNode::Big(c)
+            | BBCodeNode::Small(c)
+            | BBCodeNode::Heading(c)
+            | BBCodeNode::Quote(c)
+            | BBCodeNode::Center(c)
+            | BBCodeNode::Right(c)
+            | BBCodeNode::Indent(c)
+            | BBCodeNode::Spoiler(c)
+            | BBCodeNode::Collapse { children: c, .. }
+            | BBCodeNode::Color { children: c, .. } => out.push_str(&plain_text_from_nodes(c)),
+            BBCodeNode::Url { label, .. } => out.push_str(label),
+            BBCodeNode::User(u) => out.push_str(u),
+            BBCodeNode::Channel { title, .. } => out.push_str(title),
+            BBCodeNode::VisualiserCompare { summary, .. } => out.push_str(summary),
+            _ => {}
+        }
+    }
+    out
 }
 
 fn coalesce_text(nodes: Vec<BBCodeNode>) -> Vec<BBCodeNode> {

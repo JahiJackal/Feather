@@ -95,28 +95,32 @@ impl FeatherApp {
             } else {
                 (Gender::None, None)
             };
-            let (target_height, target_penis, _) =
+            let target_ext =
                 crate::profile::measurements::extract_profile_compare_entries(
                     target_prof,
                     self.mappings.as_ref(),
                     target_gender,
                 );
-            let (own_height, own_penis) = if let Some((own_name, own_g)) = own_info {
+            let (own_height, own_penis, own_volume) = if let Some((own_name, own_g)) = own_info {
                 if own_name.eq_ignore_ascii_case(&character_name) {
-                    (None, None)
+                    (None, None, None)
                 } else if let Some(own_prof) = self.profiles.get(&own_name.to_lowercase()) {
-                    let (oh, op, _) = crate::profile::measurements::extract_profile_compare_entries(
+                    let own_ext = crate::profile::measurements::extract_profile_compare_entries(
                         own_prof,
                         self.mappings.as_ref(),
                         own_g,
                     );
-                    (oh, op)
+                    (own_ext.height, own_ext.penis, own_ext.volume)
                 } else {
-                    (None, None)
+                    (None, None, None)
                 }
             } else {
-                (None, None)
+                (None, None, None)
             };
+
+            let target_height = target_ext.height;
+            let target_penis = target_ext.penis;
+            let target_volume = target_ext.volume;
 
             let chosen_mode = initial_mode
                 .filter(|m| match m {
@@ -126,10 +130,11 @@ impl FeatherApp {
                     crate::profile::measurements::ProfileCompareMode::Penis => {
                         target_penis.is_some()
                     }
+                    crate::profile::measurements::ProfileCompareMode::Volume => {
+                        target_volume.is_some()
+                    }
                 })
                 .or_else(|| {
-                    // Prefer whichever mode has an FPM custom image + measurement,
-                    // otherwise Height, then Penis.
                     if target_height
                         .as_ref()
                         .is_some_and(|e| e.image_url.is_some())
@@ -141,6 +146,8 @@ impl FeatherApp {
                         Some(crate::profile::measurements::ProfileCompareMode::Height)
                     } else if target_penis.is_some() {
                         Some(crate::profile::measurements::ProfileCompareMode::Penis)
+                    } else if target_volume.is_some() {
+                        Some(crate::profile::measurements::ProfileCompareMode::Volume)
                     } else {
                         None
                     }
@@ -158,8 +165,10 @@ impl FeatherApp {
                         active_mode,
                         target_height,
                         target_penis,
+                        target_volume,
                         own_height,
                         own_penis,
+                        own_volume,
                     },
                 );
                 self.modals.active = ActiveModal::VisualizeMeasurement;

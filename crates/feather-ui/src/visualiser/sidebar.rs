@@ -8,7 +8,9 @@ use crate::fonts::bold_font_family;
 use crate::modals::ModalAction;
 use crate::theme::ThemePalette;
 use crate::visualiser::preset_cache::seed_preset_texture;
-use crate::visualiser::stage::{format_short_metric, format_short_weight, VisualizeMode};
+use crate::visualiser::stage::{
+    format_short_metric, format_short_weight, StageLayoutMode, VisualizeMode,
+};
 use crate::visualize_modal::{
     RefCategory, RemoteImageState, TargetShape, VisualizeState, REF_OBJECTS,
 };
@@ -29,6 +31,8 @@ pub struct CustomStageInput {
     pub shape: TargetShape,
     pub custom_preset_id: Option<String>,
     pub image_url: Option<String>,
+    pub front_image_url: Option<String>,
+    pub side_image_url: Option<String>,
     pub remote_rx: Option<Receiver<Result<DownloadedRemotePreset, String>>>,
     pub remote_state: RemoteImageState,
 }
@@ -99,7 +103,7 @@ pub fn render_visualiser_sidebar(
                         .id_salt("vis_controls_scroll")
                         .max_height((total_h - 20.0).max(200.0))
                         .show(ui, |ui| {
-                            if let Some((char_name, active_mode, has_h, has_p)) = vis
+                            if let Some((char_name, active_mode, has_h, has_p, has_v)) = vis
                                 .profile_compare
                                 .as_ref()
                                 .map(|pc| {
@@ -108,9 +112,10 @@ pub fn render_visualiser_sidebar(
                                         pc.active_mode,
                                         pc.target_height.is_some(),
                                         pc.target_penis.is_some(),
+                                        pc.target_volume.is_some(),
                                     )
                                 })
-                                .filter(|(_, _, h, p)| *h || *p)
+                                .filter(|(_, _, h, p, v)| *h || *p || *v)
                             {
                                 ui.label(
                                     RichText::new(format!("Compare ({char_name})"))
@@ -137,6 +142,13 @@ pub fn render_visualiser_sidebar(
                                                 crate::profile::measurements::ProfileCompareMode::Penis.label(),
                                             );
                                         }
+                                        if has_v {
+                                            ui.selectable_value(
+                                                &mut next_mode,
+                                                crate::profile::measurements::ProfileCompareMode::Volume,
+                                                crate::profile::measurements::ProfileCompareMode::Volume.label(),
+                                            );
+                                        }
                                     });
                                 if next_mode != active_mode {
                                     vis.apply_profile_compare_mode(next_mode);
@@ -145,6 +157,19 @@ pub fn render_visualiser_sidebar(
                                 ui.separator();
                                 ui.add_space(6.0);
                             }
+
+                            if vis.mode == VisualizeMode::Volume {
+                                crate::visualiser::volume_sidebar::render_volume_sidebar_controls(
+                                    ui, vis, palette,
+                                );
+                                return;
+                            }
+
+                            ui.checkbox(&mut vis.avatar_only_cards, "Profile Pic Only")
+                                .on_hover_text(
+                                    "Show only the character's profile picture instead of the full measurement card",
+                                );
+                            ui.add_space(6.0);
 
                             // Target weight input when in Weight comparison mode
                             if vis.mode == VisualizeMode::Weight {
@@ -161,6 +186,69 @@ pub fn render_visualiser_sidebar(
                                         .suffix(" kg")
                                         .max_decimals(1),
                                 );
+                                ui.add_space(8.0);
+                            }
+
+                            if vis.is_penis_mode() {
+                                ui.label(
+                                    RichText::new("View Mode")
+                                        .family(bold_font_family())
+                                        .color(palette.text_primary),
+                                );
+                                ui.add_space(4.0);
+                                egui::Frame::new()
+                                    .fill(palette.panel_bg)
+                                    .corner_radius(6.0)
+                                    .inner_margin(egui::Margin::same(3))
+                                    .stroke(Stroke::new(1.0_f32, palette.border))
+                                    .show(ui, |ui| {
+                                        ui.set_width((ui.available_width() - 6.0).max(160.0));
+                                        ui.horizontal(|ui| {
+                                            ui.spacing_mut().item_spacing.x = 3.0;
+                                            let n = StageLayoutMode::ALL.len() as f32;
+                                            let seg_w = ((ui.available_width() - 3.0 * (n - 1.0)) / n)
+                                                .max(48.0);
+                                            for &lm in StageLayoutMode::ALL {
+                                                let active = vis.penis_layout == lm;
+                                                let btn = egui::Button::new(
+                                                    RichText::new(lm.label())
+                                                        .small()
+                                                        .strong()
+                                                        .color(if active {
+                                                            Color32::WHITE
+                                                        } else {
+                                                            palette.text_muted
+                                                        }),
+                                                )
+                                                .fill(if active {
+                                                    palette.accent
+                                                } else {
+                                                    Color32::TRANSPARENT
+                                                })
+                                                .stroke(Stroke::NONE)
+                                                .corner_radius(4.0)
+                                                .min_size(egui::Vec2::new(seg_w, 22.0));
+                                                if ui
+                                                    .add(btn)
+                                                    .on_hover_text(lm.tooltip())
+                                                    .clicked()
+                                                {
+                                                    vis.penis_layout = lm;
+                                                }
+                                            }
+                                        });
+                                    });
+                                ui.add_space(6.0);
+                                let mut side_view = vis.penis_side_view;
+                                if ui
+                                    .checkbox(&mut side_view, "Side View")
+                                    .on_hover_text(
+                                        "Switch to the side-view silhouette and custom FPM side-view image",
+                                    )
+                                    .changed()
+                                {
+                                    vis.set_penis_side_view(side_view);
+                                }
                                 ui.add_space(8.0);
                             }
 
@@ -544,7 +632,9 @@ fn render_add_input_section(
                     weight_kg,
                     shape: draft.shape,
                     custom_preset_id: draft.custom_preset_id.clone(),
-                    image_url,
+                    image_url: image_url.clone(),
+                    front_image_url: image_url,
+                    side_image_url: None,
                     remote_rx: None,
                     remote_state: RemoteImageState::None,
                 });

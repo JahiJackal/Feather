@@ -253,6 +253,50 @@ impl ProfileView<'_> {
                                                         }
                                                     }
                                                 }
+                                                // Volume Compare button directly below Cumshot size
+                                                if crate::profile::measurements::is_cumshot_field(label) {
+                                                    let vol_amt = prof_fpm
+                                                        .feather_cum_vol
+                                                        .as_deref()
+                                                        .and_then(crate::visualiser::volume::parse_volume_string)
+                                                        .or_else(|| {
+                                                            crate::visualiser::volume::parse_cumshot_tier(val)
+                                                                .map(|t| t.volume())
+                                                        });
+                                                    if let Some(amt) = vol_amt {
+                                                        ui.add_space(2.0);
+                                                        let btn_text = format!(
+                                                            "💧 Compare Volume ({})",
+                                                            crate::visualiser::volume::format_container_summary(amt),
+                                                        );
+                                                        if ui
+                                                            .add(
+                                                                egui::Button::new(
+                                                                    RichText::new(btn_text)
+                                                                        .small()
+                                                                        .family(bold_font_family())
+                                                                        .color(Color32::WHITE),
+                                                                )
+                                                                .fill(palette.accent)
+                                                                .corner_radius(5.0),
+                                                            )
+                                                            .on_hover_text(format!(
+                                                                "Compare {}'s Cumshot Volume in the Visualiser",
+                                                                prof.name
+                                                            ))
+                                                            .clicked()
+                                                        {
+                                                            actions.push(
+                                                                ModalAction::OpenProfileCompare {
+                                                                    character_name: prof.name.clone(),
+                                                                    initial_mode: Some(
+                                                                        crate::profile::measurements::ProfileCompareMode::Volume,
+                                                                    ),
+                                                                },
+                                                            );
+                                                        }
+                                                    }
+                                                }
                                                 ui.add_space(5.0);
                                             }
                                         });

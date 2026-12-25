@@ -251,6 +251,61 @@ impl ImageUploadManager {
     }
 }
 
+/// Returns `true` if the user has an enabled and ready-to-use image uploader configured.
+pub fn is_uploader_configured(settings: &ImageUploaderSettings) -> bool {
+    if !settings.enabled {
+        return false;
+    }
+    match settings.active_provider.as_str() {
+        "catbox" => true,
+        "imgchest" => !settings.imgchest_api_key.trim().is_empty(),
+        other => {
+            let name = other.strip_prefix("sharex:").unwrap_or(other);
+            settings.sharex_uploaders.iter().any(|u| u.name == name)
+        }
+    }
+}
+
+/// Upload raw image bytes on a background thread using the configured uploader and deliver
+/// the resulting URL (or error) over a one-shot channel.
+pub fn spawn_one_shot_upload(
+    raw_bytes: Vec<u8>,
+    filename: String,
+    settings: ImageUploaderSettings,
+    ctx: egui::Context,
+) -> mpsc::Receiver<Result<String, String>> {
+    let (res_tx, res_rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = match tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+        {
+            Ok(rt) => rt,
+            Err(e) => {
+                let _ = res_tx.send(Err(format!("Upload runtime error: {e}")));
+                ctx.request_repaint();
+                return;
+            }
+        };
+        let (ev_tx, _ev_rx) = mpsc::channel();
+        let bytes_sent = Arc::new(AtomicU64::new(0));
+        let total_bytes = Arc::new(AtomicU64::new(raw_bytes.len() as u64));
+        let res = rt.block_on(execute_upload(
+            0,
+            filename,
+            raw_bytes,
+            settings,
+            bytes_sent,
+            total_bytes,
+            ev_tx,
+            ctx.clone(),
+        ));
+        let _ = res_tx.send(res);
+        ctx.request_repaint();
+    });
+    res_rx
+}
+
 struct ResolvedRequest {
     method: reqwest::Method,
     url: String,

@@ -133,20 +133,27 @@ impl ProfileView<'_> {
                                             s.with_character(&prof.name, |c| c.effective_gender())
                                         })
                                         .unwrap_or(Gender::None);
-                                    let (h_opt, p_opt, has_fpm_imgs) =
-                                crate::profile::measurements::extract_profile_compare_entries(
-                                    prof,
-                                    mappings,
-                                    prof_gender,
-                                );
-                                    if has_fpm_imgs && (h_opt.is_some() || p_opt.is_some()) {
+                                    let ext =
+                                        crate::profile::measurements::extract_profile_compare_entries(
+                                            prof,
+                                            mappings,
+                                            prof_gender,
+                                        );
+                                    if ext.has_fpm_custom
+                                        && (ext.height.is_some()
+                                            || ext.penis.is_some()
+                                            || ext.volume.is_some())
+                                    {
                                         ui.add_space(4.0);
                                         let mut avail = Vec::new();
-                                        if h_opt.is_some() {
+                                        if ext.height.is_some() {
                                             avail.push("Height");
                                         }
-                                        if p_opt.is_some() {
+                                        if ext.penis.is_some() {
                                             avail.push("Penis");
+                                        }
+                                        if ext.volume.is_some() {
+                                            avail.push("Volume");
                                         }
                                         if ui
                                             .add(

@@ -54,6 +54,23 @@ impl FeatherApp {
                     character_name,
                     initial_mode,
                 } => self.open_profile_compare(character_name, initial_mode),
+                ModalAction::OpenVisualiserSnapshot(payload) => {
+                    if let Some(snap) =
+                        crate::visualiser::share::decode_visualiser_snapshot(&payload)
+                    {
+                        if self.modals.active != crate::modals::ActiveModal::None
+                            && self.modals.active
+                                != crate::modals::ActiveModal::VisualizeMeasurement
+                        {
+                            self.modals.return_to_modal = Some(self.modals.active);
+                        }
+                        crate::visualiser::share::apply_snapshot_to_state(
+                            &mut self.modals.visualize,
+                            snap,
+                        );
+                        self.modals.active = crate::modals::ActiveModal::VisualizeMeasurement;
+                    }
+                }
                 ModalAction::SaveGeneralSettings => {
                     let new_log_root = self
                         .general

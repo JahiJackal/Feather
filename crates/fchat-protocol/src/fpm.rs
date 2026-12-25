@@ -2,7 +2,7 @@
 //!
 //! Carrier: `[i=fpm1://<payload>][/i]` inside a character's profile description.
 //! Implements sections 3.1–3.5 and 4.1–4.4 of the FPM draft standard, plus Feather's
-//! Visualiser extension keys (`featherheightimg`, `featherpenisimg`).
+//! Visualiser extension keys (`featherheightimg`, `featherpenisimg`, `featherpenissideimg`, `feathercumvol`).
 
 use crate::types::CharacterColor;
 
@@ -49,6 +49,10 @@ pub struct FpmMetadata {
     pub feather_height_img: Option<String>,
     /// Feather Visualiser extension: custom `https://...` image URL for Penis comparisons.
     pub feather_penis_img: Option<String>,
+    /// Feather Visualiser extension: custom `https://...` side-view image URL for Penis comparisons.
+    pub feather_penis_side_img: Option<String>,
+    /// Feather Visualiser extension: custom cumshot output volume (e.g. `300ml`, `2.5L`, `24gal`, `infinite`).
+    pub feather_cum_vol: Option<String>,
     /// Total valid/candidate FPM records examined.
     pub records_found: usize,
     /// Per-pair trace (accepted and rejected pairs) for Settings self-check diagnostics.
@@ -64,6 +68,8 @@ pub struct FpmGeneratorInput {
     pub timezone: String,
     pub feather_height_img: String,
     pub feather_penis_img: String,
+    pub feather_penis_side_img: String,
+    pub feather_cum_vol: String,
 }
 
 fn is_fpm_ws(c: char) -> bool {
@@ -192,6 +198,64 @@ pub fn validate_fpm_url_value(decoded: &str) -> Result<String, String> {
         return Err(format!("Host '{host}' is not on Feather's allowlist"));
     }
     Ok(parsed.to_string())
+}
+
+/// Validate a Feather custom volume value (`feathercumvol`), such as `300ml`, `2.5L`,
+/// `24gal`, `3tsp`, `2cups`, `1.5barrels`, `4pools`, `0`, or `infinite`.
+pub fn validate_fpm_volume_value(decoded: &str) -> Result<String, String> {
+    let trimmed = decoded.trim();
+    if trimmed.is_empty() || trimmed.len() > 48 {
+        return Err("Volume must be 1–48 characters (e.g. 300ml, 2.5L, 24gal, infinite)".into());
+    }
+    let low = trimmed.to_ascii_lowercase();
+    if matches!(low.as_str(), "inf" | "infinite" | "infinity" | "∞") {
+        return Ok("infinite".into());
+    }
+    if matches!(low.as_str(), "0" | "none" | "nothing") {
+        return Ok("0ml".into());
+    }
+    // Split leading positive decimal number and trailing unit token.
+    let bytes = low.as_bytes();
+    let mut i = 0usize;
+    let mut seen_dot = false;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            i += 1;
+        } else if bytes[i] == b'.' && !seen_dot {
+            seen_dot = true;
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    if i == 0 {
+        return Err("Expected a number + unit (e.g. 300ml, 2L, 24gal) or 'infinite'".into());
+    }
+    let num: f64 = low[..i]
+        .parse()
+        .map_err(|_| "Invalid numeric volume".to_string())?;
+    if !num.is_finite() || num < 0.0 {
+        return Err("Volume must be non-negative".into());
+    }
+    let unit = low[i..].trim();
+    let canonical_unit = match unit {
+        "ml" | "milliliter" | "milliliters" | "millilitre" | "millilitres" | "cc" => "ml",
+        "l" | "liter" | "liters" | "litre" | "litres" => "L",
+        "tsp" | "teaspoon" | "teaspoons" => "tsp",
+        "tbsp" | "tablespoon" | "tablespoons" => "tbsp",
+        "oz" | "floz" | "fl oz" => "floz",
+        "cup" | "cups" => "cups",
+        "pt" | "pint" | "pints" => "pt",
+        "qt" | "quart" | "quarts" => "qt",
+        "gal" | "gallon" | "gallons" | "jug" | "jugs" | "milkjug" | "milkjugs" => "gal",
+        "barrel" | "barrels" | "bbl" => "barrels",
+        "pool" | "pools" | "olympicpool" | "olympicpools" => "pools",
+        "lake" | "lakes" => "lakes",
+        "ocean" | "oceans" => "oceans",
+        "" => return Err("Missing volume unit (e.g. ml, L, tsp, cups, gal, barrels, pools)".into()),
+        _ => return Err(format!("Unsupported volume unit '{unit}'")),
+    };
+    Ok(format!("{}{canonical_unit}", &low[..i]))
 }
 
 /// Basic syntactic validation of an IANA timezone name (e.g. `America/New_York`, `UTC`, `Etc/GMT+5`).
@@ -441,6 +505,48 @@ fn apply_fpm_pair(meta: &mut FpmMetadata, format: u32, key: &str, decoded: &str)
                 });
             }
         },
+        "featherpenissideimg" => match validate_fpm_url_value(decoded) {
+            Ok(url) => {
+                meta.feather_penis_side_img = Some(url.clone());
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: url,
+                    accepted: true,
+                    reason: "Accepted Feather Penis Side-View Visualiser image".into(),
+                });
+            }
+            Err(reason) => {
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: decoded.to_string(),
+                    accepted: false,
+                    reason,
+                });
+            }
+        },
+        "feathercumvol" => match validate_fpm_volume_value(decoded) {
+            Ok(vol) => {
+                meta.feather_cum_vol = Some(vol.clone());
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: vol,
+                    accepted: true,
+                    reason: "Accepted Feather custom cumshot volume".into(),
+                });
+            }
+            Err(reason) => {
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: decoded.to_string(),
+                    accepted: false,
+                    reason,
+                });
+            }
+        },
         _ => {
             meta.diagnostics.push(FpmCandidateDiagnostic {
                 format,
@@ -503,6 +609,18 @@ pub fn generate_fpm1_record(input: &FpmGeneratorInput) -> Result<String, String>
         pairs.push(format!("featherpenisimg={}", encode_fpm_value(pi)));
     }
 
+    let psi = strip_scheme(&input.feather_penis_side_img);
+    if !psi.is_empty() {
+        validate_fpm_url_value(psi).map_err(|e| format!("Penis Side-View URL: {e}"))?;
+        pairs.push(format!("featherpenissideimg={}", encode_fpm_value(psi)));
+    }
+
+    let cv = input.feather_cum_vol.trim();
+    if !cv.is_empty() {
+        let norm = validate_fpm_volume_value(cv).map_err(|e| format!("Cum Output Volume: {e}"))?;
+        pairs.push(format!("feathercumvol={}", encode_fpm_value(&norm)));
+    }
+
     if pairs.is_empty() {
         return Err("Fill in at least one field to generate FPM BBCode.".into());
     }
@@ -523,7 +641,7 @@ mod tests {
 
     #[test]
     fn parses_spec_examples_and_feather_extensions() {
-        let desc = "Hello!\n[i=fpm1://avatar=static.f-list.net/images/charimage/44262665.png;namecolor=cyan;timezone=America/New_York;featherheightimg=iili.io/height.png;featherpenisimg=jahi.b-cdn.net/pic.png][/i]";
+        let desc = "Hello!\n[i=fpm1://avatar=static.f-list.net/images/charimage/44262665.png;namecolor=cyan;timezone=America/New_York;featherheightimg=iili.io/height.png;featherpenisimg=jahi.b-cdn.net/pic.png;featherpenissideimg=jahi.b-cdn.net/side.png;feathercumvol=2.5L][/i]";
         let m = parse_fpm_metadata(desc);
         assert_eq!(
             m.avatar.as_deref(),
@@ -539,6 +657,11 @@ mod tests {
             m.feather_penis_img.as_deref(),
             Some("https://jahi.b-cdn.net/pic.png")
         );
+        assert_eq!(
+            m.feather_penis_side_img.as_deref(),
+            Some("https://jahi.b-cdn.net/side.png")
+        );
+        assert_eq!(m.feather_cum_vol.as_deref(), Some("2.5L"));
     }
 
     #[test]
@@ -579,6 +702,8 @@ mod tests {
             timezone: "Europe/Berlin".into(),
             feather_height_img: "https://iili.io/tall.png".into(),
             feather_penis_img: "https://iili.io/ref.png".into(),
+            feather_penis_side_img: "https://iili.io/side.png".into(),
+            feather_cum_vol: "2.5L".into(),
         })
         .unwrap();
         assert!(bbcode.starts_with("[i=fpm1://"));
@@ -598,5 +723,10 @@ mod tests {
             parsed.feather_penis_img.as_deref(),
             Some("https://iili.io/ref.png")
         );
+        assert_eq!(
+            parsed.feather_penis_side_img.as_deref(),
+            Some("https://iili.io/side.png")
+        );
+        assert_eq!(parsed.feather_cum_vol.as_deref(), Some("2.5L"));
     }
 }

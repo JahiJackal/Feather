@@ -210,6 +210,17 @@ fn build_status_layout_job(
                         },
                     );
                 }
+                BBCodeNode::VisualiserCompare { summary, .. } => {
+                    job.append(
+                        summary,
+                        0.0,
+                        TextFormat {
+                            font_id: FontId::proportional(base_size * 0.94),
+                            color: palette.accent_hover,
+                            ..Default::default()
+                        },
+                    );
+                }
                 BBCodeNode::EIcon(name) => {
                     if eicons.len() < 8 {
                         eicons.push(name.clone());

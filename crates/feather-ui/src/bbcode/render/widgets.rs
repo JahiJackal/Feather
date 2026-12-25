@@ -149,6 +149,27 @@ impl Renderer<'_, '_> {
                     *action = Some(BBCodeAction::JoinChannel(id.clone()));
                 }
             }
+            BBCodeNode::VisualiserCompare { payload, summary } => {
+                let resp = ui
+                    .add(
+                        egui::Button::new(
+                            RichText::new("📏 See comparison")
+                                .size(rctx.base_font_size * 0.92)
+                                .strong()
+                                .color(Color32::WHITE),
+                        )
+                        .fill(rctx.palette.accent)
+                        .corner_radius(5.0),
+                    )
+                    .on_hover_text(format!("{summary}\nClick to open in Feather Visualiser"));
+                atoms.push(SelectableAtom::Atomic {
+                    rect: resp.rect,
+                    bbcode: format!("[i=fvis1://{payload}]{summary}[/i]"),
+                });
+                if resp.clicked() {
+                    *action = Some(BBCodeAction::OpenVisualiserSnapshot(payload.clone()));
+                }
+            }
 
             BBCodeNode::Icon(name) => {
                 let resp = if let Some((tex, sz)) = rctx.images.get_or_load_avatar(ui.ctx(), name) {

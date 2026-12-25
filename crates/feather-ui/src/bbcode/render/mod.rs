@@ -40,6 +40,7 @@ pub enum BBCodeAction {
         cm: f64,
         image_url: Option<String>,
     },
+    OpenVisualiserSnapshot(String),
 }
 
 pub struct BBCodeRenderCtx<'a> {

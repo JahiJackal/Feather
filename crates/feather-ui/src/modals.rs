@@ -302,7 +302,9 @@ pub fn render_modals(
             crate::visualize_modal::show_visualize_modal(
                 ctx,
                 modals,
+                session.as_deref(),
                 general,
+                images,
                 palette,
                 &mut actions,
             );
@@ -366,9 +368,11 @@ fn release_unused_media(ctx: &egui::Context, modals: &mut ModalStates) {
         || (modals.active == ActiveModal::Settings && modals.settings_tab == 5);
     if !using_visualiser_presets {
         crate::visualiser::preset_cache::clear_visualiser_preset_cache(ctx);
+        crate::visualiser::outline::clear_outline_cache(ctx);
     }
     if modals.active != ActiveModal::VisualizeMeasurement {
         modals.visualize.release_loaded_media();
+        crate::svg_silhouettes::clear_silhouette_cache(ctx);
     }
 }
 #[cfg(test)]

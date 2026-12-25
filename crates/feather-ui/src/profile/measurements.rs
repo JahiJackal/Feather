@@ -24,6 +24,12 @@ pub fn is_height_field(field_label: &str) -> bool {
     low.contains("height") || low.contains("stature")
 }
 
+/// Returns `true` if `field_label` represents an F-List Cumshot size / output field.
+pub fn is_cumshot_field(field_label: &str) -> bool {
+    let low = field_label.trim().to_ascii_lowercase();
+    low.contains("cumshot") || low.contains("cum output") || low.contains("cum volume")
+}
+
 /// Classifies an F-List profile infotag label as Penis Length, Girth, or Diameter.
 pub fn classify_penis_field(field_label: &str) -> Option<PenisFieldKind> {
     let low = field_label.trim().to_ascii_lowercase();
@@ -169,6 +175,7 @@ pub fn format_profile_subject(character_name: &str, field_label: &str) -> String
 pub enum ProfileCompareMode {
     Height,
     Penis,
+    Volume,
 }
 
 impl ProfileCompareMode {
@@ -176,6 +183,7 @@ impl ProfileCompareMode {
         match self {
             Self::Height => "Height",
             Self::Penis => "Penis (Length & Girth)",
+            Self::Volume => "Volume (Cumshot)",
         }
     }
 }
@@ -187,6 +195,13 @@ pub struct ProfileCompareEntry {
     pub width_cm: Option<f64>,
     pub shape: crate::visualize_modal::TargetShape,
     pub image_url: Option<String>,
+    pub side_image_url: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ProfileVolumeEntry {
+    pub tier_label: String,
+    pub amount: crate::visualiser::volume::VolumeAmount,
 }
 
 #[derive(Debug, Clone)]
@@ -195,18 +210,26 @@ pub struct ProfileCompareContext {
     pub active_mode: ProfileCompareMode,
     pub target_height: Option<ProfileCompareEntry>,
     pub target_penis: Option<ProfileCompareEntry>,
+    pub target_volume: Option<ProfileVolumeEntry>,
     pub own_height: Option<ProfileCompareEntry>,
     pub own_penis: Option<ProfileCompareEntry>,
+    pub own_volume: Option<ProfileVolumeEntry>,
 }
 
-/// Extract a character's detectable Height and Penis (Length + optional Diameter) comparison
-/// entries along with whether they have FPM custom Visualiser images (`featherheightimg` /
-/// `featherpenisimg`).
+pub struct ExtractedProfileCompare {
+    pub height: Option<ProfileCompareEntry>,
+    pub penis: Option<ProfileCompareEntry>,
+    pub volume: Option<ProfileVolumeEntry>,
+    pub has_fpm_custom: bool,
+}
+
+/// Extract a character's detectable Height, Penis (Length + optional Diameter), and Cumshot
+/// Volume entries along with whether they have FPM custom Visualiser metadata.
 pub fn extract_profile_compare_entries(
     prof: &fchat_protocol::CharacterProfile,
     mappings: Option<&fchat_protocol::MappingList>,
     gender: fchat_protocol::Gender,
-) -> (Option<ProfileCompareEntry>, Option<ProfileCompareEntry>, bool) {
+) -> ExtractedProfileCompare {
     let mut resolved_items: Vec<(String, String)> = Vec::new();
     for (k, raw_val) in &prof.infotags {
         let id = k.parse::<u64>().ok();
@@ -226,8 +249,10 @@ pub fn extract_profile_compare_entries(
     }
 
     let fpm = fchat_protocol::parse_fpm_metadata(&prof.description);
-    let has_fpm_custom_imgs =
-        fpm.feather_height_img.is_some() || fpm.feather_penis_img.is_some();
+    let has_fpm_custom = fpm.feather_height_img.is_some()
+        || fpm.feather_penis_img.is_some()
+        || fpm.feather_penis_side_img.is_some()
+        || fpm.feather_cum_vol.is_some();
 
     let human_shape = match gender {
         fchat_protocol::Gender::Female
@@ -249,6 +274,7 @@ pub fn extract_profile_compare_entries(
                             width_cm: None,
                             shape: human_shape,
                             image_url: fpm.feather_height_img.clone(),
+                            side_image_url: None,
                         })
                 })
         } else {
@@ -263,6 +289,7 @@ pub fn extract_profile_compare_entries(
             width_cm: Some(comb.diameter_cm),
             shape: crate::visualize_modal::TargetShape::Phallic,
             image_url: fpm.feather_penis_img.clone(),
+            side_image_url: fpm.feather_penis_side_img.clone(),
         })
     } else {
         resolved_items.iter().find_map(|(l, v)| {
@@ -273,6 +300,7 @@ pub fn extract_profile_compare_entries(
                     width_cm: None,
                     shape: crate::visualize_modal::TargetShape::Phallic,
                     image_url: fpm.feather_penis_img.clone(),
+                    side_image_url: fpm.feather_penis_side_img.clone(),
                 })
             } else {
                 None
@@ -280,7 +308,37 @@ pub fn extract_profile_compare_entries(
         })
     };
 
-    (height_entry, penis_entry, has_fpm_custom_imgs)
+    // Prefer explicit FPM `feathercumvol` over generic F-List `Cumshot size` infotag.
+    let volume_entry = fpm
+        .feather_cum_vol
+        .as_deref()
+        .and_then(|raw| {
+            crate::visualiser::volume::parse_volume_string(raw).map(|amount| ProfileVolumeEntry {
+                tier_label: format!("Custom: {raw}"),
+                amount,
+            })
+        })
+        .or_else(|| {
+            resolved_items.iter().find_map(|(l, v)| {
+                if is_cumshot_field(l) {
+                    crate::visualiser::volume::parse_cumshot_tier(v).map(|tier| {
+                        ProfileVolumeEntry {
+                            tier_label: tier.label().to_string(),
+                            amount: tier.volume(),
+                        }
+                    })
+                } else {
+                    None
+                }
+            })
+        });
+
+    ExtractedProfileCompare {
+        height: height_entry,
+        penis: penis_entry,
+        volume: volume_entry,
+        has_fpm_custom,
+    }
 }
 
 /// Build an automatic `"You"` comparison input from the logged-in user's own character profile
@@ -291,8 +349,8 @@ pub fn build_own_you_stage_input(
     own_gender: fchat_protocol::Gender,
     is_penis: bool,
 ) -> Option<crate::visualiser::sidebar::CustomStageInput> {
-    let (h, p, _) = extract_profile_compare_entries(own_prof, mappings, own_gender);
-    let entry = if is_penis { p? } else { h? };
+    let ext = extract_profile_compare_entries(own_prof, mappings, own_gender);
+    let entry = if is_penis { ext.penis? } else { ext.height? };
     Some(crate::visualiser::sidebar::CustomStageInput {
         label: "You".to_string(),
         height_cm: entry.cm,
@@ -300,7 +358,9 @@ pub fn build_own_you_stage_input(
         weight_kg: 0.0,
         shape: entry.shape,
         custom_preset_id: None,
-        image_url: entry.image_url,
+        image_url: entry.image_url.clone(),
+        front_image_url: entry.image_url,
+        side_image_url: entry.side_image_url,
         remote_rx: None,
         remote_state: crate::visualize_modal::RemoteImageState::None,
     })
