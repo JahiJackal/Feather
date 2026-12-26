@@ -4,15 +4,32 @@ set -euo pipefail
 ffmpeg=ffmpeg-8.1.4
 zlib=zlib-1.3.2
 fetch() {
+    local sha=$1
+    shift
     local file=${1##*/}
     if [[ ! -f "$file" ]]; then
-        curl --fail --location --retry 3 "$1" -o "$file"
+        local ok=0
+        for url in "$@"; do
+            if curl --fail --location --retry 3 "$url" -o "$file" && echo "$sha  $file" | sha256sum -c -; then
+                ok=1
+                break
+            fi
+            rm -f "$file"
+        done
+        if [[ "$ok" -ne 1 ]]; then
+            echo "Failed to fetch verified $file" >&2
+            exit 1
+        fi
+    else
+        echo "$sha  $file" | sha256sum -c -
     fi
-    echo "$2  $file" | sha256sum -c -
     tar xf "$file"
 }
-fetch "https://ffmpeg.org/releases/$ffmpeg.tar.xz" 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac
-fetch "https://zlib.net/fossils/$zlib.tar.gz" bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16
+fetch 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac \
+    "https://ffmpeg.org/releases/$ffmpeg.tar.xz"
+fetch bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16 \
+    "https://github.com/madler/zlib/releases/download/v${zlib#zlib-}/$zlib.tar.gz" \
+    "https://zlib.net/fossils/$zlib.tar.gz"
 
 cross=x86_64-w64-mingw32-
 jobs=$(nproc)
