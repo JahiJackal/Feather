@@ -344,7 +344,7 @@ impl FeatherApp {
             self.spawn_new_tab();
         }
         if open_settings_req {
-            self.open_settings_modal();
+            self.modals.open_settings(&self.general);
         }
         if open_logs_req {
             self.modals.active = ActiveModal::LogViewer;

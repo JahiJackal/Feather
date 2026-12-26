@@ -68,20 +68,11 @@ impl FeatherApp {
         let Some(source) = state.sources.get(state.selected).cloned() else {
             return;
         };
-        if let Some(name) = self
-            .tabs
-            .iter()
-            .filter_map(|tab| tab.connected_character())
-            .find(|name| {
-                source
-                    .characters
-                    .iter()
-                    .any(|c| c.name.eq_ignore_ascii_case(name))
-            })
-        {
-            state.error = Some(format!(
-                "Log out of {name} in Feather so new messages don’t arrive during the copy. Then reopen Manage Data and choose Import from Horizon."
-            ));
+        if let Some(message) = super::backup::import_conflict(
+            self.tabs.iter().filter_map(|tab| tab.connected_character()),
+            source.characters.iter().map(|c| c.name.as_str()),
+        ) {
+            state.error = Some(message);
             return;
         }
         state.progress = Some(0);

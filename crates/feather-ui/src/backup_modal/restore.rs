@@ -8,7 +8,7 @@ pub(super) fn render_import_tab(
 ) {
     ui.label(
         RichText::new(
-            "Choose a Feather, Horizon or F-Chat RS backup ZIP. Review what’s inside before restoring it.",
+            "Choose a Feather, Horizon or F-Chat RS backup ZIP. Logs go to your current log folder. Log out of the characters whose history you’re restoring.",
         )
         .small()
         .color(palette.text_muted),
@@ -60,18 +60,19 @@ pub(super) fn render_import_tab(
 
     if let Some(rep) = &modals.backup_report {
         ui.add_space(8.0);
+        let (title, color) = if rep.warnings.is_empty() {
+            ("✓ Backup Import Complete!", palette.success)
+        } else {
+            ("Import finished with warnings", palette.warning)
+        };
         egui::Frame::new()
             .fill(palette.panel_bg)
-            .stroke(Stroke::new(1.0_f32, palette.success))
+            .stroke(Stroke::new(1.0_f32, color))
             .inner_margin(egui::Margin::same(10))
             .corner_radius(6.0)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(
-                    RichText::new("✓ Backup Import Complete!")
-                        .strong()
-                        .color(palette.success),
-                );
+                ui.label(RichText::new(title).strong().color(color));
                 ui.label(format!("Characters imported: {}", rep.characters_imported));
                 ui.label(format!(
                     "Log conversations imported: {} ({} total messages)",
@@ -96,6 +97,13 @@ pub(super) fn render_import_tab(
                     );
                     for w in rep.warnings.iter().take(5) {
                         ui.label(RichText::new(w).small().color(palette.text_muted));
+                    }
+                    if rep.warnings.len() > 5 {
+                        ui.collapsing("Show remaining warnings", |ui| {
+                            for w in &rep.warnings[5..] {
+                                ui.label(RichText::new(w).small().color(palette.text_muted));
+                            }
+                        });
                     }
                 }
                 ui.add_space(6.0);

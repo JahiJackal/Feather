@@ -85,7 +85,12 @@ pub fn render_modals(
     }
 
     if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        let editing = modals.active == ActiveModal::Settings;
         dismiss_topmost(ctx, modals);
+        if editing && modals.active != ActiveModal::Settings {
+            modals.apply_settings_edits(general);
+            actions.push(ModalAction::SaveGeneralSettings);
+        }
         release_unused_media(ctx, modals);
         return actions;
     }

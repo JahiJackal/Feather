@@ -6,87 +6,81 @@ use crate::fonts::bold_font_family;
 use crate::modals::{ModalAction, ModalStates};
 use crate::theme::ThemePalette;
 use egui::{Color32, RichText, Stroke, Vec2};
-use fchat_storage::GeneralSettings;
+use fchat_storage::LogStore;
 use std::path::{Path, PathBuf};
 
-#[derive(Debug, Clone)]
-pub struct WindowsInstallInfo {
-    pub is_portable_build: bool,
-    pub is_portable_folder_mode: bool,
-    pub current_exe: Option<PathBuf>,
-    pub data_dir: PathBuf,
+#[derive(Debug, Clone, Default)]
+pub struct SetupSnapshot {
     pub custom_data_dir: Option<PathBuf>,
     pub installed_exe: Option<PathBuf>,
     pub is_running_installed: bool,
     pub start_menu_shortcut: bool,
     pub desktop_shortcut: bool,
     pub ask_after_timestamp: Option<i64>,
-    pub has_ffmpeg_sidecar: bool,
-    pub has_ffmpeg_license: bool,
+}
+
+#[derive(Debug, Default)]
+pub struct WindowsInstallInfo {
+    setup: SetupSnapshot,
+    is_portable_build: bool,
+    is_portable_folder_mode: bool,
+    current_exe: Option<PathBuf>,
+    data_dir: PathBuf,
+    log_root: PathBuf,
+    character: Option<String>,
+    logs_dir: Option<PathBuf>,
+    has_ffmpeg_sidecar: bool,
+    has_ffmpeg_license: bool,
     pub launch_error: Option<String>,
 }
 
-impl WindowsInstallInfo {
-    pub fn collect() -> Self {
-        let current_exe = std::env::current_exe().ok();
-        let has_ffmpeg_sidecar = current_exe
-            .as_ref()
-            .is_some_and(|p| p.with_file_name("feather-ffmpeg.exe").is_file());
-        let has_ffmpeg_license = current_exe
-            .as_ref()
-            .is_some_and(|p| p.with_file_name("feather-ffmpeg-LICENSE.txt").is_file());
-
-        #[cfg(not(feature = "portable"))]
-        let snap = crate::windows_setup::snapshot();
-
-        #[cfg(feature = "portable")]
-        let (
-            custom_data_dir,
-            installed_exe,
-            is_running_installed,
-            start_menu_shortcut,
-            desktop_shortcut,
-            ask_after_timestamp,
-        ) = (None, None, false, false, false, None);
-
-        #[cfg(not(feature = "portable"))]
-        let (
-            custom_data_dir,
-            installed_exe,
-            is_running_installed,
-            start_menu_shortcut,
-            desktop_shortcut,
-            ask_after_timestamp,
-        ) = (
-            snap.custom_data_dir,
-            snap.installed_exe,
-            snap.is_running_installed,
-            snap.start_menu_shortcut,
-            snap.desktop_shortcut,
-            snap.ask_after_timestamp,
-        );
-
-        Self {
-            is_portable_build: cfg!(feature = "portable"),
-            is_portable_folder_mode: fchat_storage::existing_portable_dir().is_some(),
-            current_exe,
-            data_dir: fchat_storage::default_data_dir(),
-            custom_data_dir,
-            installed_exe,
-            is_running_installed,
-            start_menu_shortcut,
-            desktop_shortcut,
-            ask_after_timestamp,
-            has_ffmpeg_sidecar,
-            has_ffmpeg_license,
-            launch_error: None,
+impl ModalStates {
+    pub(crate) fn prepare_installation(
+        &mut self,
+        data: &Path,
+        logs: &LogStore,
+        character: Option<&str>,
+    ) {
+        if self.windows_install_info.as_ref().is_some_and(|info| {
+            info.character.as_deref() == character
+                && info.log_root == logs.root_dir()
+                && info.data_dir == data
+        }) {
+            return;
         }
+        let current_exe = std::env::current_exe().ok();
+        let sidecar = |name: &str| {
+            current_exe
+                .as_ref()
+                .is_some_and(|p| p.with_file_name(name).is_file())
+        };
+        self.windows_install_info = Some(WindowsInstallInfo {
+            #[cfg(not(feature = "portable"))]
+            setup: crate::windows_setup::snapshot(current_exe.as_deref()),
+            #[cfg(feature = "portable")]
+            setup: SetupSnapshot::default(),
+            is_portable_build: cfg!(feature = "portable"),
+            is_portable_folder_mode: fchat_storage::existing_portable_dir().as_deref()
+                == Some(data),
+            has_ffmpeg_sidecar: sidecar("feather-ffmpeg.exe"),
+            has_ffmpeg_license: sidecar("feather-ffmpeg-LICENSE.txt"),
+            current_exe,
+            data_dir: data.to_owned(),
+            log_root: logs.root_dir().to_owned(),
+            character: character.map(str::to_owned),
+            logs_dir: character
+                .map(|name| logs.logs_dir(name))
+                .filter(|dir| dir.is_dir()),
+            launch_error: None,
+        });
     }
+}
 
-    pub fn can_install_now(&self) -> bool {
+impl WindowsInstallInfo {
+    fn can_install_now(&self) -> bool {
         !self.is_portable_build
             && !self.is_portable_folder_mode
-            && self.installed_exe.is_none()
+            && self.setup.installed_exe.is_none()
     }
 }
 
@@ -120,24 +114,33 @@ fn path_row(
     label: &str,
     subtitle: Option<&str>,
     display_path: &Path,
-    open_target: PathBuf,
+    open_target: &Path,
     actions: &mut Vec<ModalAction>,
 ) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(label).strong().color(palette.text_primary));
         if let Some(sub) = subtitle {
-            ui.label(RichText::new(format!("({sub})")).small().color(palette.text_muted));
+            ui.label(
+                RichText::new(format!("({sub})"))
+                    .small()
+                    .color(palette.text_muted),
+            );
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if ui.small_button("Open Folder").clicked() {
-                actions.push(ModalAction::OpenPath(open_target));
+                actions.push(ModalAction::OpenPath(open_target.to_path_buf()));
             }
         });
     });
     let text = display_path.display().to_string();
     ui.add(
-        egui::Label::new(RichText::new(&text).monospace().small().color(palette.text_muted))
-            .truncate(),
+        egui::Label::new(
+            RichText::new(&text)
+                .monospace()
+                .small()
+                .color(palette.text_muted),
+        )
+        .truncate(),
     )
     .on_hover_text(text);
 }
@@ -154,26 +157,25 @@ fn format_reminder_date(ts: i64) -> Option<String> {
 pub fn render_installation_tab(
     ui: &mut egui::Ui,
     modals: &mut ModalStates,
-    general: &GeneralSettings,
     palette: &ThemePalette,
     actions: &mut Vec<ModalAction>,
 ) {
-    if modals.windows_install_info.is_none() {
-        modals.windows_install_info = Some(WindowsInstallInfo::collect());
-    }
+    let Some(info) = modals.windows_install_info.as_ref() else {
+        ui.ctx().request_repaint();
+        return;
+    };
     let backup_busy =
         modals.backup_in_progress || modals.export_in_progress || modals.auto_backup_in_progress;
 
     let mut refresh_requested = false;
-    let info = modals.windows_install_info.as_ref().unwrap().clone();
 
     // ─── Status & Installation Card ────────────────────────────────────────
     section_card(ui, palette, "Installation Status", |ui| {
         let (status_label, status_color) = if info.is_portable_build {
             ("Feather Portable (standalone)", palette.accent)
-        } else if info.is_running_installed {
+        } else if info.setup.is_running_installed {
             ("Installed for this Windows account", palette.success)
-        } else if info.installed_exe.is_some() {
+        } else if info.setup.installed_exe.is_some() {
             ("Installed in another folder", palette.warning)
         } else if info.is_portable_folder_mode {
             ("Portable folder mode (feather-data)", palette.accent)
@@ -205,21 +207,23 @@ pub fn render_installation_tab(
                 .small()
                 .color(palette.text_muted),
             );
-        } else if info.is_running_installed {
-            let sm = if info.start_menu_shortcut {
+        } else if info.setup.is_running_installed {
+            let sm = if info.setup.start_menu_shortcut {
                 "Present"
             } else {
                 "Missing"
             };
-            let dt = if info.desktop_shortcut {
+            let dt = if info.setup.desktop_shortcut {
                 "Present"
             } else {
                 "Not created"
             };
             ui.label(
-                RichText::new(format!("Start menu shortcut: {sm}  •  Desktop shortcut: {dt}"))
-                    .small()
-                    .color(palette.text_muted),
+                RichText::new(format!(
+                    "Start menu shortcut: {sm}  •  Desktop shortcut: {dt}"
+                ))
+                .small()
+                .color(palette.text_muted),
             );
             ui.add_space(2.0);
             ui.label(
@@ -229,11 +233,8 @@ pub fn render_installation_tab(
                 .small()
                 .color(palette.text_muted),
             );
-        } else if let Some(inst_exe) = &info.installed_exe {
-            let inst_dir = inst_exe
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| inst_exe.clone());
+        } else if let Some(inst_exe) = &info.setup.installed_exe {
+            let inst_dir = inst_exe.parent().unwrap_or(inst_exe);
             ui.label(
                 RichText::new(
                     "Feather is already registered in Windows Installed apps at another location. Open it from the Start menu or uninstall the previous copy first.",
@@ -247,8 +248,8 @@ pub fn render_installation_tab(
                 palette,
                 "Registered install folder",
                 None,
-                &inst_dir,
-                inst_dir.clone(),
+                inst_dir,
+                inst_dir,
                 actions,
             );
         } else if info.is_portable_folder_mode {
@@ -267,7 +268,11 @@ pub fn render_installation_tab(
                 .small()
                 .color(palette.text_muted),
             );
-            if let Some(date) = info.ask_after_timestamp.and_then(format_reminder_date) {
+            if let Some(date) = info
+                .setup
+                .ask_after_timestamp
+                .and_then(format_reminder_date)
+            {
                 ui.add_space(2.0);
                 ui.label(
                     RichText::new(format!(
@@ -315,10 +320,7 @@ pub fn render_installation_tab(
     // ─── Storage & File Locations Card ─────────────────────────────────────
     section_card(ui, palette, "File Locations", |ui| {
         if let Some(exe) = &info.current_exe {
-            let parent = exe
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| exe.clone());
+            let parent = exe.parent().unwrap_or(exe);
             path_row(
                 ui,
                 palette,
@@ -333,7 +335,7 @@ pub fn render_installation_tab(
 
         let data_origin = if info.is_portable_build || info.is_portable_folder_mode {
             "Portable feather-data"
-        } else if info.custom_data_dir.is_some() {
+        } else if info.setup.custom_data_dir.is_some() {
             "Custom setup folder"
         } else {
             "Default Windows AppData"
@@ -344,30 +346,17 @@ pub fn render_installation_tab(
             "Data folder",
             Some(data_origin),
             &info.data_dir,
-            info.data_dir.clone(),
+            &info.data_dir,
             actions,
         );
 
         ui.add_space(6.0);
 
-        let (logs_path, logs_origin) = match &general.custom_log_dir {
-            Some(custom) => (custom.clone(), "Custom log folder"),
-            None => (info.data_dir.join("logs"), "Inside data folder"),
+        let (path, origin) = match &info.logs_dir {
+            Some(dir) => (dir, "Current character"),
+            None => (&info.log_root, "Root folder for all characters"),
         };
-        let logs_open = if logs_path.exists() {
-            logs_path.clone()
-        } else {
-            info.data_dir.clone()
-        };
-        path_row(
-            ui,
-            palette,
-            "Chat logs",
-            Some(logs_origin),
-            &logs_path,
-            logs_open,
-            actions,
-        );
+        path_row(ui, palette, "Chat logs", Some(origin), path, path, actions);
     });
 
     ui.add_space(8.0);
@@ -409,7 +398,7 @@ pub fn render_installation_tab(
             ui.label(RichText::new("Saved passwords:").strong());
             ui.label(
                 RichText::new(
-                    "Stored in Windows Credential Manager for your current Windows account.",
+                    "Feather uses Windows Credential Manager when available and falls back to local storage in the data folder.",
                 )
                 .color(palette.text_muted),
             );
@@ -417,7 +406,8 @@ pub fn render_installation_tab(
     });
 
     if refresh_requested {
-        modals.windows_install_info = Some(WindowsInstallInfo::collect());
+        modals.windows_install_info = None;
+        ui.ctx().request_repaint();
     }
 }
 
@@ -427,21 +417,7 @@ mod tests {
 
     #[test]
     fn can_install_only_for_uninstalled_regular_build() {
-        let mut info = WindowsInstallInfo {
-            is_portable_build: false,
-            is_portable_folder_mode: false,
-            current_exe: Some(PathBuf::from(r"C:\Downloads\Feather.exe")),
-            data_dir: PathBuf::from(r"C:\Users\Test\AppData\Roaming\feather"),
-            custom_data_dir: None,
-            installed_exe: None,
-            is_running_installed: false,
-            start_menu_shortcut: false,
-            desktop_shortcut: false,
-            ask_after_timestamp: None,
-            has_ffmpeg_sidecar: true,
-            has_ffmpeg_license: true,
-            launch_error: None,
-        };
+        let mut info = WindowsInstallInfo::default();
         assert!(info.can_install_now());
 
         info.is_portable_build = true;
@@ -452,10 +428,29 @@ mod tests {
         assert!(!info.can_install_now());
 
         info.is_portable_folder_mode = false;
-        info.installed_exe = Some(PathBuf::from(
+        info.setup.installed_exe = Some(PathBuf::from(
             r"C:\Users\Test\AppData\Local\Programs\Feather\Feather.exe",
         ));
         assert!(!info.can_install_now());
+    }
+
+    #[test]
+    fn log_folder_tracks_the_selected_character_and_custom_root() {
+        let data = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        let logs = LogStore::new(data.join("custom"));
+        let path = logs.root_dir().join("Alice").join("logs");
+        std::fs::create_dir_all(&path).unwrap();
+        let mut modals = ModalStates::default();
+        modals.prepare_installation(&data, &logs, Some("Alice"));
+        assert_eq!(
+            modals.windows_install_info.as_ref().unwrap().logs_dir,
+            Some(path)
+        );
+        modals.prepare_installation(&data, &logs, Some("Bob"));
+        let info = modals.windows_install_info.as_ref().unwrap();
+        assert!(info.logs_dir.is_none());
+        assert_eq!(info.log_root, logs.root_dir());
+        std::fs::remove_dir_all(data).unwrap();
     }
 
     #[test]

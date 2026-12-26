@@ -1,35 +1,13 @@
 use crate::app::tabs::TabMode;
 use crate::app::FeatherApp;
 use crate::audio;
-use crate::fonts::{apply_fonts, discover_system_fonts};
+use crate::fonts::apply_fonts;
 use crate::modals::ActiveModal;
 use crate::theme::ThemePalette;
 use fchat_core::CONSOLE_KEY;
-use fchat_storage::detect_horizon_data_dirs;
 use std::time::{Duration, Instant};
 
 impl FeatherApp {
-    pub(super) fn open_settings_modal(&mut self) {
-        self.modals.hl_words_buf = self.general.highlight_words.join(", ");
-        self.modals.hl_users_buf = self.general.highlight_users.join(", ");
-        self.modals.disallowed_tags_buf = self.general.disallowed_tags.join(", ");
-        self.modals.custom_log_dir_buf = self
-            .general
-            .custom_log_dir
-            .as_ref()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        self.modals.detected_horizon_dirs = detect_horizon_data_dirs();
-        if self.modals.system_fonts.is_empty() {
-            self.modals.system_fonts = discover_system_fonts();
-        }
-        #[cfg(windows)]
-        {
-            self.modals.windows_install_info = None;
-        }
-        self.modals.active = ActiveModal::Settings;
-    }
-
     pub(super) fn handle_global_shortcuts(&mut self, ctx: &egui::Context) {
         let mut quick_jump = false;
         let mut find_bar = false;
@@ -106,13 +84,13 @@ impl FeatherApp {
         // Intercept the OS window-close request and show a confirmation instead of quitting.
         if ctx.input(|i| i.viewport().close_requested()) && !self.suppress_close_confirm {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.modals.active = ActiveModal::ConfirmQuit;
+            self.request_quit();
         }
         // Handle system tray menu actions.
         for event in crate::tray::poll_events() {
             match event {
                 crate::tray::TrayEvent::Quit => {
-                    self.modals.active = ActiveModal::ConfirmQuit;
+                    self.request_quit();
                 }
                 crate::tray::TrayEvent::FocusTab(tab_id) => {
                     if let Some(idx) = self
@@ -360,7 +338,7 @@ impl FeatherApp {
 
         // Periodic automated backup scheduler (checks once per minute)
         if !self.modals.auto_backup_in_progress
-            && !self.modals.horizon.running()
+            && !self.modals.importing_data()
             && self.last_auto_backup_check.elapsed() >= Duration::from_secs(60)
         {
             self.last_auto_backup_check = Instant::now();

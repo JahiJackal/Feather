@@ -181,7 +181,7 @@ impl ChatView<'_> {
                     match idx {
                         0 => modals.active = ActiveModal::CharacterSearch,
                         1 => modals.active = ActiveModal::AdLauncher,
-                        2 => modals.active = ActiveModal::Settings,
+                        2 => modals.open_settings(general),
                         3 => modals.active = ActiveModal::ConfirmLogout,
                         _ => {}
                     }

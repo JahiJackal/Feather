@@ -4,7 +4,6 @@ use super::*;
 use std::{fs, io};
 
 mod copy;
-mod logs;
 #[cfg(test)]
 mod tests;
 
@@ -108,7 +107,7 @@ pub fn discover_horizon_sources() -> Vec<HorizonSource> {
     sources
 }
 
-fn regular_file(path: &Path) -> bool {
+pub(super) fn regular_file(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_file())
 }
 

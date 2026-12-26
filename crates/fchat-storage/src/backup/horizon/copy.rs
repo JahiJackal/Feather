@@ -170,7 +170,7 @@ pub fn import_horizon_folder(
         }
         if !character.logs.is_empty() {
             let from = source.data_dir.join(name).join("logs");
-            let target = log_store.root_dir().join(name).join("logs");
+            let target = log_store.logs_dir(name);
             fs::create_dir_all(&target)?;
             if target.canonicalize()?.starts_with(&root) {
                 return Err(io::Error::other(
@@ -178,7 +178,7 @@ pub fn import_horizon_folder(
                 ));
             }
             for key in &character.logs {
-                match logs::copy_log(&from, &target, key) {
+                match log_restore::restore(&target, key, None, log_restore::Source::Folder(&from), true) {
                     Ok(added) => {
                         report.log_conversations_imported += 1;
                         report.log_messages_imported += added;

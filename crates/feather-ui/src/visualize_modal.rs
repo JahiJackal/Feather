@@ -1,5 +1,5 @@
 //! Measurement visualiser dialog and on-demand media loading.
-use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
+use crate::modals::{show_centered_modal, ModalAction, ModalStates};
 use crate::theme::ThemePalette;
 use crate::visualiser::{
     comparison::Comparison,
@@ -169,7 +169,7 @@ pub fn show_visualize_modal(
     if open_preset_settings {
         vis.release_loaded_media();
         modals.settings_tab = 5;
-        modals.active = ActiveModal::Settings;
+        modals.open_settings(general);
     } else if !open {
         vis.release_loaded_media();
         clear_saved_char_cache(ctx);

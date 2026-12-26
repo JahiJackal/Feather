@@ -13,9 +13,9 @@ impl FeatherApp {
         let tab_id = tab.id;
         let (account, password, host, save_login, auto_login) = match &mut tab.mode {
             TabMode::Login(form) => {
-                if self.modals.horizon.running() {
+                if self.modals.importing_data() {
                     form.error =
-                        Some("Wait for the Horizon import to finish before signing in.".into());
+                        Some("Wait for the data import to finish before signing in.".into());
                     return;
                 }
                 if form.logging_in {
@@ -74,12 +74,12 @@ impl FeatherApp {
     }
 
     pub(in crate::app) fn connect_character(&mut self, tab_idx: usize, char_name: String) {
-        if self.modals.horizon.running() {
+        if self.modals.importing_data() {
             if let Some(TabMode::CharacterSelect(s)) =
                 self.tabs.get_mut(tab_idx).map(|t| &mut t.mode)
             {
                 s.error = Some(
-                    "Wait for the Horizon import to finish before opening a character.".into(),
+                    "Wait for the data import to finish before opening a character.".into(),
                 );
             }
             return;
@@ -230,18 +230,6 @@ impl FeatherApp {
         {
             self.close_tab(idx);
         }
-    }
-
-    pub(super) fn confirm_quit(&mut self, ctx: &egui::Context) {
-        self.general.flush(&self.settings_store);
-        self.suppress_close_confirm = true;
-        for tab in &mut self.tabs {
-            if let TabMode::Connected(sess) = &mut tab.mode {
-                sess.save_char_settings();
-                sess.disconnect();
-            }
-        }
-        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
     }
 
     pub(super) fn submit_report(

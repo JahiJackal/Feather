@@ -21,6 +21,7 @@ mod general;
 use general::*;
 mod horizon;
 mod import;
+mod log_restore;
 mod inventory;
 #[cfg(test)]
 mod tests;

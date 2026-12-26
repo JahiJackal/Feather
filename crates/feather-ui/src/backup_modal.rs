@@ -14,6 +14,12 @@ mod horizon;
 mod restore;
 pub(crate) use horizon::HorizonImport;
 
+impl ModalStates {
+    pub(crate) fn importing_data(&self) -> bool {
+        self.backup_in_progress || self.horizon.running()
+    }
+}
+
 fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = 1024.0 * 1024.0;

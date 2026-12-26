@@ -11,7 +11,6 @@ use fchat_protocol::CLIENT_VERSION;
 use fchat_storage::{
     ChatLayoutMode, ColorblindMode, EmojiStyle, GeneralSettings, ThemeKind,
 };
-use std::path::PathBuf;
 
 const SETTINGS_CATEGORIES: &[(usize, &str)] = &[
     (0, "Appearance"),
@@ -199,7 +198,7 @@ pub fn show_settings(
                                     }
                                     #[cfg(windows)]
                                     7 => crate::settings::installation::render_installation_tab(
-                                        ui, modals, general, palette, actions,
+                                        ui, modals, palette, actions,
                                     ),
                                     _ => {}
                                 }
@@ -231,17 +230,11 @@ pub fn show_settings(
     );
 
     if !open || done_clicked {
-        general.highlight_words = split_csv(&modals.hl_words_buf);
-        general.highlight_users = split_csv(&modals.hl_users_buf);
-        general.disallowed_tags = split_csv(&modals.disallowed_tags_buf);
-        let dir_trimmed = modals.custom_log_dir_buf.trim();
-        general.custom_log_dir = if dir_trimmed.is_empty() {
-            None
-        } else {
-            Some(PathBuf::from(dir_trimmed))
-        };
-        actions.push(ModalAction::SaveGeneralSettings);
         modals.active = ActiveModal::None;
+    }
+    if matches!(modals.active, ActiveModal::None | ActiveModal::ImportBackup) {
+        modals.apply_settings_edits(general);
+        actions.push(ModalAction::SaveGeneralSettings);
     }
 }
 
@@ -841,11 +834,4 @@ fn render_image_uploader_tab(
         &mut up.wrap_in_url_tag,
         "Wrap uploaded link in [url=...]Image[/url] BBCode tag",
     );
-}
-
-fn split_csv(s: &str) -> Vec<String> {
-    s.split(',')
-        .map(|w| w.trim().to_string())
-        .filter(|w| !w.is_empty())
-        .collect()
 }

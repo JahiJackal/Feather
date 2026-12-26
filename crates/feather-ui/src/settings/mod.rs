@@ -1,4 +1,5 @@
 pub mod chat;
+mod edits;
 mod fpm_report;
 pub mod fpm_tab;
 #[cfg(windows)]

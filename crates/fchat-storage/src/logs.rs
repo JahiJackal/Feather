@@ -96,7 +96,7 @@ impl LogStore {
         &self.root_dir
     }
 
-    fn logs_dir(&self, character: &str) -> PathBuf {
+    pub fn logs_dir(&self, character: &str) -> PathBuf {
         self.root_dir
             .join(safe_path_component(character))
             .join("logs")
@@ -497,6 +497,7 @@ mod tests {
     fn test_binary_log_roundtrip_and_backlog() {
         let dir = env::temp_dir().join(format!("feather_log_test_{}", uuid::Uuid::new_v4()));
         let store = LogStore::new(&dir);
+        assert_eq!(store.logs_dir("Alice"), dir.join("Alice").join("logs"));
 
         let now = Utc::now();
         for i in 0..5 {

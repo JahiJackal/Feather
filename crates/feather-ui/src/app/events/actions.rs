@@ -1,9 +1,27 @@
 use crate::app::events::BgResult;
+use crate::app::tabs::TabMode;
 use crate::app::FeatherApp;
 use crate::modals::ModalAction;
-use fchat_storage::{default_data_dir, LogStore};
 
 impl FeatherApp {
+    pub(in crate::app) fn sync_log_store(&mut self) {
+        let root = self
+            .general
+            .custom_log_dir
+            .as_deref()
+            .unwrap_or_else(|| self.settings_store.data_dir());
+        if self.log_store.root_dir() == root {
+            return;
+        }
+        self.log_store = fchat_storage::LogStore::new(root);
+        for tab in &mut self.tabs {
+            if let TabMode::Connected(sess) = &mut tab.mode {
+                sess.set_log_store(self.log_store.clone());
+            }
+        }
+        self.invalidate_log_views();
+    }
+
     pub(in crate::app) fn execute_modal_actions(
         &mut self,
         ctx: &egui::Context,
@@ -71,20 +89,10 @@ impl FeatherApp {
                         self.modals.active = crate::modals::ActiveModal::VisualizeMeasurement;
                     }
                 }
-                ModalAction::SaveGeneralSettings => {
-                    let new_log_root = self
-                        .general
-                        .custom_log_dir
-                        .clone()
-                        .unwrap_or_else(default_data_dir);
-                    if self.log_store.root_dir() != new_log_root {
-                        self.log_store = LogStore::new(new_log_root);
-                        self.invalidate_log_views();
-                    }
-                }
+                ModalAction::SaveGeneralSettings => self.sync_log_store(),
                 ModalAction::ConfirmLogout => self.confirm_logout(),
                 ModalAction::ConfirmCloseTab => self.confirm_close_tab(),
-                ModalAction::ConfirmQuit => self.confirm_quit(ctx),
+                ModalAction::ConfirmQuit => self.shutdown(ctx, super::Shutdown::Quit),
                 #[cfg(windows)]
                 ModalAction::OpenPath(path) => {
                     let _ = open::that_detached(path);
@@ -92,27 +100,7 @@ impl FeatherApp {
                 #[cfg(windows)]
                 ModalAction::LaunchWindowsInstaller => {
                     #[cfg(not(feature = "portable"))]
-                    {
-                        self.general.flush(&self.settings_store);
-                        for tab in &mut self.tabs {
-                            if let crate::app::tabs::TabMode::Connected(sess) = &mut tab.mode {
-                                sess.save_char_settings();
-                                sess.disconnect();
-                            }
-                        }
-                        match crate::windows_setup::spawn_installer_relaunch() {
-                            Ok(()) => {
-                                self.suppress_close_confirm = true;
-                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                            }
-                            Err(err) => {
-                                if let Some(info) = self.modals.windows_install_info.as_mut() {
-                                    info.launch_error =
-                                        Some(format!("Could not open setup window: {err}"));
-                                }
-                            }
-                        }
-                    }
+                    self.shutdown(ctx, super::Shutdown::Install);
                 }
                 ModalAction::ScanHorizon => self.scan_horizon(None, false),
                 ModalAction::PickHorizonFolder => self.pick_path(

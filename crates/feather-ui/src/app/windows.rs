@@ -188,8 +188,13 @@ impl FeatherApp {
                 }
             }
         }
-        if self.modals.active == ActiveModal::Settings && self.modals.system_fonts.is_empty() {
-            self.open_settings_modal();
+        #[cfg(windows)]
+        if self.modals.active == ActiveModal::Settings && self.modals.settings_tab == 7 {
+            self.modals.prepare_installation(
+                self.settings_store.data_dir(),
+                &self.log_store,
+                self.tabs[self.active_tab_idx].connected_character(),
+            );
         }
         let modal_actions = {
             let tab = &mut self.tabs[self.active_tab_idx];
@@ -289,23 +294,7 @@ impl FeatherApp {
                 });
             }
             crate::updater::UpdateModalAction::RestartNow(relaunch_path) => {
-                self.general.flush(&self.settings_store);
-                for tab in &mut self.tabs {
-                    if let TabMode::Connected(sess) = &mut tab.mode {
-                        sess.save_char_settings();
-                        sess.disconnect();
-                    }
-                }
-                match crate::updater::install::relaunch_binary(&relaunch_path) {
-                    Ok(()) => {
-                        self.suppress_close_confirm = true;
-                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-                    }
-                    Err(err) => {
-                        self.modals.update_checker.install_phase =
-                            crate::updater::UpdateInstallPhase::Failed(err);
-                    }
-                }
+                self.shutdown(ctx, super::events::Shutdown::Update(&relaunch_path));
             }
             crate::updater::UpdateModalAction::None => {}
         }

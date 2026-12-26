@@ -6,6 +6,10 @@ use fchat_protocol::Status;
 use fchat_storage::{GeneralSettings, LogMessageType, LogRecord, TriState};
 
 impl ChatSession {
+    pub fn set_log_store(&mut self, store: fchat_storage::LogStore) {
+        self.log_store = store;
+    }
+
     /// Push an in-memory-only (never saved to disk logs) status/login/logout event into an open
     /// PM conversation with `partner`, respecting per-conversation and global default settings.
     pub(super) fn push_pm_status_event(

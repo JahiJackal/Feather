@@ -9,10 +9,12 @@ mod horizon;
 mod profile;
 mod results;
 mod session;
+mod shutdown;
 mod sync;
 mod visualiser;
 
 pub(super) use results::BgResult;
+pub(super) use shutdown::Shutdown;
 use std::future::Future;
 
 /// Every delivered result wakes egui, including login and update progress.

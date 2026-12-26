@@ -92,7 +92,10 @@ pub fn import_horizon_backup(
         if norm == "fchat_rs_general_settings.json" && options.include_general_settings {
             let mut s = String::new();
             if entry.read_to_string(&mut s).is_ok() {
-                if let Ok(restored) = serde_json::from_str::<GeneralSettings>(&s) {
+                if let Ok(mut restored) = serde_json::from_str::<GeneralSettings>(&s) {
+                    // A backup may come from another machine. Keep the viewer and
+                    // future appends on the same local store used by this restore.
+                    restored.custom_log_dir.clone_from(&general.custom_log_dir);
                     let keep_last_auto = general.auto_backup.last_backup_unix;
                     *general = restored;
                     if general.auto_backup.last_backup_unix.is_none() {
@@ -246,7 +249,13 @@ pub fn import_horizon_backup(
                             }
                         }
                     } else {
-                        let recs = parse_binary_log_bytes(&raw);
+                        let recs = match log_restore::validated_records(&raw) {
+                            Ok(records) => records,
+                            Err(err) => {
+                                report.warnings.push(format!("Skipped {norm}: {err}"));
+                                continue;
+                            }
+                        };
                         (sub.to_string(), None, recs)
                     };
 
@@ -254,34 +263,19 @@ pub fn import_horizon_backup(
                     continue;
                 }
 
-                let display_name = parsed_name
-                    .or_else(|| {
-                        conv_names
-                            .get(char_name)
-                            .and_then(|m| m.get(&conv_key).cloned())
-                    })
-                    .unwrap_or_else(|| {
-                        if conv_key == "_" {
-                            "Console".to_string()
-                        } else {
-                            conv_key.trim_start_matches('#').to_string()
-                        }
-                    });
-
-                let final_records = if options.merge_logs {
-                    let existing = log_store
-                        .get_logs_for_day(char_name, &conv_key, None)
-                        .unwrap_or_default();
-                    merge_log_records(existing, imported_records)
-                } else {
-                    imported_records
-                };
-
-                match log_store.write_records(char_name, &conv_key, &display_name, &final_records) {
-                    Ok(()) => {
+                let display_name =
+                    parsed_name.or_else(|| conv_names.get(char_name)?.get(&conv_key).cloned());
+                match log_restore::restore(
+                    &log_store.logs_dir(char_name),
+                    &conv_key,
+                    display_name,
+                    log_restore::Source::Archive(imported_records),
+                    options.merge_logs,
+                ) {
+                    Ok(count) => {
                         imported_chars.insert(char_name.to_string());
                         report.log_conversations_imported += 1;
-                        report.log_messages_imported += final_records.len();
+                        report.log_messages_imported += count;
                     }
                     Err(e) => {
                         report
@@ -333,6 +327,11 @@ fn parse_json_log_bytes(raw: &[u8]) -> Option<(Option<String>, Vec<LogRecord>)> 
         return None;
     };
 
+    if msgs.iter().any(|m| {
+        u32::try_from(m.time).is_err() || m.msg_type != LogMessageType::from_u8(m.msg_type) as u8
+    }) {
+        return None;
+    }
     let records = msgs
         .into_iter()
         .map(|m| LogRecord {

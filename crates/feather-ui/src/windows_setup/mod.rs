@@ -23,15 +23,7 @@ pub enum Launch {
     Run(Option<ui::Setup>),
 }
 
-#[derive(Debug, Clone, Default)]
-pub struct SetupSnapshot {
-    pub custom_data_dir: Option<PathBuf>,
-    pub installed_exe: Option<PathBuf>,
-    pub is_running_installed: bool,
-    pub start_menu_shortcut: bool,
-    pub desktop_shortcut: bool,
-    pub ask_after_timestamp: Option<i64>,
-}
+use crate::settings::installation::SetupSnapshot;
 
 /// Best-effort normalized path for comparisons on Windows.
 /// Falls back gracefully when `canonicalize()` fails on VM shared folders or
@@ -47,10 +39,9 @@ pub(super) fn same_path(a: &Path, b: &Path) -> bool {
     normalize_path(a) == normalize_path(b)
 }
 
-pub fn snapshot() -> SetupSnapshot {
+pub fn snapshot(current_exe: Option<&Path>) -> SetupSnapshot {
     let installed_exe = registry::installed_exe().ok().flatten();
-    let current_exe = std::env::current_exe().ok();
-    let is_running_installed = match (&current_exe, &installed_exe) {
+    let is_running_installed = match (current_exe, &installed_exe) {
         (Some(cur), Some(inst)) => same_path(cur, inst),
         _ => false,
     };
@@ -118,13 +109,8 @@ pub fn startup() -> io::Result<Launch> {
         uninstall::run(installed.as_deref())?;
         return Ok(Launch::Exit);
     }
-    let mut force_install = false;
-    if action.as_deref() == Some("--after-install".as_ref()) {
-        if let Some(pid) = args.next().and_then(|p| p.to_str()?.parse().ok()) {
-            wait_for_setup(pid);
-        }
-    } else if action.as_deref() == Some("--install".as_ref()) {
-        force_install = true;
+    let force_install = action.as_deref() == Some("--install".as_ref());
+    if force_install || action.as_deref() == Some("--after-install".as_ref()) {
         if let Some(pid) = args.next().and_then(|p| p.to_str()?.parse().ok()) {
             wait_for_setup(pid);
         }

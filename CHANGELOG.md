@@ -17,11 +17,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Status Symbols Option**: Added an **Appearance** setting (with live 8-status preview) to display distinct vector symbols (dot, eye, crown, crescent moon, clock, gear, DND disc, cross) instead of plain color-coded status dots across the UI.
 - **Custom Windows Executable Icon & Crash Reporting**: Embedded a multi-resolution Feather icon (`16×16`–`256×256`) into Windows executables via `build.rs` (both MinGW and MSVC), and added native Windows error dialogs plus `%APPDATA%\feather\crash.log` recording on startup failures or panics.
 
+### Changed
+- **Manage Data** now asks you to log out of characters whose history you’re restoring from a ZIP, just as it does for direct Horizon imports. Other characters can stay connected. Feather blocks new sign-ins and backups during the import.
+- **ZIP restores** keep your current log folder, even when the backup came from a computer that stored logs elsewhere.
+
 ### Fixed
 - **Standalone Windows Executable (No `VCRUNTIME140.dll` Required)**: Enabled static MSVC CRT linking (`+crt-static`) for Windows builds and added a CI dependency verification check so `feather.exe` runs out-of-the-box on clean Windows installations (including Windows 11 IoT LTSC) without requiring the Visual C++ Redistributable.
 - **First-Startup Default Theme on Windows Light Mode**: Explicitly locked egui's theme preference and styled both dark and light slots in `ThemePalette::apply_to_egui` so first launch on Windows Light mode never renders an unstyled white background.
 - **Right Sidebar Status Alignment**: Optically aligned inline status dots, status symbols, and bookmark dots with Roboto text metrics and font-aware row heights in the right sidebar user list.
 - **Windows VM Shared Folder Startup (`os error 1005`)**: Added fallback path normalization in `windows_setup/` so launching Feather from VirtIOFS / VM shared folders works cleanly even when another copy is installed.
+- **Chat history imports** now stage each conversation and its index before replacing local files. ZIP and Horizon imports skip damaged or changed logs with a warning instead of merging partial history. If the final replacement fails, Feather attempts to restore the previous index.
+- **Quitting, updating and installing** now use the same process to save settings and drafts. If Feather can’t launch setup or restart for an update, your chats stay connected.
+- **Settings** now loads current values when opened from the account menu or visualiser. Edits to highlights, blocked tags and the custom log folder are saved when closing Settings or launching setup.
+- **Settings → Installation** on Windows now opens the current character’s log folder when available, otherwise the log root. Connected characters also start using a newly selected log folder without reconnecting.
 
 ## [0.11.0] - 2026-12-26
 

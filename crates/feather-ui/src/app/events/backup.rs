@@ -9,6 +9,21 @@ use fchat_storage::{
 };
 use std::path::PathBuf;
 
+pub(super) fn import_conflict<'a>(
+    connected: impl Iterator<Item = &'a str>,
+    selected: impl Iterator<Item = &'a str> + Clone,
+) -> Option<String> {
+    for name in connected {
+        if selected
+            .clone()
+            .any(|other| other.eq_ignore_ascii_case(name))
+        {
+            return Some(format!("Log out of {name} in Feather before importing its history. Then reopen Manage Data and try again."));
+        }
+    }
+    None
+}
+
 impl FeatherApp {
     pub(in crate::app) fn inspect_backup_path(&self, path: PathBuf) {
         self.spawn_blocking_result(move || {
@@ -46,7 +61,7 @@ impl FeatherApp {
     }
 
     pub(in crate::app) fn trigger_auto_backup(&mut self, manual: bool) {
-        if self.modals.auto_backup_in_progress {
+        if self.modals.auto_backup_in_progress || self.modals.importing_data() {
             return;
         }
         self.flush_chat_drafts();
@@ -101,6 +116,11 @@ impl FeatherApp {
         path: PathBuf,
         options: fchat_storage::BackupExportOptions,
     ) {
+        if self.modals.importing_data() {
+            self.modals.export_error =
+                Some("Wait for the import to finish before exporting.".into());
+            return;
+        }
         self.flush_chat_drafts();
         self.modals.export_in_progress = true;
         self.modals.export_error = None;
@@ -200,6 +220,7 @@ impl FeatherApp {
             Ok(rep) => {
                 if rep.general_settings_imported {
                     self.general = Preferences::new(updated_general);
+                    self.sync_log_store();
                 }
                 self.modals.backup_report = Some(rep);
                 self.modals.backup_error = None;
@@ -230,10 +251,27 @@ impl FeatherApp {
     }
 
     pub(super) fn run_backup_import(&mut self, path: PathBuf, options: BackupImportOptions) {
+        if self.modals.importing_data()
+            || self.modals.export_in_progress
+            || self.modals.auto_backup_in_progress
+        {
+            self.modals.backup_error =
+                Some("Wait for the current backup or import to finish.".into());
+            return;
+        }
+        self.modals.backup_report = None;
+        if options.include_logs {
+            if let Some(message) = import_conflict(
+                self.tabs.iter().filter_map(|tab| tab.connected_character()),
+                options.selected_characters.iter().map(String::as_str),
+            ) {
+                self.modals.backup_error = Some(message);
+                return;
+            }
+        }
         self.flush_chat_drafts();
         self.modals.backup_in_progress = true;
         self.modals.backup_error = None;
-        self.modals.backup_report = None;
         let log_store = self.log_store.clone();
         let settings_store = self.settings_store.clone();
         let mut general_clone = self.general.clone();
@@ -264,6 +302,22 @@ impl FeatherApp {
                 .add_filter("Feather Backup ZIP", &["zip"])
                 .save_file(),
             move |path| BgResult::PickedExportBackupDest { path, options },
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn import_checks_all_tabs_but_only_selected_characters() {
+        let connected = ["Alice", "Bob"];
+        assert!(import_conflict(connected.into_iter(), ["Carol"].into_iter()).is_none());
+        assert!(
+            import_conflict(connected.into_iter(), ["Carol", "bob"].into_iter())
+                .unwrap()
+                .contains("Bob")
         );
     }
 }

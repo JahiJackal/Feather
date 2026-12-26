@@ -290,9 +290,10 @@ fn test_export_and_reimport_roundtrip_and_auto_backup_pruning() {
         assert!(za.by_name("characters/Nova/logs/#frontpage.idx").is_ok());
     }
 
-    let dst_logs = LogStore::new(&dst_data);
+    let dst_logs = LogStore::new(dst_data.join("custom-logs"));
     let dst_settings = SettingsStore::new(&dst_data);
     let mut dst_general = GeneralSettings::default();
+    dst_general.custom_log_dir = Some(dst_logs.root_dir().to_owned());
     let imp_opts = BackupImportOptions::all_from_inspection(&insp);
     let imp_rep = import_horizon_backup(
         &export_zip,
@@ -305,6 +306,10 @@ fn test_export_and_reimport_roundtrip_and_auto_backup_pruning() {
     assert_eq!(imp_rep.characters_imported, 1);
     assert_eq!(imp_rep.log_messages_imported, 1);
     assert_eq!(dst_general.account, "export_acc");
+    assert_eq!(
+        dst_general.custom_log_dir.as_deref(),
+        Some(dst_logs.root_dir())
+    );
     assert!((dst_general.font_size - 17.5).abs() < 0.01);
     let restored_cs = dst_settings.load_character("Nova");
     assert_eq!(restored_cs.pinned_channels, vec!["Frontpage"]);
@@ -370,4 +375,62 @@ fn draft_only_character_roundtrips_through_zip_when_selected() {
     let info = inspect_horizon_backup(&excluded).unwrap();
     assert!(!info.manifest.unwrap().includes.drafts);
     assert!(info.characters.is_empty());
+}
+
+#[test]
+fn zip_restore_never_publishes_a_partial_log_or_index() {
+    let temp = tempfile::tempdir().unwrap();
+    let logs = LogStore::new(temp.path());
+    let settings = SettingsStore::new(temp.path());
+    let dir = logs.logs_dir("Alice");
+    let data = dir.join("bob");
+    let idx = dir.join("bob.idx");
+    logs.append(
+        "Alice",
+        "bob",
+        "Bob",
+        &LogRecord {
+            time: Utc.timestamp_opt(1700000100, 0).unwrap(),
+            msg_type: LogMessageType::Message,
+            sender: "Bob".into(),
+            text: "Local history".into(),
+        },
+    )
+    .unwrap();
+    let original = std::fs::read(&data).unwrap();
+    let original_index = std::fs::read(&idx).unwrap();
+    let mut broken = original.clone();
+    broken.extend_from_slice(&original[..original.len() - 1]);
+    let incoming = br#"[{"time":1700000200,"type":0,"sender":"Alice","text":"New"}]"#;
+    for (key, bytes, local, merge) in [
+        ("bob.json", incoming.as_slice(), &broken, true),
+        ("bob", broken.as_slice(), &original, false),
+        ("bob", broken.as_slice(), &original, true),
+    ] {
+        std::fs::write(&data, local).unwrap();
+        let path = temp.path().join("backup.zip");
+        let mut zip = ZipWriter::new(File::create(&path).unwrap());
+        zip.start_file(
+            format!("characters/Alice/logs/{key}"),
+            SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(bytes).unwrap();
+        zip.finish().unwrap();
+        let mut opts =
+            BackupImportOptions::all_from_inspection(&inspect_horizon_backup(&path).unwrap());
+        opts.merge_logs = merge;
+        let report = import_horizon_backup(
+            &path,
+            &opts,
+            &logs,
+            &settings,
+            &mut GeneralSettings::default(),
+        )
+        .unwrap();
+        assert_eq!(report.warnings.len(), 1);
+        assert_eq!(report.log_conversations_imported, 0);
+        assert_eq!(&std::fs::read(&data).unwrap(), local);
+        assert_eq!(std::fs::read(&idx).unwrap(), original_index);
+    }
 }
