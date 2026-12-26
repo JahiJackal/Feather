@@ -1,4 +1,5 @@
 mod conversations;
+mod drafts;
 mod incoming;
 mod logging;
 mod outgoing;
@@ -99,6 +100,7 @@ pub struct ChatSession {
     pub nav_history: Vec<String>,
     pub nav_index: usize,
     pub char_settings: CharacterSettings,
+    drafts: drafts::SessionDrafts,
     pub search_results: Vec<String>,
     pub search_in_progress: bool,
     pub search_error: Option<String>,
@@ -164,6 +166,7 @@ impl ChatSession {
             nav_history: vec![CONSOLE_KEY.to_string()],
             nav_index: 0,
             char_settings,
+            drafts: Default::default(),
             search_results: Vec::new(),
             search_in_progress: false,
             search_error: None,
@@ -187,6 +190,7 @@ impl ChatSession {
             settings_store,
             ad_coordinator,
         };
+        session.reload_drafts();
         // Pre-populate pinned PM conversations
         let pinned_pms = session.char_settings.pinned_private.clone();
         for partner in pinned_pms {
@@ -255,19 +259,24 @@ impl ChatSession {
     }
 
     pub fn disconnect(&mut self) {
+        while let Some(pending) = self.pending_sends.pop_back() {
+            self.recover_pending(pending);
+        }
+        self.flush_drafts();
         if let Some(tx) = self.ws_tx.take() {
             let _ = tx.send(WsControl::Disconnect);
         }
         self.ws_rx = None;
-        self.pending_sends.clear();
         self.status = ConnectionStatus::Disconnected;
         self.shared.mark_tab_disconnected(&self.own_character);
     }
 
     pub fn send_protocol(&self, cmd: ClientCommand) {
-        if let Some(tx) = &self.ws_tx {
-            let _ = tx.send(WsControl::Send(cmd));
-        }
+        self.try_send_protocol(cmd);
+    }
+
+    fn try_send_protocol(&self, cmd: ClientCommand) -> bool {
+        self.ws_tx.as_ref().is_some_and(|tx| tx.send(WsControl::Send(cmd)).is_ok())
     }
 
     /// Record an RP ad posted by `character` in `channel_id` (shared across all tabs).

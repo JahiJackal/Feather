@@ -38,6 +38,11 @@ impl ChatSession {
 
     /// Send the current input text from the specified conversation (handles slash commands, `/me`, `/warn`, ads, throttling).
     pub fn send_input(&mut self, conv_key: &str, general: &GeneralSettings) {
+        self.submit_input(conv_key, general);
+        self.flush_drafts();
+    }
+
+    fn submit_input(&mut self, conv_key: &str, general: &GeneralSettings) {
         let (kind, channel_id, partner, is_sending_ads, raw_text, prev_indented_warn) = {
             let Some(conv) = self.conversation(conv_key) else {
                 return;
@@ -85,11 +90,19 @@ impl ChatSession {
                 parse_slash_command(&raw_text, ctx, channel_id.as_deref(), partner.as_deref());
             match action {
                 ParsedCommandAction::SendProtocol(cmd) => {
-                    if let ClientCommand::Sta { status, statusmsg } = &cmd {
-                        self.own_status = *status;
-                        self.own_status_msg = statusmsg.clone();
+                    let status_update = match &cmd {
+                        ClientCommand::Sta { status, statusmsg } => {
+                            Some((*status, statusmsg.clone()))
+                        }
+                        _ => None,
+                    };
+                    if !self.send_from_composer(conv_key, cmd) {
+                        return;
                     }
-                    self.send_protocol(cmd);
+                    if let Some((status, message)) = status_update {
+                        self.own_status = status;
+                        self.own_status_msg = message;
+                    }
                     if let Some(conv) = self.conversation_mut(conv_key) {
                         conv.last_sent = raw_text;
                         conv.entered_text_mut().clear();
@@ -103,6 +116,9 @@ impl ChatSession {
                     }
                 }
                 ParsedCommandAction::CloseCurrent => {
+                    if let Some(conv) = self.conversation_mut(conv_key) {
+                        conv.entered_text_mut().clear();
+                    }
                     self.close_conversation(conv_key);
                 }
                 ParsedCommandAction::ClearCurrent => {
@@ -207,7 +223,7 @@ impl ChatSession {
             return;
         }
 
-        self.send_formatted_message(
+        if self.send_formatted_message(
             conv_key,
             kind,
             channel_id.as_deref(),
@@ -216,7 +232,21 @@ impl ChatSession {
             &formatted,
             is_sending_ads,
             general,
-        );
+        ) {
+            if let Some(conv) = self.conversation_mut(conv_key) {
+                conv.entered_text_mut().clear();
+            }
+        }
+    }
+
+    fn send_from_composer(&mut self, conv_key: &str, cmd: ClientCommand) -> bool {
+        if self.status == ConnectionStatus::Connected && self.try_send_protocol(cmd) {
+            return true;
+        }
+        if let Some(conv) = self.conversation_mut(conv_key) {
+            conv.error_text = Some("Not connected to F-Chat.".into());
+        }
+        false
     }
 
     /// Send a formatted message (private/channel/ad) to the server and record it as an
@@ -232,30 +262,37 @@ impl ChatSession {
         formatted: &str,
         is_ad: bool,
         general: &GeneralSettings,
-    ) {
+    ) -> bool {
         match kind {
             ConversationKind::Private => {
-                let Some(recipient) = partner else { return };
+                let Some(recipient) = partner else {
+                    return false;
+                };
                 let char_check = self.with_character(recipient, |ch| (ch.status, ch.is_ignored));
                 if let Some((st, is_ignored)) = char_check {
                     if st == Status::Offline {
                         if let Some(conv) = self.conversation_mut(conv_key) {
                             conv.error_text = Some(format!("{recipient} is offline."));
                         }
-                        return;
+                        return false;
                     }
                     if is_ignored {
                         if let Some(conv) = self.conversation_mut(conv_key) {
                             conv.error_text = Some(format!("You are ignoring {recipient}."));
                         }
-                        return;
+                        return false;
                     }
                 }
 
-                self.send_protocol(ClientCommand::Pri {
-                    recipient: recipient.to_string(),
-                    message: formatted.to_string(),
-                });
+                if !self.send_from_composer(
+                    conv_key,
+                    ClientCommand::Pri {
+                        recipient: recipient.to_string(),
+                        message: formatted.to_string(),
+                    },
+                ) {
+                    return false;
+                }
                 self.last_post_at = Some(Instant::now());
 
                 let (msg_type, display_text) = classify_outgoing_text(formatted, false);
@@ -271,15 +308,20 @@ impl ChatSession {
                 if let Some(conv) = self.conversation_mut(conv_key) {
                     conv_name = conv.name.clone();
                     conv.last_sent = raw_text.to_string();
-                    conv.entered_text_mut().clear();
                     conv.own_typing_status = TypingStatus::Clear;
                     conv.own_typing_updated_at = None;
                     conv.push_message(msg.clone());
                 }
-                self.maybe_log(conv_key, &conv_name, ConversationKind::Private, &msg, general);
+                self.maybe_log(
+                    conv_key,
+                    &conv_name,
+                    ConversationKind::Private,
+                    &msg,
+                    general,
+                );
             }
             ConversationKind::Channel => {
-                let Some(cid) = channel_id else { return };
+                let Some(cid) = channel_id else { return false };
                 if is_ad {
                     // Enforce manual ad cooldown & block while auto-ads active
                     let (active, rem) = self
@@ -296,7 +338,7 @@ impl ChatSession {
                             conv.error_text =
                                 Some("Stop auto-posting ads before manually posting an ad.".into());
                         }
-                        return;
+                        return false;
                     }
                     if rem > 0 {
                         if let Some(conv) = self.conversation_mut(conv_key) {
@@ -304,13 +346,18 @@ impl ChatSession {
                                 "Please wait {rem}s before posting another ad in this channel."
                             ));
                         }
-                        return;
+                        return false;
                     }
 
-                    self.send_protocol(ClientCommand::Lrp {
-                        channel: cid.to_string(),
-                        message: formatted.to_string(),
-                    });
+                    if !self.send_from_composer(
+                        conv_key,
+                        ClientCommand::Lrp {
+                            channel: cid.to_string(),
+                            message: formatted.to_string(),
+                        },
+                    ) {
+                        return false;
+                    }
                     self.last_post_at = Some(Instant::now());
                     let lfrp_flood = self.vars.lfrp_flood.max(600.0) as u64;
                     let msg_id = self.alloc_msg_id();
@@ -325,17 +372,27 @@ impl ChatSession {
                     if let Some(conv) = self.conversation_mut(conv_key) {
                         conv_name = conv.name.clone();
                         conv.last_sent = raw_text.to_string();
-                        conv.entered_text_mut().clear();
                         conv.ad_runner.manual_cooldown_until =
                             Some(Instant::now() + Duration::from_secs(lfrp_flood));
                         conv.push_message(msg.clone());
                     }
-                    self.maybe_log(conv_key, &conv_name, ConversationKind::Channel, &msg, general);
+                    self.maybe_log(
+                        conv_key,
+                        &conv_name,
+                        ConversationKind::Channel,
+                        &msg,
+                        general,
+                    );
                 } else {
-                    self.send_protocol(ClientCommand::Msg {
-                        channel: cid.to_string(),
-                        message: formatted.to_string(),
-                    });
+                    if !self.send_from_composer(
+                        conv_key,
+                        ClientCommand::Msg {
+                            channel: cid.to_string(),
+                            message: formatted.to_string(),
+                        },
+                    ) {
+                        return false;
+                    }
                     self.last_post_at = Some(Instant::now());
                     let can_warn = self.is_op_in_channel(cid, &self.own_character);
                     let (msg_type, display_text) = classify_outgoing_text(formatted, can_warn);
@@ -351,14 +408,20 @@ impl ChatSession {
                     if let Some(conv) = self.conversation_mut(conv_key) {
                         conv_name = conv.name.clone();
                         conv.last_sent = raw_text.to_string();
-                        conv.entered_text_mut().clear();
                         conv.push_message(msg.clone());
                     }
-                    self.maybe_log(conv_key, &conv_name, ConversationKind::Channel, &msg, general);
+                    self.maybe_log(
+                        conv_key,
+                        &conv_name,
+                        ConversationKind::Channel,
+                        &msg,
+                        general,
+                    );
                 }
             }
-            ConversationKind::Console => {}
+            ConversationKind::Console => return false,
         }
+        true
     }
 
     /// Send the next queued message once connected and the throttle allows. Returns true if a message was sent.
@@ -374,7 +437,8 @@ impl ChatSession {
             return false;
         }
         let pending = self.pending_sends.pop_front().unwrap();
-        self.send_formatted_message(
+        // The input may already hold the next draft. Only the original submit clears it.
+        if !self.send_formatted_message(
             &pending.conv_key,
             pending.kind,
             pending.channel_id.as_deref(),
@@ -383,7 +447,10 @@ impl ChatSession {
             &pending.formatted,
             pending.is_ad,
             general,
-        );
+        ) {
+            self.recover_pending(pending);
+            self.flush_drafts();
+        }
         true
     }
 }

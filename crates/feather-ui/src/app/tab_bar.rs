@@ -293,7 +293,7 @@ impl FeatherApp {
                         if icon_text_button(
                             ui,
                             IconKind::ImportBox,
-                            "Backups",
+                            "Manage Data",
                             palette.text_muted,
                             palette.button_hover_bg(),
                             palette.text_primary,

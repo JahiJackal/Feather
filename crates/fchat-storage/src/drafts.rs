@@ -1,0 +1,313 @@
+//! One Horizon-compatible drafts.txt per character in Feather's settings folder.
+//! Drafts stay independent of chat logging, including when a custom log root is shared.
+use crate::{safe_path_component, SettingsStore};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+use std::{fs, io, path::PathBuf};
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+struct Record {
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    key: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    channel: String,
+    message: String,
+    // Horizon has one input. It ignores the separate Feather ad buffer.
+    #[serde(
+        default,
+        rename = "featherAd",
+        skip_serializing_if = "String::is_empty"
+    )]
+    ad: String,
+}
+
+#[derive(Default)]
+pub struct Drafts {
+    current: BTreeMap<String, Record>,
+    legacy: BTreeMap<String, Record>,
+    changed: BTreeSet<String>,
+    claimed: BTreeSet<String>,
+}
+
+impl Drafts {
+    pub fn is_empty(&self) -> bool {
+        self.current.is_empty() && self.legacy.is_empty()
+    }
+
+    fn decode(bytes: &[u8]) -> io::Result<Self> {
+        let input: BTreeMap<String, serde_json::Value> = serde_json::from_slice(bytes)?;
+        let mut result = Self::default();
+        let mut invalid = false;
+        for value in input.into_values() {
+            let Ok(mut record) = serde_json::from_value::<Record>(value) else {
+                invalid = true;
+                continue;
+            };
+            if record.message.is_empty() && record.ad.is_empty() {
+                continue;
+            }
+            if !record.key.is_empty() {
+                record.key = record.key.to_lowercase();
+                result.current.insert(record.key.clone(), record);
+            } else if !record.channel.is_empty() {
+                result.legacy.insert(record.channel.to_lowercase(), record);
+            } else {
+                invalid = true;
+            }
+        }
+        if result.is_empty() && invalid {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Invalid draft records",
+            ));
+        }
+        Ok(result)
+    }
+
+    pub(crate) fn encode(&self) -> io::Result<Vec<u8>> {
+        if self.legacy.is_empty() {
+            return Ok(serde_json::to_vec(&self.current)?);
+        }
+        // Horizon resolves each record by its inner key or channel. A legacy
+        // room title and a current PM can share a name until the room opens.
+        let mut entries: BTreeMap<_, _> =
+            self.current.iter().map(|(k, v)| (k.clone(), v)).collect();
+        for (alias, record) in &self.legacy {
+            let mut label = alias.clone();
+            while entries.contains_key(&label) {
+                label.insert(0, ':');
+            }
+            entries.insert(label, record);
+        }
+        Ok(serde_json::to_vec(&entries)?)
+    }
+
+    /// Old Horizon drafts have only a display name. Resolve those once, when
+    /// a chat knows both its display name and its stable PM/channel key.
+    pub fn restore(&mut self, key: &str, name: &str, chat: &mut String, ad: &mut String) {
+        if !self.legacy.is_empty() {
+            let alias = name.to_lowercase();
+            if let Some(mut record) = self.legacy.remove(&alias) {
+                self.claimed.insert(alias);
+                if !self.current.contains_key(key) {
+                    record.key = key.to_owned();
+                    record.channel.clear();
+                    self.current.insert(key.to_owned(), record);
+                    self.changed.insert(key.to_owned());
+                }
+            }
+        }
+        if let Some(record) = self.current.get(key) {
+            if chat.is_empty() {
+                chat.clone_from(&record.message);
+            }
+            if ad.is_empty() {
+                ad.clone_from(&record.ad);
+            }
+        }
+    }
+
+    /// Called on a timer. No allocations for unchanged or empty inputs.
+    pub fn update(&mut self, key: &str, chat: &str, ad: &str) {
+        if chat.is_empty() && ad.is_empty() {
+            if self.current.remove(key).is_none() {
+                return;
+            }
+        } else {
+            if self
+                .current
+                .get(key)
+                .is_some_and(|r| r.message == chat && r.ad == ad)
+            {
+                return;
+            }
+            self.current.insert(
+                key.into(),
+                Record {
+                    key: key.into(),
+                    message: chat.into(),
+                    ad: ad.into(),
+                    ..Default::default()
+                },
+            );
+        }
+        self.changed.insert(key.into());
+    }
+
+    fn merge_missing(&mut self, other: Self) -> usize {
+        let mut added = 0;
+        for (key, record) in other.current {
+            let local = self.current.entry(key.clone()).or_insert_with(|| Record {
+                key,
+                ..Default::default()
+            });
+            if local.message.is_empty() && !record.message.is_empty() {
+                local.message = record.message;
+                added += 1;
+            }
+            if local.ad.is_empty() && !record.ad.is_empty() {
+                local.ad = record.ad;
+                added += 1;
+            }
+        }
+        for (alias, record) in other.legacy {
+            if let std::collections::btree_map::Entry::Vacant(entry) = self.legacy.entry(alias) {
+                entry.insert(record);
+                added += 1;
+            }
+        }
+        added
+    }
+}
+
+impl SettingsStore {
+    pub(crate) fn draft_path(&self, character: &str) -> io::Result<PathBuf> {
+        let name = safe_path_component(character);
+        if matches!(name.as_str(), "" | "." | "..") {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "Invalid draft character",
+            ));
+        }
+        Ok(self.data_dir().join(name).join("drafts.txt"))
+    }
+
+    pub fn load_drafts(&self, character: &str) -> io::Result<Drafts> {
+        match fs::read(self.draft_path(character)?) {
+            Ok(bytes) => Drafts::decode(&bytes),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Drafts::default()),
+            Err(err) => Err(err),
+        }
+    }
+
+    // Hold the same short lock for a ZIP restore, local migration and a live
+    // session. Update just the changed chats so unopened drafts survive.
+    fn edit_drafts(
+        &self,
+        character: &str,
+        edit: impl FnOnce(&mut Drafts) -> usize,
+    ) -> io::Result<usize> {
+        let path = self.draft_path(character)?;
+        let dir = path.parent().unwrap();
+        fs::create_dir_all(dir)?;
+        let lock = fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(dir.join("drafts.lock"))?;
+        lock.lock()?;
+        let mut drafts = self.load_drafts(character)?;
+        let count = edit(&mut drafts);
+        if count == 0 {
+            return Ok(0);
+        }
+        if drafts.is_empty() {
+            if path.try_exists()? {
+                fs::remove_file(path)?;
+            }
+        } else {
+            use io::Write;
+            let mut file = tempfile::NamedTempFile::new_in(dir)?;
+            file.write_all(&drafts.encode()?)?;
+            file.persist(path)?;
+        }
+        Ok(count)
+    }
+
+    pub fn save_drafts(&self, character: &str, drafts: &mut Drafts) -> io::Result<()> {
+        if drafts.changed.is_empty() && drafts.claimed.is_empty() {
+            return Ok(());
+        }
+        self.edit_drafts(character, |disk| {
+            for alias in &drafts.claimed {
+                disk.legacy.remove(alias);
+            }
+            for key in &drafts.changed {
+                if let Some(record) = drafts.current.get(key) {
+                    disk.current.insert(key.clone(), record.clone());
+                } else {
+                    disk.current.remove(key);
+                }
+            }
+            1
+        })?;
+        drafts.changed.clear();
+        drafts.claimed.clear();
+        Ok(())
+    }
+
+    pub fn import_drafts(&self, character: &str, bytes: &[u8]) -> io::Result<usize> {
+        let incoming = Drafts::decode(bytes)?;
+        self.edit_drafts(character, |disk| disk.merge_missing(incoming))
+    }
+
+    pub fn import_pending_drafts(
+        &self,
+        character: &str,
+        old: &std::collections::HashMap<String, String>,
+    ) -> io::Result<usize> {
+        if old.is_empty() {
+            return Ok(0);
+        }
+        let mut incoming = Drafts::default();
+        for (key, text) in old {
+            incoming.update(&key.to_lowercase(), text, "");
+        }
+        self.edit_drafts(character, |disk| disk.merge_missing(incoming))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn horizon_import_keeps_local_work_and_resolves_legacy_names_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::new(dir.path());
+        let mut drafts = Drafts::default();
+        drafts.update("alice", "local", "");
+        store.save_drafts("Owner", &mut drafts).unwrap();
+        let imported = br##"{
+          "ignored":{"key":"ALICE","message":"remote"},
+          "room":{"key":"#alice","message":"channel"},
+          "old":{"channel":"Alice","message":"legacy"}
+        }"##;
+        assert_eq!(store.import_drafts("Owner", imported).unwrap(), 2);
+        assert_eq!(store.import_drafts("Owner", imported).unwrap(), 0);
+        let mut restored = store.load_drafts("Owner").unwrap();
+        assert_eq!(restored.current["alice"].message, "local");
+        assert_eq!(restored.current["#alice"].message, "channel");
+        let mut chat = String::new();
+        restored.restore("#adh-1", "Alice", &mut chat, &mut String::new());
+        assert_eq!(chat, "legacy");
+        store.save_drafts("Owner", &mut restored).unwrap();
+        let mut again = store.load_drafts("Owner").unwrap();
+        assert!(again.legacy.is_empty());
+        assert_eq!(again.current["#adh-1"].message, "legacy");
+        again.update("#adh-1", "", "");
+        store.save_drafts("Owner", &mut again).unwrap();
+        assert!(!store
+            .load_drafts("Owner")
+            .unwrap()
+            .current
+            .contains_key("#adh-1"));
+    }
+
+    #[test]
+    fn independent_updates_preserve_unopened_chats_and_ignore_malformed_import() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::new(dir.path());
+        let mut a = Drafts::default();
+        let mut b = Drafts::default();
+        a.update("other", "first", "");
+        b.update("#other", "", "second");
+        store.save_drafts("Owner", &mut a).unwrap();
+        store.save_drafts("Owner", &mut b).unwrap();
+        assert!(store.import_drafts("Owner", b"{broken").is_err());
+        let data = store.load_drafts("Owner").unwrap();
+        assert_eq!(data.current["#other"].ad, "second");
+        assert_eq!(data.current["other"].message, "first");
+    }
+}

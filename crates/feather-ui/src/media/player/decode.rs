@@ -60,8 +60,8 @@ impl Source {
     }
 }
 
-pub(super) fn command(path: &Path, start: f64) -> Command {
-    let mut command = video::command();
+pub(super) fn command(path: &Path, start: f64) -> std::io::Result<Command> {
+    let mut command = video::command()?;
     command
         .kill_on_drop(true)
         .stdin(Stdio::null())
@@ -81,7 +81,7 @@ pub(super) fn command(path: &Path, start: f64) -> Command {
         command.arg("-ss").arg(format!("{start:.6}"));
     }
     command.arg("-i").arg(path);
-    command
+    Ok(command)
 }
 
 pub(super) struct Frame {
@@ -134,7 +134,7 @@ pub(super) async fn stream(
 ) -> Result<(), Error> {
     // showinfo describes each raw frame including its presentation timestamp, so
     // variable frame rates and rotation work without bundling a separate ffprobe.
-    let mut child = command(&path, start)
+    let mut child = command(&path, start)?
         .args([
             "-map",
             "0:V:0",

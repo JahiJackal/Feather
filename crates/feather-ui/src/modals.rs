@@ -344,6 +344,9 @@ fn dismiss_topmost(ctx: &egui::Context, modals: &mut ModalStates) {
         modals.media_lightbox_url = None;
     } else if modals.gallery_lightbox_idx.is_some() {
         modals.gallery_lightbox_idx = None;
+    } else if modals.active == ActiveModal::ImportBackup {
+        modals.horizon.dismiss();
+        modals.dismiss();
     } else if modals.active == ActiveModal::ProfileMetadata {
         if !modals.fpm_ui.close_gallery() {
             modals.active = ActiveModal::Settings;

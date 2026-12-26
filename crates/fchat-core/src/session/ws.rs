@@ -19,6 +19,9 @@ impl ChatSession {
     ) {
         match evt {
             WsEvent::StatusChanged(new_status) => {
+                if self.status == ConnectionStatus::Connected && new_status != self.status {
+                    self.flush_drafts();
+                }
                 if matches!(
                     new_status,
                     ConnectionStatus::Reconnecting { .. } | ConnectionStatus::Disconnected

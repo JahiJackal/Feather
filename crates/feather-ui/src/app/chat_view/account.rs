@@ -67,10 +67,20 @@ impl ChatView<'_> {
                         ui.add_space(2.0);
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
-                            ui.colored_label(
-                                palette.status_color(sess.own_status),
-                                RichText::new(status_glyph(sess.own_status)).small(),
-                            );
+                            if general.use_status_symbols {
+                                crate::status_icon::add_status_indicator(
+                                    ui,
+                                    12.0,
+                                    sess.own_status,
+                                    palette.status_color(sess.own_status),
+                                    true,
+                                );
+                            } else {
+                                ui.colored_label(
+                                    palette.status_color(sess.own_status),
+                                    RichText::new(status_glyph(sess.own_status)).small(),
+                                );
+                            }
                             ui.label(
                                 RichText::new(sess.own_status.display_name())
                                     .small()

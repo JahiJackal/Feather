@@ -1,4 +1,4 @@
-//! Safe in-app self-update installer for Linux AppImage and Windows `.zip` builds:
+//! Safe in-app self-update installer for Linux AppImage and Windows ZIP and portable builds:
 //! - Optional pre-update Horizon-compatible backup
 //! - Streaming download with live progress callbacks
 //! - SHA-256 verification against `SHA256SUMS.txt` when published in the release
@@ -46,8 +46,8 @@ pub fn load_update_receipt(data_dir: &Path) -> Option<UpdateReceipt> {
 pub enum InstallTarget {
     /// Running from a Linux AppImage (`$APPIMAGE` env var points to the `.AppImage` file).
     LinuxAppImage(PathBuf),
-    /// Running on Windows (`feather.exe` replaced from the release `.zip`).
-    WindowsZipExe(PathBuf),
+    /// Running on Windows (`feather.exe` replaced from the matching release asset).
+    WindowsExe(PathBuf),
     /// Running from a macOS `.app` bundle (`Feather.app` replaced from the release `.zip`).
     MacOsAppBundle(PathBuf),
 }
@@ -55,7 +55,7 @@ pub enum InstallTarget {
 impl InstallTarget {
     pub fn relaunch_path(&self) -> PathBuf {
         match self {
-            Self::LinuxAppImage(p) | Self::WindowsZipExe(p) | Self::MacOsAppBundle(p) => p.clone(),
+            Self::LinuxAppImage(p) | Self::WindowsExe(p) | Self::MacOsAppBundle(p) => p.clone(),
         }
     }
 }
@@ -83,12 +83,9 @@ pub fn detect_install_target(rel: &ReleaseInfo) -> Option<(InstallTarget, Releas
         let asset = rel
             .assets
             .iter()
-            .find(|a| {
-                let low = a.name.to_ascii_lowercase();
-                low.contains("windows") && low.ends_with(".zip")
-            })?
+            .find(|a| super::windows_zip::matches_release(&a.name, cfg!(feature = "portable")))?
             .clone();
-        Some((InstallTarget::WindowsZipExe(exe_path), asset))
+        Some((InstallTarget::WindowsExe(exe_path), asset))
     }
 
     #[cfg(target_os = "macos")]
@@ -335,7 +332,11 @@ fn apply_binary_swap(target: &InstallTarget, downloaded: &[u8]) -> Result<(), St
                 .map_err(|e| format!("Failed replacing AppImage: {e}"))?;
             Ok(())
         }
-        InstallTarget::WindowsZipExe(exe_path) => super::windows_zip::install(exe_path, downloaded),
+        InstallTarget::WindowsExe(exe_path) => super::windows_zip::install(
+            exe_path,
+            downloaded,
+            cfg!(all(windows, feature = "portable")),
+        ),
         InstallTarget::MacOsAppBundle(app_path) => {
             let parent = app_path
                 .parent()

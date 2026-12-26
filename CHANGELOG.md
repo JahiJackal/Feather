@@ -4,6 +4,25 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.11.1] - 2026-12-26
+
+### Added
+- **Windows Installer & Standalone Portable Edition**:
+  - Added an optional per-user Windows installation prompt on first launch with Start menu and Windows Installed apps registration, custom install drive/folder, custom data folder (with non-destructive copy of existing data), optional desktop shortcut, 30-day dismissal reminder, and clean uninstallation that preserves user data.
+  - Added a standalone **Feather Portable** Windows release (`Feather-<version>-windows-x86_64-portable.exe`) with embedded FFmpeg and license, sibling `feather-data` storage, no installation prompts, and portable-only self-update matching.
+  - Added a Windows-only **Installation** section in **Settings** showing edition, install status, shortcut state, executable/data/log locations with **Open Folder** buttons, FFmpeg & update channel details, and an **Install Feather…** button to reopen setup after dismissing the initial prompt.
+  - Added local Windows VM build and QEMU Guest Agent sync scripts (`scripts/build-windows-vm.sh`, `scripts/sync-windows-vm.sh`).
+- **Horizon Migration**: Added automatic detection and guided import of existing Horizon installations (settings, character data, logs, and drafts) on first launch and in **Backup Center → Horizon**.
+- **Persistent Message & Ad Drafts**: Automatically saves and restores unfinished messages and RP ads per character and conversation in Horizon-compatible `drafts.txt` files across disconnects, failed sends, and restarts, with an opt-out toggle in **Settings → Chat & BBCode**.
+- **Status Symbols Option**: Added an **Appearance** setting (with live 8-status preview) to display distinct vector symbols (dot, eye, crown, crescent moon, clock, gear, DND disc, cross) instead of plain color-coded status dots across the UI.
+- **Custom Windows Executable Icon & Crash Reporting**: Embedded a multi-resolution Feather icon (`16×16`–`256×256`) into Windows executables via `build.rs` (both MinGW and MSVC), and added native Windows error dialogs plus `%APPDATA%\feather\crash.log` recording on startup failures or panics.
+
+### Fixed
+- **Standalone Windows Executable (No `VCRUNTIME140.dll` Required)**: Enabled static MSVC CRT linking (`+crt-static`) for Windows builds and added a CI dependency verification check so `feather.exe` runs out-of-the-box on clean Windows installations (including Windows 11 IoT LTSC) without requiring the Visual C++ Redistributable.
+- **First-Startup Default Theme on Windows Light Mode**: Explicitly locked egui's theme preference and styled both dark and light slots in `ThemePalette::apply_to_egui` so first launch on Windows Light mode never renders an unstyled white background.
+- **Right Sidebar Status Alignment**: Optically aligned inline status dots, status symbols, and bookmark dots with Roboto text metrics and font-aware row heights in the right sidebar user list.
+- **Windows VM Shared Folder Startup (`os error 1005`)**: Added fallback path normalization in `windows_setup/` so launching Feather from VirtIOFS / VM shared folders works cleanly even when another copy is installed.
+
 ## [0.11.0] - 2026-12-26
 
 ### Added

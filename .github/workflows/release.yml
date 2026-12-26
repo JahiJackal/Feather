@@ -159,6 +159,14 @@ jobs:
         env:
           VERSION: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
         run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -property installationPath
+          $dumpbin = Get-ChildItem "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1 -ExpandProperty FullName
+          $deps = & $dumpbin /dependents target\release\feather.exe | Out-String
+          Write-Host $deps
+          if ($deps -match '(?i)(vcruntime|msvcp|concrt|vcomp)140') {
+            throw "feather.exe dynamically depends on Visual C++ Runtime DLLs!"
+          }
           $zipName = "Feather-$env:VERSION-windows-x86_64.zip"
           Compress-Archive -LiteralPath @("target/release/feather.exe", "preview/bundle/feather-ffmpeg.exe", "preview/bundle/feather-ffmpeg-LICENSE.txt") -DestinationPath $zipName -Force
           Expand-Archive -LiteralPath $zipName -DestinationPath smoke
@@ -177,12 +185,25 @@ jobs:
           }
           Move-Item preview/Feather-ffmpeg-source.tar .
 
+      - name: Build and test standalone Windows Portable
+        shell: pwsh
+        env:
+          VERSION: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+        run: |
+          $env:FEATHER_FFMPEG_DIR = (Resolve-Path "preview/bundle").Path
+          cargo test --locked -p feather-ui --features portable portable::
+          if ($LASTEXITCODE -ne 0) { throw "Embedded FFmpeg tests failed" }
+          cargo build --release --locked -p feather-ui --features portable
+          if ($LASTEXITCODE -ne 0) { throw "Portable build failed" }
+          Copy-Item target/release/feather.exe "Feather-$env:VERSION-windows-x86_64-portable.exe"
+
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v4
         with:
           name: windows-x86_64
           path: |
             Feather-*-windows-x86_64.zip
+            Feather-*-windows-x86_64-portable.exe
             Feather-ffmpeg-source.tar
 
   publish-release:
@@ -213,7 +234,7 @@ jobs:
 
       - name: Generate SHA-256 checksums
         working-directory: dist
-        run: sha256sum Feather-*.AppImage Feather-*-windows-x86_64.zip Feather-ffmpeg-source.tar > SHA256SUMS.txt
+        run: sha256sum Feather-*.AppImage Feather-*-windows-x86_64.zip Feather-*-windows-x86_64-portable.exe Feather-ffmpeg-source.tar > SHA256SUMS.txt
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

@@ -85,11 +85,48 @@ impl FeatherApp {
                 ModalAction::ConfirmLogout => self.confirm_logout(),
                 ModalAction::ConfirmCloseTab => self.confirm_close_tab(),
                 ModalAction::ConfirmQuit => self.confirm_quit(ctx),
+                #[cfg(windows)]
+                ModalAction::OpenPath(path) => {
+                    let _ = open::that_detached(path);
+                }
+                #[cfg(windows)]
+                ModalAction::LaunchWindowsInstaller => {
+                    #[cfg(not(feature = "portable"))]
+                    {
+                        self.general.flush(&self.settings_store);
+                        for tab in &mut self.tabs {
+                            if let crate::app::tabs::TabMode::Connected(sess) = &mut tab.mode {
+                                sess.save_char_settings();
+                                sess.disconnect();
+                            }
+                        }
+                        match crate::windows_setup::spawn_installer_relaunch() {
+                            Ok(()) => {
+                                self.suppress_close_confirm = true;
+                                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                            }
+                            Err(err) => {
+                                if let Some(info) = self.modals.windows_install_info.as_mut() {
+                                    info.launch_error =
+                                        Some(format!("Could not open setup window: {err}"));
+                                }
+                            }
+                        }
+                    }
+                }
+                ModalAction::ScanHorizon => self.scan_horizon(None, false),
+                ModalAction::PickHorizonFolder => self.pick_path(
+                    rfd::AsyncFileDialog::new()
+                        .set_title("Choose Horizon’s data folder")
+                        .pick_folder(),
+                    BgResult::PickedHorizonFolder,
+                ),
+                ModalAction::ImportHorizon => self.import_horizon(),
                 ModalAction::PickBackupFile => {
                     self.pick_path(
                         rfd::AsyncFileDialog::new()
-                            .set_title("Choose Horizon Backup Archive (.zip)")
-                            .add_filter("Horizon Backup ZIP", &["zip"])
+                            .set_title("Choose a backup archive (.zip)")
+                            .add_filter("Backup ZIP", &["zip"])
                             .pick_file(),
                         BgResult::PickedBackupFile,
                     );

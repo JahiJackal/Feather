@@ -353,11 +353,17 @@ pub fn render_character_hover_card(
     }
 
     // Status + Gender line
-    let mut sg_job = LayoutJob::default();
-    sg_job.wrap.max_width = text_w;
     let sg_size = (general.font_size * 0.90).max(11.5);
+    let icon_pad = if general.use_status_symbols { 16.0 } else { 0.0 };
+    let mut sg_job = LayoutJob::default();
+    sg_job.wrap.max_width = (text_w - icon_pad).max(40.0);
+    let status_label = if general.use_status_symbols {
+        status.display_name().to_string()
+    } else {
+        format!("{} {}", status_glyph(status), status.display_name())
+    };
     sg_job.append(
-        &format!("{} {}", status_glyph(status), status.display_name()),
+        &status_label,
         0.0,
         TextFormat {
             font_id: FontId::proportional(sg_size),
@@ -375,7 +381,19 @@ pub fn render_character_hover_card(
         },
     );
     let sg_g = ctx.fonts(|f| f.layout_job(sg_job));
-    painter.galley(Pos2::new(text_x, col_y), sg_g.clone(), status_col);
+    if general.use_status_symbols {
+        let icon_center = Pos2::new(text_x + 6.0, col_y + sg_g.size().y * 0.5);
+        crate::status_icon::paint_status_indicator(
+            &painter,
+            icon_center,
+            4.2,
+            status,
+            status_col,
+            None,
+            true,
+        );
+    }
+    painter.galley(Pos2::new(text_x + icon_pad, col_y), sg_g.clone(), status_col);
     col_y += sg_g.size().y + 3.0;
 
     // Badges (Vanished / Friend / Friend of <chars> / Bookmark / Chat Op)
@@ -467,7 +485,7 @@ pub fn render_character_hover_card(
         cur_y += 8.0;
 
         let parser = BBCodeParser::chat().with_disallowed(general.disallowed_tags.clone());
-        let nodes = parser.parse(status_text);
+        let nodes = parser.parse(&status_text);
         let (st_job, eicons) = build_status_layout_job(
             &nodes,
             palette,

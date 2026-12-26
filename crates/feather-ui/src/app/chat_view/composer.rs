@@ -302,6 +302,9 @@ impl ChatView<'_> {
         if input_changed && conv_kind == ConversationKind::Private {
             sess.notify_pm_input_changed(&conv_key);
         }
+        if input_changed && sess.active_conversation().entered_text().is_empty() {
+            sess.flush_drafts();
+        }
         if should_send {
             sess.send_input(&conv_key, general);
         }

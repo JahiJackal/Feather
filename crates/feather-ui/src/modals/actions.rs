@@ -68,6 +68,9 @@ pub enum ModalAction {
         initial_mode: Option<crate::profile::measurements::ProfileCompareMode>,
     },
     OpenVisualiserSnapshot(String),
+    ScanHorizon,
+    PickHorizonFolder,
+    ImportHorizon,
     PickBackupFile,
     InspectBackup(PathBuf),
     RunBackupImport {
@@ -89,6 +92,10 @@ pub enum ModalAction {
     ConfirmLogout,
     ConfirmCloseTab,
     ConfirmQuit,
+    #[cfg(windows)]
+    OpenPath(PathBuf),
+    #[cfg(windows)]
+    LaunchWindowsInstaller,
 }
 
 use crate::bbcode_render::BBCodeAction;

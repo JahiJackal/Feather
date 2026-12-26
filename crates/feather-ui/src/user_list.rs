@@ -297,9 +297,15 @@ pub fn render_featured_friend_card(
                         r
                     };
                     let dot_center = egui::pos2(av_rect.max.x - 3.0, av_rect.max.y - 3.0);
-                    ui.painter().circle_filled(dot_center, 5.0, fill);
-                    ui.painter()
-                        .circle_filled(dot_center, 3.6, palette.status_color(ch.status));
+                    crate::status_icon::paint_status_indicator(
+                        ui.painter(),
+                        dot_center,
+                        3.6,
+                        ch.status,
+                        palette.status_color(ch.status),
+                        Some(fill),
+                        general.use_status_symbols,
+                    );
                 }
 
                 ui.vertical(|ui| {
@@ -409,46 +415,63 @@ pub fn render_user_list_row(
         .corner_radius(5.0)
         .inner_margin(egui::Margin::symmetric(6, 3))
         .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let (dot_rect, _) = ui.allocate_exact_size(Vec2::splat(10.0), Sense::hover());
-                ui.painter()
-                    .circle_filled(dot_rect.center(), 3.6, palette.status_color(ch.status));
+            let row_w = ui.available_width();
+            ui.set_width(row_w);
+            let name_font_sz = (general.font_size * 0.94).max(11.5);
+            let row_h = ui
+                .fonts(|f| f.row_height(&egui::FontId::proportional(name_font_sz)))
+                .max(18.0);
+            ui.allocate_ui_with_layout(
+                Vec2::new(row_w, row_h),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    let dot_sz = if general.use_status_symbols { 12.0 } else { 10.0 };
+                    crate::status_icon::add_status_indicator(
+                        ui,
+                        dot_sz,
+                        ch.status,
+                        palette.status_color(ch.status),
+                        general.use_status_symbols,
+                    );
 
-                let is_friend_or_bm = show_friend_dot && (ch.is_friend || ch.is_bookmarked);
-                let name_max_w =
-                    (ui.available_width() - if is_friend_or_bm { 14.0 } else { 2.0 }).max(40.0);
-                ui.allocate_ui_with_layout(
-                    Vec2::new(name_max_w, 18.0),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        let leading = format!("{rank_icon}{g_mark}");
-                        crate::emoji::render::add_character_name_with_emojis(
-                            ui,
-                            &leading,
-                            &ch.name,
-                            "",
-                            false,
-                            general.character_prefix(&ch.name),
-                            name_color,
-                            (general.font_size * 0.94).max(11.5),
-                            false,
-                            false,
-                            Sense::hover(),
-                        );
-                    },
-                );
+                    let is_friend_or_bm = show_friend_dot && (ch.is_friend || ch.is_bookmarked);
+                    let name_max_w =
+                        (ui.available_width() - if is_friend_or_bm { 14.0 } else { 2.0 }).max(40.0);
+                    ui.allocate_ui_with_layout(
+                        Vec2::new(name_max_w, row_h),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            let leading = format!("{rank_icon}{g_mark}");
+                            crate::emoji::render::add_character_name_with_emojis(
+                                ui,
+                                &leading,
+                                &ch.name,
+                                "",
+                                false,
+                                general.character_prefix(&ch.name),
+                                name_color,
+                                name_font_sz,
+                                false,
+                                false,
+                                Sense::hover(),
+                            );
+                        },
+                    );
 
-                if is_friend_or_bm {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let (bm_rect, _) =
-                            ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
-                        ui.painter()
-                            .circle_filled(bm_rect.center(), 2.8, palette.bookmark);
-                    });
-                }
-            });
+                    if is_friend_or_bm {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            let (bm_rect, _) =
+                                ui.allocate_exact_size(Vec2::splat(8.0), Sense::hover());
+                            ui.painter().circle_filled(
+                                egui::pos2(bm_rect.center().x, bm_rect.center().y + 1.0),
+                                2.8,
+                                palette.bookmark,
+                            );
+                        });
+                    }
+                },
+            );
         });
 
     let resp = frame_resp.response.interact(Sense::click());

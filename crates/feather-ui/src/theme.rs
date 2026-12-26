@@ -383,32 +383,39 @@ impl ThemePalette {
         };
         // Show pointing-hand cursor on all clickable widgets (buttons, cards, names, tabs)
         visuals.interact_cursor = Some(egui::CursorIcon::PointingHand);
-        ctx.set_visuals(visuals);
-
-        let mut style = (*ctx.style()).clone();
-        // Smooth hover/active animation & plush button padding
-        style.animation_time = 0.14;
-        style.spacing.button_padding = egui::Vec2::new(10.0, 4.5);
-        // Widen the sidebar resize grab area so panel dividers are easy to discover
-        style.interaction.resize_grab_radius_side = 7.0;
+        // Lock egui's theme preference to match Feather's active theme (so Windows/macOS Light
+        // OS mode cannot flip egui onto its unstyled white `light_style` on Frame 0) and apply
+        // the style to both Dark and Light slots so no fallback slot can ever leak default colors.
+        ctx.set_theme(if self.dark {
+            egui::ThemePreference::Dark
+        } else {
+            egui::ThemePreference::Light
+        });
         let sz = font_size.clamp(11.0, 22.0);
-        style.text_styles.insert(
-            egui::TextStyle::Body,
-            egui::FontId::proportional(sz),
-        );
-        style.text_styles.insert(
-            egui::TextStyle::Button,
-            egui::FontId::proportional(sz * 0.95),
-        );
-        style.text_styles.insert(
-            egui::TextStyle::Small,
-            egui::FontId::proportional((sz * 0.82).max(10.0)),
-        );
-        style.text_styles.insert(
-            egui::TextStyle::Heading,
-            egui::FontId::proportional(sz * 1.25),
-        );
-        ctx.set_style(style);
+        ctx.all_styles_mut(|style| {
+            style.visuals = visuals.clone();
+            // Smooth hover/active animation & plush button padding
+            style.animation_time = 0.14;
+            style.spacing.button_padding = egui::Vec2::new(10.0, 4.5);
+            // Widen the sidebar resize grab area so panel dividers are easy to discover
+            style.interaction.resize_grab_radius_side = 7.0;
+            style.text_styles.insert(
+                egui::TextStyle::Body,
+                egui::FontId::proportional(sz),
+            );
+            style.text_styles.insert(
+                egui::TextStyle::Button,
+                egui::FontId::proportional(sz * 0.95),
+            );
+            style.text_styles.insert(
+                egui::TextStyle::Small,
+                egui::FontId::proportional((sz * 0.82).max(10.0)),
+            );
+            style.text_styles.insert(
+                egui::TextStyle::Heading,
+                egui::FontId::proportional(sz * 1.25),
+            );
+        });
     }
 
     /// Visible hover highlight for hand-painted icon/action buttons.
@@ -531,5 +538,26 @@ pub fn gender_marker(gender: Gender) -> &'static str {
         Gender::CuntBoy => "⚦",
         Gender::Transgender => "⚧",
         Gender::None => "⚪",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dark_default_theme_is_not_overridden_by_light_system_theme_on_first_frame() {
+        let ctx = egui::Context::default();
+        let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
+        palette.apply_to_egui(&ctx, 14.0);
+
+        // Simulate Windows 11 Light OS theme arriving on Frame 0
+        let mut input = egui::RawInput::default();
+        input.system_theme = Some(egui::Theme::Light);
+        let _ = ctx.run(input, |ctx| {
+            assert_eq!(ctx.theme(), egui::Theme::Dark);
+            assert_eq!(ctx.style().visuals.panel_fill, palette.body_bg);
+            assert_eq!(ctx.style().visuals.window_fill, palette.panel_bg);
+        });
     }
 }

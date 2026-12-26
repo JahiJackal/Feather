@@ -68,15 +68,14 @@ impl ProfileView<'_> {
                                     if char_status != Status::Offline {
                                         let dot_center =
                                             egui::pos2(av_rect.max.x - 5.0, av_rect.max.y - 5.0);
-                                        ui.painter().circle_filled(
-                                            dot_center,
-                                            7.5,
-                                            palette.sidebar_bg,
-                                        );
-                                        ui.painter().circle_filled(
+                                        crate::status_icon::paint_status_indicator(
+                                            ui.painter(),
                                             dot_center,
                                             5.2,
+                                            char_status,
                                             palette.status_color(char_status),
+                                            Some(palette.sidebar_bg),
+                                            general.use_status_symbols,
                                         );
                                     }
                                     if !prof.custom_title.is_empty() {
@@ -92,15 +91,33 @@ impl ProfileView<'_> {
                                         if prof.custom_title.is_empty() {
                                             ui.add_space(6.0);
                                         }
-                                        ui.label(
-                                            RichText::new(format!(
-                                                "{} {}",
-                                                status_glyph(char_status),
-                                                char_status.display_name()
-                                            ))
-                                            .small()
-                                            .color(palette.status_color(char_status)),
-                                        );
+                                        if general.use_status_symbols {
+                                            ui.horizontal(|ui| {
+                                                ui.spacing_mut().item_spacing.x = 4.0;
+                                                crate::status_icon::add_status_indicator(
+                                                    ui,
+                                                    12.0,
+                                                    char_status,
+                                                    palette.status_color(char_status),
+                                                    true,
+                                                );
+                                                ui.label(
+                                                    RichText::new(char_status.display_name())
+                                                        .small()
+                                                        .color(palette.status_color(char_status)),
+                                                );
+                                            });
+                                        } else {
+                                            ui.label(
+                                                RichText::new(format!(
+                                                    "{} {}",
+                                                    status_glyph(char_status),
+                                                    char_status.display_name()
+                                                ))
+                                                .small()
+                                                .color(palette.status_color(char_status)),
+                                            );
+                                        }
                                     }
                                 });
 

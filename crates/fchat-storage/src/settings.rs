@@ -408,6 +408,7 @@ pub struct AutoBackupSettings {
     pub max_backups_to_keep: usize,
     pub include_general_settings: bool,
     pub include_logs: bool,
+    pub include_drafts: bool,
     pub include_character_settings: bool,
     pub last_backup_unix: Option<i64>,
 }
@@ -420,6 +421,7 @@ impl Default for AutoBackupSettings {
             max_backups_to_keep: 5,
             include_general_settings: true,
             include_logs: true,
+            include_drafts: true,
             include_character_settings: true,
             last_backup_unix: None,
         }
@@ -494,6 +496,7 @@ pub struct GeneralSettings {
     pub use_12_hour_time: bool,
     pub show_seconds: bool,
     pub enter_send: bool,
+    pub save_drafts: bool,
     pub play_sound: bool,
     pub sound_volume: f32,
     pub desktop_notifications: bool,
@@ -510,6 +513,7 @@ pub struct GeneralSettings {
     pub pm_status_messages: bool,
     pub show_join_messages: bool,
     pub show_gender_markers: bool,
+    pub use_status_symbols: bool,
     pub idle_timer_minutes: u32,
     pub font_size: f32,
     pub custom_font_path: Option<PathBuf>,
@@ -572,6 +576,7 @@ impl Default for GeneralSettings {
             use_12_hour_time: false,
             show_seconds: false,
             enter_send: true,
+            save_drafts: true,
             play_sound: true,
             sound_volume: 0.7,
             desktop_notifications: true,
@@ -588,6 +593,7 @@ impl Default for GeneralSettings {
             pm_status_messages: true,
             show_join_messages: false,
             show_gender_markers: false,
+            use_status_symbols: false,
             idle_timer_minutes: 0,
             font_size: 14.0,
             custom_font_path: None,
@@ -830,6 +836,9 @@ pub struct CharacterSettings {
     /// User-defined folders for private message conversations (`channels` stores partner names).
     pub pm_groups: Vec<ChannelGroup>,
     pub channel_modes: HashMap<String, ChannelMode>,
+    /// Unsent Horizon drafts, consumed once when the corresponding chat opens.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub imported_drafts: HashMap<String, String>,
     pub conversation_settings: HashMap<String, ConversationSettings>,
     pub recent_private: Vec<String>,
     pub recent_channels: Vec<(String, String)>,

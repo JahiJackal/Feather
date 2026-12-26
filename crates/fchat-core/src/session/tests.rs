@@ -1,4 +1,6 @@
 mod channel_lists;
+mod drafts;
+mod horizon;
 
 use super::conversations::{merge_saved_order, move_item_relative};
 use super::{ChatSession, ConnectionStatus, WsControl, WsEvent, POST_THROTTLE_MS};
@@ -26,6 +28,7 @@ struct TestHarness {
 
 impl Drop for TestHarness {
     fn drop(&mut self) {
+        self.session.flush_drafts();
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }

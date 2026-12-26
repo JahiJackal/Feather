@@ -116,6 +116,7 @@ impl ChatSession {
         let key = partner.to_lowercase();
         if !self.private_convs.iter().any(|c| c.key == key) {
             let mut conv = Conversation::private(partner);
+            self.drafts.restore(&mut conv);
             // Load last 100 messages from Horizon-compatible binary log
             if let Ok(backlog) = self.log_store.get_backlog(&self.own_character, &key, 100) {
                 for rec in backlog {
@@ -238,6 +239,7 @@ impl ChatSession {
     }
 
     pub fn close_conversation(&mut self, key: &str) {
+        self.flush_drafts();
         if key == CONSOLE_KEY {
             return;
         }

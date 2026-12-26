@@ -8,7 +8,7 @@ const HELP: &str = "Download the Windows ZIP from GitHub Releases. Extract all f
 
 #[cfg(not(target_os = "windows"))]
 const HELP: &str =
-    "Install FFmpeg on your system and restart Feather. Only the Windows ZIP includes FFmpeg.";
+    "Install FFmpeg on your system and restart Feather. Windows releases include FFmpeg.";
 
 pub(super) fn show(ui: &mut Ui, palette: &ThemePalette) -> bool {
     ui.horizontal_wrapped(|ui| {

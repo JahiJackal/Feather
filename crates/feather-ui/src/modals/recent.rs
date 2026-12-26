@@ -132,15 +132,33 @@ pub(super) fn show_recent_conversations(
                                                     false,
                                                     egui::Sense::hover(),
                                                 );
-                                                ui.label(
-                                                    RichText::new(format!(
-                                                        "{} {}",
-                                                        status_glyph(st),
-                                                        st.display_name()
-                                                    ))
-                                                    .small()
-                                                    .color(palette.status_color(st)),
-                                                );
+                                                if general.use_status_symbols {
+                                                    ui.horizontal(|ui| {
+                                                        ui.spacing_mut().item_spacing.x = 4.0;
+                                                        crate::status_icon::add_status_indicator(
+                                                            ui,
+                                                            12.0,
+                                                            st,
+                                                            palette.status_color(st),
+                                                            true,
+                                                        );
+                                                        ui.label(
+                                                            RichText::new(st.display_name())
+                                                                .small()
+                                                                .color(palette.status_color(st)),
+                                                        );
+                                                    });
+                                                } else {
+                                                    ui.label(
+                                                        RichText::new(format!(
+                                                            "{} {}",
+                                                            status_glyph(st),
+                                                            st.display_name()
+                                                        ))
+                                                        .small()
+                                                        .color(palette.status_color(st)),
+                                                    );
+                                                }
                                             });
                                             ui.with_layout(
                                                 egui::Layout::right_to_left(egui::Align::Center),

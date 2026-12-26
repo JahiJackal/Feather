@@ -54,7 +54,7 @@ async fn play(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (_stream, handle) = rodio::OutputStream::try_default()?;
     let sink = rodio::Sink::try_new(&handle)?;
-    let mut child = decode::command(&path, start)
+    let mut child = decode::command(&path, start)?
         .args([
             "-v",
             "error",

@@ -239,14 +239,7 @@ fn push_capped(buf: &mut VecDeque<ChatMessage>, msg: ChatMessage) {
     buf.push_back(msg);
 }
 
-/// Horizon's exact channel conversation key format (`'#' + id.replace(/[^\w- ]/gi, '')`).
-pub fn channel_conv_key(channel_id: &str) -> String {
-    let cleaned: String = channel_id
-        .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-' || *c == ' ')
-        .collect();
-    format!("#{}", cleaned.to_lowercase())
-}
+pub use fchat_protocol::channel_conv_key;
 
 /// Unicode word-boundary highlight matcher (`(?i)(?:^|[^\p{L}\p{N}_])(word1|word2)(?:$|[^\p{L}\p{N}_])`).
 pub fn matches_highlight_words(text: &str, words: &[String]) -> bool {

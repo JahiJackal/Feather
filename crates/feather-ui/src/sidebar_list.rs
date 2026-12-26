@@ -668,9 +668,15 @@ pub fn render_pm_card(
             ui.painter().rect_filled(av_rect, 5.0, palette.body_bg);
         }
         let dot_center = egui::pos2(av_rect.max.x - 2.5, av_rect.max.y - 2.5);
-        ui.painter().circle_filled(dot_center, 4.8, fill);
-        ui.painter()
-            .circle_filled(dot_center, 3.4, palette.status_color(st));
+        crate::status_icon::paint_status_indicator(
+            ui.painter(),
+            dot_center,
+            3.4,
+            st,
+            palette.status_color(st),
+            Some(fill),
+            general.use_status_symbols,
+        );
         text_left = av_rect.max.x + 8.0;
     }
 

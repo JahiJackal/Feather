@@ -48,7 +48,17 @@ impl ChatView<'_> {
                     let (gender, st) = sess
                         .with_character(partner, |c| (c.effective_gender(), c.status))
                         .unwrap_or((Gender::None, Status::Offline));
-                    ui.colored_label(palette.status_color(st), status_glyph(st));
+                    if general.use_status_symbols {
+                        crate::status_icon::add_status_indicator(
+                            ui,
+                            14.0,
+                            st,
+                            palette.status_color(st),
+                            true,
+                        );
+                    } else {
+                        ui.colored_label(palette.status_color(st), status_glyph(st));
+                    }
                     let partner_vanished = general.is_vanished(partner);
                     let partner_col = if partner_vanished {
                         palette.vanished_name_color()

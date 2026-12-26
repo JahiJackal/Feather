@@ -27,9 +27,12 @@ pub struct ModalStates {
     pub spellcheck_status: Option<(String, bool)>,
     pub uploader_test_busy: bool,
     pub uploader_test_result: Option<Result<String, String>>,
+    #[cfg(windows)]
+    pub windows_install_info: Option<crate::settings::installation::WindowsInstallInfo>,
 
     // Import, Export & Automated Backups modal
-    pub backup_tab: usize, // 0=Import, 1=Export, 2=Automated Backups
+    pub horizon: crate::backup_modal::HorizonImport,
+    pub backup_tab: usize, // Horizon, restore ZIP, export ZIP, automatic backups
     pub backup_inventory_loaded: bool,
     pub backup_path_input: String,
     pub backup_inspection: Option<BackupInspection>,

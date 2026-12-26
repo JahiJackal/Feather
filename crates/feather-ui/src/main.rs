@@ -28,12 +28,15 @@ mod login_view;
 mod media;
 mod media_ui;
 mod modals;
+#[cfg(all(windows, feature = "portable"))]
+mod portable;
 mod profile;
 mod search_modal;
 mod settings;
 mod settings_modal;
 mod sidebar_list;
 mod spellcheck;
+mod status_icon;
 mod status_modal;
 mod svg_silhouettes;
 mod theme;
@@ -43,9 +46,11 @@ mod unit_convert;
 mod updater;
 mod uploader;
 mod user_list;
+mod visualiser;
 mod visualize_modal;
 mod visualize_presets;
-mod visualiser;
+#[cfg(all(windows, not(feature = "portable")))]
+mod windows_setup;
 
 use app::FeatherApp;
 
@@ -60,7 +65,59 @@ pub(crate) fn load_app_icon() -> Option<egui::IconData> {
     })
 }
 
+#[cfg(windows)]
+fn show_windows_error(title: &str, message: &str) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+    let title_w: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
+    let msg_w: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
+    // SAFETY: both pointers are NUL-terminated UTF-16 buffers valid for the duration of the call.
+    unsafe {
+        MessageBoxW(
+            std::ptr::null_mut(),
+            msg_w.as_ptr(),
+            title_w.as_ptr(),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(windows)]
+fn record_windows_crash(title: &str, message: &str) {
+    let dir = fchat_storage::default_data_dir();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(dir.join("crash.log"), message);
+    show_windows_error(title, message);
+}
+
 fn main() -> eframe::Result {
+    #[cfg(windows)]
+    {
+        let prev = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            prev(info);
+            let msg = format!("Feather encountered a fatal error:\n\n{info}");
+            record_windows_crash("Feather — Crash", &msg);
+        }));
+    }
+
+    #[cfg(all(windows, not(feature = "portable")))]
+    let setup = match windows_setup::startup() {
+        Ok(windows_setup::Launch::Exit) => return Ok(()),
+        Ok(windows_setup::Launch::Run(setup)) => setup,
+        Err(err) => {
+            show_windows_error("Feather setup", &err.to_string());
+            return Ok(());
+        }
+    };
+    #[cfg(all(windows, feature = "portable"))]
+    if let Err(err) = portable::init() {
+        show_windows_error(
+            "Feather Portable",
+            &format!("Choose a writable folder for Feather and its data.\n\n{err}"),
+        );
+        return Ok(());
+    }
+
     // Install rustls ring crypto provider for TLS (reqwest + tokio-tungstenite)
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -109,14 +166,26 @@ fn main() -> eframe::Result {
         ..Default::default()
     };
 
-    eframe::run_native(
+    let res = eframe::run_native(
         "Feather",
         options,
         Box::new(move |cc| {
             if let Some(listener) = listener {
                 listener.listen(cc.egui_ctx.clone());
             }
-            Ok(Box::new(FeatherApp::new(cc)))
+            #[cfg(all(windows, not(feature = "portable")))]
+            if let Some(setup) = setup {
+                return Ok(setup.begin(&cc.egui_ctx));
+            }
+            Ok(Box::new(FeatherApp::new(&cc.egui_ctx)))
         }),
-    )
+    );
+    #[cfg(all(windows, feature = "portable"))]
+    portable::cleanup();
+    #[cfg(windows)]
+    if let Err(ref err) = res {
+        let msg = format!("Feather could not start:\n\n{err}");
+        record_windows_crash("Feather — Startup Error", &msg);
+    }
+    res
 }

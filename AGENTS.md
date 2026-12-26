@@ -17,3 +17,4 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) before making non-trivial changes — it
 - **Unit Tests**: Add focused unit tests for new logic, parsers, eviction rules, or bug regressions.
 - **Horizon Compatibility**: Binary chat logs (`<key>` + `<key>.idx`) and `.zip` backup import/export must remain 100% two-way compatible with Horizon.
 - **Local Linux Install**: After UI or feature changes, rebuild release and reinstall locally via `./install.sh` (or test the Windows build in Wine via `./run-wine.sh`).
+- **Local Windows VM**: When building Feather on this workstation, also run `./scripts/build-windows-vm.sh` to build and verify `$HOME/VMShare/Feather.exe`. Use `--portable` to refresh the separate portable copy as well.

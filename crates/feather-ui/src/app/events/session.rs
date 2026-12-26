@@ -13,6 +13,11 @@ impl FeatherApp {
         let tab_id = tab.id;
         let (account, password, host, save_login, auto_login) = match &mut tab.mode {
             TabMode::Login(form) => {
+                if self.modals.horizon.running() {
+                    form.error =
+                        Some("Wait for the Horizon import to finish before signing in.".into());
+                    return;
+                }
                 if form.logging_in {
                     return;
                 }
@@ -69,6 +74,16 @@ impl FeatherApp {
     }
 
     pub(in crate::app) fn connect_character(&mut self, tab_idx: usize, char_name: String) {
+        if self.modals.horizon.running() {
+            if let Some(TabMode::CharacterSelect(s)) =
+                self.tabs.get_mut(tab_idx).map(|t| &mut t.mode)
+            {
+                s.error = Some(
+                    "Wait for the Horizon import to finish before opening a character.".into(),
+                );
+            }
+            return;
+        }
         // Prevent duplicate logins of the same character across tabs
         if self
             .tabs

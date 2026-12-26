@@ -85,16 +85,38 @@ pub(super) fn show_user_menu(
                                         general.show_custom_name_colors,
                                     )),
                             );
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} {} • {}",
-                                    status_glyph(status),
-                                    status.display_name(),
-                                    gender.as_str()
-                                ))
-                                .small()
-                                .color(palette.status_color(status)),
-                            );
+                            if general.use_status_symbols {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 4.0;
+                                    crate::status_icon::add_status_indicator(
+                                        ui,
+                                        12.0,
+                                        status,
+                                        palette.status_color(status),
+                                        true,
+                                    );
+                                    ui.label(
+                                        RichText::new(format!(
+                                            "{} • {}",
+                                            status.display_name(),
+                                            gender.as_str()
+                                        ))
+                                        .small()
+                                        .color(palette.status_color(status)),
+                                    );
+                                });
+                            } else {
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{} {} • {}",
+                                        status_glyph(status),
+                                        status.display_name(),
+                                        gender.as_str()
+                                    ))
+                                    .small()
+                                    .color(palette.status_color(status)),
+                                );
+                            }
                         });
                     });
 

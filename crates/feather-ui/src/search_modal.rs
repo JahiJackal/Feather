@@ -596,13 +596,21 @@ fn render_search_results_view(
                                     } else {
                                         ui.painter().rect_filled(av_rect, 6.0, palette.body_bg);
                                     }
+                                    let card_bg = if was_hov {
+                                        palette.sidebar_bg
+                                    } else {
+                                        palette.panel_bg
+                                    };
                                     let dot_center =
                                         egui::pos2(av_rect.max.x - 3.5, av_rect.max.y - 3.5);
-                                    ui.painter().circle_filled(dot_center, 6.0, palette.panel_bg);
-                                    ui.painter().circle_filled(
+                                    crate::status_icon::paint_status_indicator(
+                                        ui.painter(),
                                         dot_center,
                                         4.2,
+                                        Status::Looking,
                                         palette.status_color(Status::Looking),
+                                        Some(card_bg),
+                                        general.use_status_symbols,
                                     );
                                     ui.add_space(10.0);
                                 }
@@ -610,10 +618,20 @@ fn render_search_results_view(
                                 ui.vertical(|ui| {
                                     ui.set_width(ui.available_width());
                                     ui.horizontal(|ui| {
-                                        ui.colored_label(
-                                            palette.status_color(Status::Looking),
-                                            status_glyph(Status::Looking),
-                                        );
+                                        if general.use_status_symbols {
+                                            crate::status_icon::add_status_indicator(
+                                                ui,
+                                                12.0,
+                                                Status::Looking,
+                                                palette.status_color(Status::Looking),
+                                                true,
+                                            );
+                                        } else {
+                                            ui.colored_label(
+                                                palette.status_color(Status::Looking),
+                                                status_glyph(Status::Looking),
+                                            );
+                                        }
                                         let g_mark = if general.show_gender_markers {
                                             format!("{} ", gender_marker(gender))
                                         } else {
@@ -790,21 +808,24 @@ fn render_search_results_view(
                                     }
                                     let dot_center =
                                         egui::pos2(av_rect.max.x - 2.0, av_rect.max.y - 2.0);
-                                    ui.painter().circle_filled(dot_center, 4.4, dot_bg);
-                                    ui.painter().circle_filled(
+                                    crate::status_icon::paint_status_indicator(
+                                        ui.painter(),
                                         dot_center,
                                         3.1,
+                                        status,
                                         palette.status_color(status),
+                                        Some(dot_bg),
+                                        general.use_status_symbols,
                                     );
                                 } else {
-                                    let (dot_rect, _) = ui.allocate_exact_size(
-                                        Vec2::splat(10.0),
-                                        egui::Sense::hover(),
-                                    );
-                                    ui.painter().circle_filled(
-                                        dot_rect.center(),
-                                        3.8,
+                                    let dot_sz =
+                                        if general.use_status_symbols { 12.0 } else { 10.0 };
+                                    crate::status_icon::add_status_indicator(
+                                        ui,
+                                        dot_sz,
+                                        status,
                                         palette.status_color(status),
+                                        general.use_status_symbols,
                                     );
                                 }
                                 let g_mark = if general.show_gender_markers {

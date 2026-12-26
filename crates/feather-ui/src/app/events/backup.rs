@@ -17,7 +17,16 @@ impl FeatherApp {
         });
     }
 
-    pub(in crate::app) fn refresh_backup_inventory(&self) {
+    fn flush_chat_drafts(&mut self) {
+        for tab in &mut self.tabs {
+            if let TabMode::Connected(session) = &mut tab.mode {
+                session.flush_drafts();
+            }
+        }
+    }
+
+    pub(in crate::app) fn refresh_backup_inventory(&mut self) {
+        self.flush_chat_drafts();
         let settings_store = self.settings_store.clone();
         let log_store = self.log_store.clone();
         let backup_dir = self
@@ -40,6 +49,7 @@ impl FeatherApp {
         if self.modals.auto_backup_in_progress {
             return;
         }
+        self.flush_chat_drafts();
         self.modals.auto_backup_in_progress = true;
         if manual {
             self.modals.auto_backup_status = None;
@@ -91,6 +101,7 @@ impl FeatherApp {
         path: PathBuf,
         options: fchat_storage::BackupExportOptions,
     ) {
+        self.flush_chat_drafts();
         self.modals.export_in_progress = true;
         self.modals.export_error = None;
         self.modals.export_report = None;
@@ -199,8 +210,12 @@ impl FeatherApp {
                     if let TabMode::Connected(sess) = &mut tab.mode {
                         sess.char_settings =
                             self.settings_store.load_character(&sess.own_character);
+                        sess.flush_drafts();
+                        sess.reload_drafts();
                     }
                 }
+                self.modals.export_options = None;
+                self.refresh_backup_inventory();
             }
             Err(err) => {
                 self.modals.backup_error = Some(err);
@@ -215,6 +230,7 @@ impl FeatherApp {
     }
 
     pub(super) fn run_backup_import(&mut self, path: PathBuf, options: BackupImportOptions) {
+        self.flush_chat_drafts();
         self.modals.backup_in_progress = true;
         self.modals.backup_error = None;
         self.modals.backup_report = None;

@@ -52,6 +52,13 @@ pub(in crate::app) enum BgResult {
         report_text: String,
         channel: String,
     },
+    PickedHorizonFolder(PathBuf),
+    HorizonScanned {
+        welcome: bool,
+        sources: Result<Vec<fchat_storage::HorizonSource>, String>,
+    },
+    HorizonProgress(usize),
+    HorizonImported(Result<BackupImportReport, String>, GeneralSettings),
     PickedBackupFile(PathBuf),
     PickedLogDir(PathBuf),
     PickedFontFile(PathBuf),
@@ -157,6 +164,14 @@ impl FeatherApp {
                     report_text,
                     channel,
                 } => self.report_submitted(tab_id, log_id, report_text, channel),
+                BgResult::PickedHorizonFolder(path) => self.scan_horizon(Some(path), false),
+                BgResult::HorizonScanned { welcome, sources } => {
+                    self.horizon_scanned(welcome, sources)
+                }
+                BgResult::HorizonProgress(done) => self.modals.horizon.progress = Some(done),
+                BgResult::HorizonImported(result, general) => {
+                    self.horizon_imported(result, general)
+                }
                 BgResult::PickedBackupFile(path) => self.picked_backup_file(path),
                 BgResult::PickedLogDir(path) => {
                     self.modals.custom_log_dir_buf = path.to_string_lossy().into_owned();

@@ -28,19 +28,22 @@ fn launch_error(error: std::io::Error) -> Box<dyn std::error::Error + Send + Syn
 const MAX_VIDEO_FRAMES: usize = 60;
 
 #[cfg(target_os = "windows")]
-pub(super) fn command() -> Command {
+pub(super) fn command() -> std::io::Result<Command> {
+    #[cfg(feature = "portable")]
+    let bundled = Some(crate::portable::helper()?);
+    #[cfg(not(feature = "portable"))]
     let bundled = std::env::current_exe()
         .ok()
         .map(|exe| exe.with_file_name("feather-ffmpeg.exe"))
         .filter(|path| path.is_file());
     let mut command = Command::new(bundled.unwrap_or_else(|| "ffmpeg".into()));
     command.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    command
+    Ok(command)
 }
 
 #[cfg(not(target_os = "windows"))]
-pub(super) fn command() -> Command {
-    Command::new("ffmpeg")
+pub(super) fn command() -> std::io::Result<Command> {
+    Ok(Command::new("ffmpeg"))
 }
 
 /// Decode a looping preview clip from video bytes (MP4/WebM/MOV) via FFmpeg.
@@ -58,7 +61,7 @@ pub(super) async fn decode_video_with_ffmpeg(
         f.flush().await?;
     }
 
-    let output = command()
+    let output = command()?
         .kill_on_drop(true)
         .args([
             "-v",

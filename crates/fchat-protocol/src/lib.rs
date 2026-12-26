@@ -329,3 +329,12 @@ mod tests {
         );
     }
 }
+
+/// Horizon's exact channel conversation key format (`'#' + id.replace(/[^\w- ]/gi, '')`).
+pub fn channel_conv_key(channel_id: &str) -> String {
+    let cleaned: String = channel_id
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-' || *c == ' ')
+        .collect();
+    format!("#{}", cleaned.to_lowercase())
+}

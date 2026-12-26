@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 impl ChatSession {
     /// Poll incoming WebSocket events, tick timers (typing pause, queued channel joins, automated ads).
     pub fn tick(&mut self, general: &GeneralSettings, window_focused: bool) -> bool {
+        self.autosave_drafts();
         let mut changed = false;
 
         // If the window & tab are focused, clear any unread highlight on the currently viewed conversation

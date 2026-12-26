@@ -13,7 +13,7 @@ use fchat_storage::{
 };
 use std::path::PathBuf;
 
-const SETTINGS_CATEGORIES: [(usize, &str); 7] = [
+const SETTINGS_CATEGORIES: &[(usize, &str)] = &[
     (0, "Appearance"),
     (1, "Chat & BBCode"),
     (2, "Notifications & Pings"),
@@ -21,6 +21,8 @@ const SETTINGS_CATEGORIES: [(usize, &str); 7] = [
     (4, "Image Uploader"),
     (5, "Visualiser"),
     (6, "Profile Metadata"),
+    #[cfg(windows)]
+    (7, "Installation"),
 ];
 
 pub fn show_settings(
@@ -69,7 +71,7 @@ pub fn show_settings(
                                 ui.set_min_height(body_h - 16.0);
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 4.0;
-                                    for (idx, label) in SETTINGS_CATEGORIES {
+                                    for &(idx, label) in SETTINGS_CATEGORIES {
                                         let active = modals.settings_tab == idx;
                                         let btn_w = ui.available_width();
                                         let (rect, resp) = ui.allocate_exact_size(
@@ -195,6 +197,10 @@ pub fn show_settings(
                                             ui, general, images, palette, actions,
                                         );
                                     }
+                                    #[cfg(windows)]
+                                    7 => crate::settings::installation::render_installation_tab(
+                                        ui, modals, general, palette, actions,
+                                    ),
                                     _ => {}
                                 }
                             });
@@ -410,6 +416,32 @@ fn render_appearance_tab(
         &mut general.show_gender_markers,
         "Show gender symbols next to names",
     );
+    ui.checkbox(
+        &mut general.use_status_symbols,
+        "Use status symbols instead of colored dots",
+    );
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
+        ui.label(RichText::new("Preview:").small().color(palette.text_muted));
+        for st in crate::status_icon::ALL_STATUSES {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 3.0;
+                crate::status_icon::add_status_indicator(
+                    ui,
+                    12.0,
+                    st,
+                    palette.status_color(st),
+                    general.use_status_symbols,
+                );
+                let lbl = if st == fchat_protocol::Status::Dnd {
+                    "DND"
+                } else {
+                    st.display_name()
+                };
+                ui.label(RichText::new(lbl).small().color(palette.text_muted));
+            });
+        }
+    });
     ui.add_space(6.0);
     ui.separator();
     ui.add_space(4.0);

@@ -63,20 +63,60 @@ pub fn show_status_switcher(
                         if selected { 1.6_f32 } else { 1.0_f32 },
                         if selected { st_col } else { palette.border },
                     );
-                    let btn = ui.add(
-                        egui::Button::new(
-                            RichText::new(format!("{}  {}", status_glyph(st), st.display_name()))
-                                .family(if selected {
-                                    bold_font_family()
-                                } else {
-                                    egui::FontFamily::Proportional
-                                })
-                                .color(if selected { st_col } else { palette.text_primary }),
+                    let btn = if general.use_status_symbols {
+                        let lbl = st.display_name();
+                        let font = egui::FontId::new(
+                            13.0,
+                            if selected {
+                                bold_font_family()
+                            } else {
+                                egui::FontFamily::Proportional
+                            },
+                        );
+                        let text_col = if selected { st_col } else { palette.text_primary };
+                        let galley = ui.painter().layout_no_wrap(lbl.to_string(), font, text_col);
+                        let w = (12.0 + 14.0 + 6.0 + galley.size().x + 12.0).max(92.0);
+                        let (rect, resp) =
+                            ui.allocate_exact_size(Vec2::new(w, 30.0), Sense::click());
+                        ui.painter().rect(
+                            rect,
+                            4.0,
+                            fill,
+                            stroke,
+                            egui::StrokeKind::Inside,
+                        );
+                        let icon_center = egui::pos2(rect.min.x + 16.0, rect.center().y);
+                        crate::status_icon::paint_status_indicator(
+                            ui.painter(),
+                            icon_center,
+                            4.6,
+                            st,
+                            st_col,
+                            None,
+                            true,
+                        );
+                        let text_pos = egui::pos2(
+                            rect.min.x + 28.0,
+                            rect.center().y - galley.size().y * 0.5,
+                        );
+                        ui.painter().galley(text_pos, galley, text_col);
+                        resp
+                    } else {
+                        ui.add(
+                            egui::Button::new(
+                                RichText::new(format!("{}  {}", status_glyph(st), st.display_name()))
+                                    .family(if selected {
+                                        bold_font_family()
+                                    } else {
+                                        egui::FontFamily::Proportional
+                                    })
+                                    .color(if selected { st_col } else { palette.text_primary }),
+                            )
+                            .fill(fill)
+                            .stroke(stroke)
+                            .min_size(Vec2::new(92.0, 30.0)),
                         )
-                        .fill(fill)
-                        .stroke(stroke)
-                        .min_size(Vec2::new(92.0, 30.0)),
-                    );
+                    };
                     if btn.clicked() {
                         modals.status_draft = st;
                     }

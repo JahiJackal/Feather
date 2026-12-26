@@ -59,6 +59,7 @@ impl ChatSession {
                     .copied()
                     .unwrap_or(ChannelMode::Both);
                 let mut conv = Conversation::channel(channel.clone(), title.clone(), saved_mode);
+                self.drafts.restore(&mut conv);
                 // Load last 100 backlog messages
                 if let Ok(backlog) = self
                     .log_store
@@ -130,6 +131,7 @@ impl ChatSession {
         let conv_key = channel_conv_key(&channel);
         if character.eq_ignore_ascii_case(&self.own_character) {
             self.channels.remove(&chan_lower);
+            self.flush_drafts();
             self.channel_convs.retain(|c| c.key != conv_key);
             if self.selected_key == conv_key {
                 self.selected_key = CONSOLE_KEY.to_string();
@@ -338,6 +340,7 @@ impl ChatSession {
         let conv_key = channel_conv_key(channel);
         if target.eq_ignore_ascii_case(&self.own_character) {
             self.channels.remove(&channel.to_lowercase());
+            self.flush_drafts();
             self.channel_convs.retain(|c| c.key != conv_key);
             if self.selected_key == conv_key {
                 self.selected_key = CONSOLE_KEY.to_string();

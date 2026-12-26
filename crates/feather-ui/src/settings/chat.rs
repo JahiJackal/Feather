@@ -15,6 +15,11 @@ pub(crate) fn render_chat_bbcode_tab(
         "Press Enter to send (Shift+Enter for newline)",
     );
     ui.checkbox(
+        &mut general.save_drafts,
+        "Save and restore unfinished messages on this computer",
+    )
+    .on_hover_text("Applies when you next sign in. Drafts are stored locally as plain text, separately for each character and chat. Sending or erasing the text clears its draft.");
+    ui.checkbox(
         &mut general.keep_chat_focus_in_eicon_picker,
         "Keep chat input focused when opening the eicon picker",
     )

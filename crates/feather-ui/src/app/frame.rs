@@ -23,6 +23,10 @@ impl FeatherApp {
         if self.modals.system_fonts.is_empty() {
             self.modals.system_fonts = discover_system_fonts();
         }
+        #[cfg(windows)]
+        {
+            self.modals.windows_install_info = None;
+        }
         self.modals.active = ActiveModal::Settings;
     }
 
@@ -356,6 +360,7 @@ impl FeatherApp {
 
         // Periodic automated backup scheduler (checks once per minute)
         if !self.modals.auto_backup_in_progress
+            && !self.modals.horizon.running()
             && self.last_auto_backup_check.elapsed() >= Duration::from_secs(60)
         {
             self.last_auto_backup_check = Instant::now();

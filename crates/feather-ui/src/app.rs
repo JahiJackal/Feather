@@ -90,7 +90,7 @@ pub struct FeatherApp {
 }
 
 impl FeatherApp {
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(ctx: &egui::Context) -> Self {
         let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
         let data_dir = default_data_dir();
         crate::updater::install::cleanup_old_windows_binary();
@@ -99,7 +99,7 @@ impl FeatherApp {
         crate::spellcheck::sync_dictionaries(
             general.spellcheck_en_us_enabled,
             &general.spellcheck_languages,
-            Some(cc.egui_ctx.clone()),
+            Some(ctx.clone()),
         );
         let log_root = general
             .custom_log_dir
@@ -116,7 +116,7 @@ impl FeatherApp {
             data_dir.clone(),
             rt.handle().clone(),
         ));
-        let (bg_tx, bg_rx) = events::ResultSender::channel(&cc.egui_ctx);
+        let (bg_tx, bg_rx) = events::ResultSender::channel(ctx);
 
         let saved_pw = if general.save_login && !general.account.is_empty() {
             settings_store
@@ -146,15 +146,15 @@ impl FeatherApp {
         };
 
         // Register bundled fonts (including the `bold` family) and theme BEFORE Frame 0 begins
-        let init_font_err = match apply_fonts(&cc.egui_ctx, general.custom_font_path.as_deref()) {
+        let init_font_err = match apply_fonts(ctx, general.custom_font_path.as_deref()) {
             Ok(()) => None,
             Err(e) => {
-                let _ = apply_fonts(&cc.egui_ctx, None);
+                let _ = apply_fonts(ctx, None);
                 Some(e)
             }
         };
         let init_theme_key = (general.theme, (general.font_size * 10.0) as u32);
-        ThemePalette::for_theme(general.theme).apply_to_egui(&cc.egui_ctx, general.font_size);
+        ThemePalette::for_theme(general.theme).apply_to_egui(ctx, general.font_size);
         let init_font_path = general.custom_font_path.clone();
 
         let (cached_eicon_as_of, cached_eicons) =
@@ -195,7 +195,7 @@ impl FeatherApp {
             last_site_counts: None,
             bg_tx,
             bg_rx,
-            egui_ctx: cc.egui_ctx.clone(),
+            egui_ctx: ctx.clone(),
             auto_login_triggered: false,
             last_theme: Some(init_theme_key),
             last_font_path: Some(init_font_path),
@@ -210,6 +210,9 @@ impl FeatherApp {
         };
 
         // Pre-fetch F-List mapping list and sync eicon index automatically in background
+        if fchat_storage::first_feather_launch(app.settings_store.data_dir()) {
+            app.scan_horizon(None, true);
+        }
         app.fetch_mappings();
         app.sync_eicon_index();
         if app.general.check_for_updates {
