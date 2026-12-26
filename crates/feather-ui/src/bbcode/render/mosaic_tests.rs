@@ -43,6 +43,7 @@ fn drag_across_four_icons_and_save_from_context_menu() {
                         revealed_spoilers: &mut Default::default(),
                         scope_id: "mosaic",
                         hover_preview_links: false,
+                        allow_visualiser_embeds: false,
                         inlines: None,
                         underline_users: false,
                         pinned_eicons: &[],

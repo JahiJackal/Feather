@@ -8,6 +8,7 @@ use super::cards::{
     measure_stage_card, paint_stage_card, place_card_avoiding_overlaps, StageObstacle,
 };
 use super::stage::{format_short_imperial, format_short_metric, nice_grid_step_cm};
+use super::ui_options::{StageColors, StageUiOptions};
 use super::volume::{
     format_container_summary, format_count, format_short_volume_imperial,
     format_short_volume_metric, select_volume_unit, VolumeAmount, VolumeStageEntry, VolumeUnit,
@@ -116,31 +117,29 @@ fn build_volume_group(amount: VolumeAmount) -> VolumeGroup {
     }
 }
 
-/// Paint the unified real-world-scale white Volume comparison stage with pyramid-stacked containers.
+/// Paint the unified real-world-scale Volume comparison stage with pyramid-stacked containers.
 pub fn paint_volume_stage(
     painter: &egui::Painter,
     stage_rect: Rect,
     entries: &[VolumeStageEntry],
     selected_idx: Option<usize>,
-    avatar_only_cards: bool,
+    ui_opts: &StageUiOptions,
+    matte_override: Option<Color32>,
 ) -> Vec<Rect> {
-    let white_bg = Color32::from_rgb(252, 252, 253);
-    let grid_col = Color32::from_rgb(224, 228, 235);
-    let axis_col = Color32::from_rgb(130, 138, 150);
-    let ink_col = Color32::from_rgb(18, 20, 26);
-    let sub_ink = Color32::from_rgb(82, 90, 104);
-    let target_accent = Color32::from_rgb(38, 118, 232);
-    let ghost_tint = Color32::from_rgba_unmultiplied(140, 150, 166, 60);
+    let colors = StageColors::resolve(ui_opts.background, matte_override);
 
     painter.rect(
         stage_rect,
-        8.0,
-        white_bg,
-        Stroke::new(1.0_f32, Color32::from_rgb(200, 205, 214)),
+        colors.corner_radius,
+        colors.bg,
+        colors
+            .border
+            .map(|b| Stroke::new(1.0_f32, b))
+            .unwrap_or(Stroke::NONE),
         egui::StrokeKind::Inside,
     );
 
-    let ruler_w = 108.0_f32;
+    let ruler_w = if ui_opts.show_ruler { 108.0_f32 } else { 20.0_f32 };
     let pad_top = 56.0_f32;
     let pad_right = 24.0_f32;
     let legend_h = 24.0_f32;
@@ -197,42 +196,58 @@ pub fn paint_volume_stage(
         let y = ground_y - (cur_cm * px_per_cm) as f32;
         if y >= plot_top - 4.0 && y <= ground_y + 1.0 {
             let is_ground = cur_cm <= 0.0001;
-            painter.line_segment(
-                [Pos2::new(plot_left - 6.0, y), Pos2::new(plot_right, y)],
-                Stroke::new(
-                    if is_ground { 1.6_f32 } else { 1.0_f32 },
-                    if is_ground { ink_col } else { grid_col },
-                ),
-            );
-            let tick_lbl = if is_ground {
-                "0".to_string()
+            let draw_line = if is_ground {
+                ui_opts.show_ground_line
             } else {
-                format!(
-                    "{} / {}",
-                    format_short_metric(cur_cm),
-                    format_short_imperial(cur_cm)
-                )
+                ui_opts.show_grid_lines
             };
-            let g = painter.layout_no_wrap(
-                tick_lbl,
-                egui::FontId::proportional(10.5),
-                if is_ground { ink_col } else { sub_ink },
-            );
-            painter.galley(
-                Pos2::new(
-                    (plot_left - 10.0 - g.size().x).max(stage_rect.min.x + 6.0),
-                    y - g.size().y * 0.5,
-                ),
-                g,
-                sub_ink,
-            );
+            if draw_line {
+                let x0 = if ui_opts.show_ruler {
+                    plot_left - 6.0
+                } else {
+                    plot_left
+                };
+                painter.line_segment(
+                    [Pos2::new(x0, y), Pos2::new(plot_right, y)],
+                    Stroke::new(
+                        if is_ground { 1.6_f32 } else { 1.0_f32 },
+                        if is_ground { colors.ink } else { colors.grid },
+                    ),
+                );
+            }
+            if ui_opts.show_ruler {
+                let tick_lbl = if is_ground {
+                    "0".to_string()
+                } else {
+                    format!(
+                        "{} / {}",
+                        format_short_metric(cur_cm),
+                        format_short_imperial(cur_cm)
+                    )
+                };
+                let g = painter.layout_no_wrap(
+                    tick_lbl,
+                    egui::FontId::proportional(10.5),
+                    if is_ground { colors.ink } else { colors.sub_ink },
+                );
+                painter.galley(
+                    Pos2::new(
+                        (plot_left - 10.0 - g.size().x).max(stage_rect.min.x + 6.0),
+                        y - g.size().y * 0.5,
+                    ),
+                    g,
+                    colors.sub_ink,
+                );
+            }
         }
         cur_cm += step_cm;
     }
-    painter.line_segment(
-        [Pos2::new(plot_left, plot_top), Pos2::new(plot_left, ground_y)],
-        Stroke::new(1.0_f32, axis_col),
-    );
+    if ui_opts.show_ruler {
+        painter.line_segment(
+            [Pos2::new(plot_left, plot_top), Pos2::new(plot_left, ground_y)],
+            Stroke::new(1.0_f32, colors.axis),
+        );
+    }
 
     // Pass 1: paint all container pyramids standing side-by-side on ground_y
     let total_w = measure_total_w(px_per_cm);
@@ -255,9 +270,9 @@ pub fn paint_volume_stage(
         let grp_cx = cur_x + grp_w * 0.5;
         let tex = get_or_rasterize_silhouette(painter.ctx(), grp.unit.svg());
         let fill_tint = if entry.is_target {
-            target_accent
+            colors.target_accent
         } else {
-            ink_col
+            colors.svg_tint
         };
 
         let mut fill_cursor = 0usize;
@@ -276,9 +291,9 @@ pub fn paint_volume_stage(
                 let x = row_left + (c as f32) * (draw_w + ICON_GAP_X_PX);
                 let r = Rect::from_min_size(Pos2::new(x, row_top), Vec2::new(draw_w, draw_h));
                 if fill_ratio <= 0.001 {
-                    painter.image(tex.id(), r, uv, ghost_tint);
+                    painter.image(tex.id(), r, uv, colors.ghost_tint);
                 } else if fill_ratio < 0.995 {
-                    painter.image(tex.id(), r, uv, ghost_tint);
+                    painter.image(tex.id(), r, uv, colors.ghost_tint);
                     let fill_h = (draw_h * fill_ratio).max(2.0);
                     let clip = Rect::from_min_max(Pos2::new(r.min.x, r.max.y - fill_h), r.max);
                     painter.with_clip_rect(clip).image(tex.id(), r, uv, fill_tint);
@@ -314,62 +329,64 @@ pub fn paint_volume_stage(
         .zip(group_bounds.iter())
         .enumerate()
     {
-        let cx = (left_x + right_x) * 0.5;
-        let container_lbl = if let Some(ref mult) = grp.extra_badge {
-            format!("{} ({mult})", format_container_summary(entry.amount))
-        } else {
-            format_container_summary(entry.amount)
-        };
-        let sub = format!(
-            "{container_lbl}  •  {} ({})",
-            format_short_volume_metric(entry.amount),
-            format_short_volume_imperial(entry.amount),
-        );
-        let card = measure_stage_card(
-            painter,
-            &entry.title,
-            &sub,
-            entry.avatar,
-            entry.is_target,
-            avatar_only_cards,
-        );
-        let pref = Pos2::new(cx - card.size.x * 0.5, top_y - card.size.y - 8.0);
-        let (card_rect, _) = place_card_avoiding_overlaps(
-            pref,
-            card.size,
-            card_bounds,
-            stack_rects[idx],
-            &placed_cards,
-            &stack_obstacles,
-        );
-        placed_cards.push(card_rect);
-
-        if card_rect.max.y + 2.0 < top_y {
-            let anchor_x = cx.clamp(
-                card_rect.min.x + 8.0,
-                (card_rect.max.x - 8.0).max(card_rect.min.x + 8.0),
-            );
-            painter.line_segment(
-                [Pos2::new(anchor_x, card_rect.max.y), Pos2::new(cx, top_y - 2.0)],
-                Stroke::new(
-                    1.0_f32,
-                    Color32::from_rgba_unmultiplied(150, 160, 176, 130),
-                ),
-            );
-        }
-        paint_stage_card(painter, card_rect, card);
-
         let stack_rect = stack_rects[idx];
+        let mut hit = stack_rect;
+        if ui_opts.show_cards {
+            let cx = (left_x + right_x) * 0.5;
+            let container_lbl = if let Some(ref mult) = grp.extra_badge {
+                format!("{} ({mult})", format_container_summary(entry.amount))
+            } else {
+                format_container_summary(entry.amount)
+            };
+            let sub = format!(
+                "{container_lbl}  •  {} ({})",
+                format_short_volume_metric(entry.amount),
+                format_short_volume_imperial(entry.amount),
+            );
+            let card = measure_stage_card(
+                painter,
+                &entry.title,
+                &sub,
+                entry.avatar,
+                entry.is_target,
+                ui_opts.avatar_only_cards,
+                colors.dark,
+            );
+            let pref = Pos2::new(cx - card.size.x * 0.5, top_y - card.size.y - 8.0);
+            let (card_rect, _) = place_card_avoiding_overlaps(
+                pref,
+                card.size,
+                card_bounds,
+                stack_rect,
+                &placed_cards,
+                &stack_obstacles,
+            );
+            placed_cards.push(card_rect);
+
+            if card_rect.max.y + 2.0 < top_y {
+                let anchor_x = cx.clamp(
+                    card_rect.min.x + 8.0,
+                    (card_rect.max.x - 8.0).max(card_rect.min.x + 8.0),
+                );
+                painter.line_segment(
+                    [Pos2::new(anchor_x, card_rect.max.y), Pos2::new(cx, top_y - 2.0)],
+                    Stroke::new(1.0_f32, colors.connector),
+                );
+            }
+            paint_stage_card(painter, card_rect, card);
+            hit = hit.union(card_rect);
+        }
+
         if selected_idx == Some(idx) {
             painter.rect(
                 stack_rect.expand(3.0),
                 7.0,
                 Color32::TRANSPARENT,
-                Stroke::new(2.0_f32, target_accent),
+                Stroke::new(2.0_f32, colors.target_accent),
                 egui::StrokeKind::Inside,
             );
         }
-        hit_rects.push(stack_rect.union(card_rect).expand(2.0));
+        hit_rects.push(hit.expand(2.0));
     }
 
     // Bottom container ladder legend
@@ -384,7 +401,11 @@ pub fn paint_volume_stage(
     let galleys: Vec<(std::sync::Arc<egui::Galley>, Color32)> = parts
         .into_iter()
         .map(|(txt, active)| {
-            let col = if active { target_accent } else { sub_ink };
+            let col = if active {
+                colors.target_accent
+            } else {
+                colors.sub_ink
+            };
             let font = if active {
                 egui::FontId::new(10.5, bold_font_family())
             } else {

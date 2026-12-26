@@ -183,9 +183,10 @@ pub fn record_outline_profile(ctx: &egui::Context, tex_id: TextureId, profile: O
 /// Look up the cached `OutlineProfile` for `tex_id`, if available.
 pub fn get_texture_outline(ctx: &egui::Context, tex_id: TextureId) -> Option<OutlineProfile> {
     let cache_id = egui::Id::new(OUTLINE_CACHE_ID);
-    ctx.data(|d| {
-        d.get_temp::<HashMap<TextureId, OutlineProfile>>(cache_id)
-            .and_then(|m| m.get(&tex_id).copied())
+    ctx.data_mut(|d| {
+        d.get_temp_mut_or_default::<HashMap<TextureId, OutlineProfile>>(cache_id)
+            .get(&tex_id)
+            .copied()
     })
 }
 

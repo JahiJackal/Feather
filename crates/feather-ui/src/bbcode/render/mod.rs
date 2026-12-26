@@ -56,6 +56,7 @@ pub struct BBCodeRenderCtx<'a> {
     /// When true (channels, statuses, profiles), hovering any link previews its image/video.
     /// When false (DMs where links are already embedded inline), hovering just shows the URL.
     pub hover_preview_links: bool,
+    pub allow_visualiser_embeds: bool,
     /// Optional profile inline images map for rendering `[img=id]alt[/img]` on character profiles.
     pub inlines: Option<&'a HashMap<String, ProfileInlineImage>>,
     /// Whether `[user]` character mentions are underlined (false on Console, where names are bold only).

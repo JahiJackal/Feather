@@ -13,7 +13,6 @@ pub struct ModalStates {
     pub character: CharacterDialogs,
     // Settings
     pub settings_tab: usize,
-    pub fpm_ui: crate::settings::fpm_tab::FpmSettingsUiState,
     pub hl_words_buf: String,
     pub hl_users_buf: String,
     pub disallowed_tags_buf: String,
@@ -48,7 +47,6 @@ pub struct ModalStates {
     pub existing_backups: Vec<BackupArchiveEntry>,
 
     pub update_checker: crate::updater::UpdateCheckerState,
-    pub vis_preset_draft: crate::visualize_presets::VisualiserPresetDraft,
 }
 
 impl std::ops::Deref for ModalStates {
@@ -94,6 +92,8 @@ pub struct CharacterDialogs {
     pub search_results_filter: String,
     pub search_looking_only: bool,
     pub search_mappings_requested: bool,
+
+    pub fpm_ui: crate::settings::fpm_tab::FpmSettingsUiState,
 
     // Profile viewer
     pub profile_target: String,

@@ -29,6 +29,7 @@ pub enum ActiveModal {
     AdLauncher,
     StatusSwitcher,
     Settings,
+    ProfileMetadata,
     QuickJump,
     CommandHelp,
     EIconPicker,
@@ -204,17 +205,16 @@ pub fn render_modals(
             }
         }
         ActiveModal::Settings => {
-            let own_char = session.as_deref().map(|s| s.own_character.as_str());
-            let own_prof = own_char.and_then(|n| profiles.get(&n.to_lowercase()));
-            crate::settings_modal::show_settings(
-                ctx,
-                modals,
-                general,
-                own_char,
-                own_prof,
-                palette,
-                &mut actions,
-            );
+            crate::settings_modal::show_settings(ctx, modals, general, images, palette, &mut actions);
+        }
+        ActiveModal::ProfileMetadata => {
+            let name = session.as_deref().map(|s| s.own_character.as_str());
+            let key = name.map(str::to_lowercase);
+            let profile = key.as_deref().and_then(|k| profiles.get(k));
+            let loading = key.as_ref().is_some_and(|k| loading_profiles.contains(k));
+            if !modals.fpm_ui.show(ctx, name, profile, loading, images, palette, &mut actions) {
+                modals.active = ActiveModal::Settings;
+            }
         }
         ActiveModal::QuickJump => {
             if let Some(sess) = session {
@@ -344,6 +344,10 @@ fn dismiss_topmost(ctx: &egui::Context, modals: &mut ModalStates) {
         modals.media_lightbox_url = None;
     } else if modals.gallery_lightbox_idx.is_some() {
         modals.gallery_lightbox_idx = None;
+    } else if modals.active == ActiveModal::ProfileMetadata {
+        if !modals.fpm_ui.close_gallery() {
+            modals.active = ActiveModal::Settings;
+        }
     } else if modals.friend_modal.open {
         modals.friend_modal.close();
     } else {
@@ -362,15 +366,16 @@ fn dismiss_topmost(ctx: &egui::Context, modals: &mut ModalStates) {
 }
 
 fn release_unused_media(ctx: &egui::Context, modals: &mut ModalStates) {
-    // Keep Visualiser preset textures unloaded whenever neither the Visualiser nor
-    // Settings → Visualiser is open, so presets consume 0 RAM/VRAM while chatting.
-    let using_visualiser_presets = modals.active == ActiveModal::VisualizeMeasurement
-        || (modals.active == ActiveModal::Settings && modals.settings_tab == 5);
-    if !using_visualiser_presets {
-        crate::visualiser::preset_cache::clear_visualiser_preset_cache(ctx);
-        crate::visualiser::outline::clear_outline_cache(ctx);
+    if modals.active != ActiveModal::VisualizeMeasurement
+        && !(modals.active == ActiveModal::Settings && modals.settings_tab == 5)
+    {
+        crate::visualiser::model::clear_cache(ctx);
     }
+    // Keep Visualiser saved-character textures unloaded whenever the Visualiser is closed,
+    // so remote FPM images consume 0 RAM/VRAM while chatting.
     if modals.active != ActiveModal::VisualizeMeasurement {
+        crate::visualiser::saved_chars::clear_saved_char_cache(ctx);
+        crate::visualiser::outline::clear_outline_cache(ctx);
         modals.visualize.release_loaded_media();
         crate::svg_silhouettes::clear_silhouette_cache(ctx);
     }

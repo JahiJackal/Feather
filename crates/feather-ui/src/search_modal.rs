@@ -681,6 +681,7 @@ fn render_search_results_view(
                                             revealed_spoilers,
                                             scope_id: &scope,
                                             hover_preview_links: true,
+                                            allow_visualiser_embeds: false,
                                             inlines: None,
                                             underline_users: false,
                                             pinned_eicons: &general.pinned_eicons,

@@ -1,12 +1,12 @@
 //! Sidebar controls for `VisualizeMode::Volume` (F-List Cumshot Size tiers, custom volume
 //! entry, and adding/removing side-by-side comparison entries).
 
+use super::VisualizeState;
 use crate::fonts::bold_font_family;
 use crate::theme::ThemePalette;
 use crate::visualiser::volume::{
     format_container_summary, parse_volume_string, CumshotTier, VolumeStageEntry,
 };
-use crate::visualize_modal::VisualizeState;
 use egui::{Color32, RichText, Ui};
 
 pub fn render_volume_sidebar_controls(
@@ -14,12 +14,6 @@ pub fn render_volume_sidebar_controls(
     vis: &mut VisualizeState,
     palette: &ThemePalette,
 ) {
-    ui.checkbox(&mut vis.avatar_only_cards, "Profile Pic Only")
-        .on_hover_text(
-            "Show only the character's profile picture instead of the full measurement card",
-        );
-    ui.add_space(6.0);
-
     ui.label(
         RichText::new("Cumshot Size Tier")
             .family(bold_font_family())
@@ -138,6 +132,7 @@ pub fn render_volume_sidebar_controls(
                     tier_label,
                     amount: amt,
                     is_target: false,
+                    character: false,
                     avatar: None,
                 });
                 vis.volume_draft_label.clear();

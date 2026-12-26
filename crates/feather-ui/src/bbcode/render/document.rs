@@ -86,7 +86,12 @@ impl Item {
             Self::Text(..) | Self::Container(Container::Spoiler { .. }, ..) => false,
             Self::Container(..) => true,
             Self::Widget(node, _) => {
-                matches!(node, BBCodeNode::Hr | BBCodeNode::InlineImage { .. })
+                matches!(
+                    node,
+                    BBCodeNode::Hr
+                        | BBCodeNode::InlineImage { .. }
+                        | BBCodeNode::VisualiserCompare { .. }
+                )
             }
         }
     }

@@ -131,6 +131,7 @@ mod tests {
         dialogs.profile_target = "Alice".into();
         dialogs.visualize.profile_compare = Some(ProfileCompareContext {
             character_name: "Bob".into(),
+            own_character_name: Some("Alice".into()),
             active_mode: ProfileCompareMode::Height,
             target_height: None,
             target_penis: None,

@@ -2,7 +2,8 @@
 //!
 //! Carrier: `[i=fpm1://<payload>][/i]` inside a character's profile description.
 //! Implements sections 3.1–3.5 and 4.1–4.4 of the FPM draft standard, plus Feather's
-//! Visualiser extension keys (`featherheightimg`, `featherpenisimg`, `featherpenissideimg`, `feathercumvol`).
+//! Visualiser extension keys (`featherheightimg`, `featherpenisimg`, `featherpenissideimg`,
+//! `feathercumvol`, `featherfootlen`, `featherskincolor`, `feathernailcolor`).
 
 use crate::types::CharacterColor;
 
@@ -53,6 +54,12 @@ pub struct FpmMetadata {
     pub feather_penis_side_img: Option<String>,
     /// Feather Visualiser extension: custom cumshot output volume (e.g. `300ml`, `2.5L`, `24gal`, `infinite`).
     pub feather_cum_vol: Option<String>,
+    /// Feather Visualiser extension: custom foot length (e.g. `28cm`, `11.5in`, `0.3m`).
+    pub feather_foot_len: Option<String>,
+    /// Feather Visualiser extension: explicit RGB skin color for 3D models (`#rrggbb`).
+    pub feather_skin_color: Option<[u8; 3]>,
+    /// Feather Visualiser extension: explicit RGB nail color for 3D foot models (`#rrggbb`).
+    pub feather_nail_color: Option<[u8; 3]>,
     /// Total valid/candidate FPM records examined.
     pub records_found: usize,
     /// Per-pair trace (accepted and rejected pairs) for Settings self-check diagnostics.
@@ -60,7 +67,7 @@ pub struct FpmMetadata {
 }
 
 /// Input fields for generating a conforming `[i=fpm1://...][/i]` record.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct FpmGeneratorInput {
     pub avatar_url: String,
     pub namecolor: Option<CharacterColor>,
@@ -70,6 +77,31 @@ pub struct FpmGeneratorInput {
     pub feather_penis_img: String,
     pub feather_penis_side_img: String,
     pub feather_cum_vol: String,
+    pub feather_foot_len: String,
+    pub include_skin_color: bool,
+    pub feather_skin_color: [u8; 3],
+    pub include_nail_color: bool,
+    pub feather_nail_color: [u8; 3],
+}
+
+impl Default for FpmGeneratorInput {
+    fn default() -> Self {
+        Self {
+            avatar_url: String::new(),
+            namecolor: None,
+            include_timezone: false,
+            timezone: String::new(),
+            feather_height_img: String::new(),
+            feather_penis_img: String::new(),
+            feather_penis_side_img: String::new(),
+            feather_cum_vol: String::new(),
+            feather_foot_len: String::new(),
+            include_skin_color: false,
+            feather_skin_color: [194, 133, 103],
+            include_nail_color: false,
+            feather_nail_color: [216, 72, 104],
+        }
+    }
 }
 
 fn is_fpm_ws(c: char) -> bool {
@@ -256,6 +288,118 @@ pub fn validate_fpm_volume_value(decoded: &str) -> Result<String, String> {
         _ => return Err(format!("Unsupported volume unit '{unit}'")),
     };
     Ok(format!("{}{canonical_unit}", &low[..i]))
+}
+
+/// Validate a Feather length value (`featherfootlen`), supporting inches (`in`, `"`),
+/// centimeters (`cm`), millimeters (`mm`), meters (`m`), or feet (`ft`).
+/// Returns `(canonical_string, length_in_cm)`.
+pub fn validate_fpm_length_value(decoded: &str) -> Result<(String, f64), String> {
+    let trimmed = decoded.trim();
+    if trimmed.is_empty() || trimmed.len() > 32 {
+        return Err("Expected a length + unit (e.g. 28cm, 11.5in, 0.3m)".into());
+    }
+    let normalized = trimmed.replace(',', ".");
+    let low = normalized.to_ascii_lowercase();
+    let bytes = low.as_bytes();
+    let mut i = 0usize;
+    let mut seen_dot = false;
+    while i < bytes.len() {
+        if bytes[i].is_ascii_digit() {
+            i += 1;
+        } else if bytes[i] == b'.' && !seen_dot {
+            seen_dot = true;
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    if i == 0 {
+        return Err("Expected a positive number + unit (e.g. 28cm, 11.5in, 0.3m)".into());
+    }
+    let num_str = &low[..i];
+    let num: f64 = num_str
+        .parse()
+        .map_err(|_| "Invalid numeric length".to_string())?;
+    if !num.is_finite() || num <= 0.0 {
+        return Err("Length must be greater than zero".into());
+    }
+    let unit = low[i..].trim();
+    let (canonical_unit, factor_cm) = match unit {
+        "in" | "inch" | "inches" | "\"" | "″" => ("in", 2.54),
+        "cm" | "centimeter" | "centimeters" | "centimetre" | "centimetres" => ("cm", 1.0),
+        "mm" | "millimeter" | "millimeters" | "millimetre" | "millimetres" => ("mm", 0.1),
+        "m" | "meter" | "meters" | "metre" | "metres" => ("m", 100.0),
+        "ft" | "foot" | "feet" | "'" | "′" => ("ft", 30.48),
+        "" => return Err("Missing length unit (use in, cm, or m — e.g. 11.5in, 28cm, 0.3m)".into()),
+        _ => return Err(format!("Unsupported length unit '{unit}' (use in, cm, or m)")),
+    };
+    let cm = num * factor_cm;
+    if !cm.is_finite() || cm < 0.5 || cm > 1_000_000.0 {
+        return Err("Length is out of supported range (0.5 cm – 10 km)".into());
+    }
+    Ok((format!("{num_str}{canonical_unit}"), cm))
+}
+
+/// Parse a validated FPM length string (`28cm`, `11.5in`, `0.3m`, etc.) into centimeters.
+pub fn parse_fpm_length_cm(val: &str) -> Option<f64> {
+    validate_fpm_length_value(val).ok().map(|(_, cm)| cm)
+}
+
+/// Format an RGB color as canonical 6-digit lowercase hex (`#rrggbb`).
+pub fn format_fpm_rgb(rgb: [u8; 3]) -> String {
+    format!("#{:02x}{:02x}{:02x}", rgb[0], rgb[1], rgb[2])
+}
+
+/// Validate an RGB color value for Feather FPM color keys (`featherskincolor`, `feathernailcolor`).
+/// Accepts `#rrggbb`, `rrggbb`, `#rgb`, `rgb`, `r,g,b`, or `rgb(r,g,b)`.
+pub fn validate_fpm_rgb_value(decoded: &str) -> Result<[u8; 3], String> {
+    let trimmed = decoded.trim();
+    if trimmed.is_empty() || trimmed.len() > 32 {
+        return Err("Expected an RGB color like #e7b090 or 231,176,144".into());
+    }
+    if let Some(inner) = trimmed
+        .strip_prefix("rgb(")
+        .or_else(|| trimmed.strip_prefix("RGB("))
+        .and_then(|s| s.strip_suffix(')'))
+    {
+        return parse_rgb_csv(inner);
+    }
+    if trimmed.contains(',') {
+        return parse_rgb_csv(trimmed);
+    }
+    let hex = trimmed.strip_prefix('#').unwrap_or(trimmed);
+    match hex.len() {
+        6 => {
+            let r = u8::from_str_radix(&hex[0..2], 16)
+                .map_err(|_| "Invalid hex RGB color (expected #rrggbb)".to_string())?;
+            let g = u8::from_str_radix(&hex[2..4], 16)
+                .map_err(|_| "Invalid hex RGB color (expected #rrggbb)".to_string())?;
+            let b = u8::from_str_radix(&hex[4..6], 16)
+                .map_err(|_| "Invalid hex RGB color (expected #rrggbb)".to_string())?;
+            Ok([r, g, b])
+        }
+        3 => {
+            let expand = |s: &str| -> Result<u8, String> {
+                let v = u8::from_str_radix(s, 16)
+                    .map_err(|_| "Invalid hex RGB color (expected #rrggbb)".to_string())?;
+                Ok((v << 4) | v)
+            };
+            Ok([expand(&hex[0..1])?, expand(&hex[1..2])?, expand(&hex[2..3])?])
+        }
+        _ => Err("Expected hex #rrggbb (e.g. #e7b090) or r,g,b (0–255)".into()),
+    }
+}
+
+fn parse_rgb_csv(s: &str) -> Result<[u8; 3], String> {
+    let parts: Vec<&str> = s.split(',').map(str::trim).collect();
+    if parts.len() != 3 {
+        return Err("Expected 3 comma-separated RGB channels (0–255)".into());
+    }
+    let parse_ch = |p: &str| -> Result<u8, String> {
+        p.parse::<u8>()
+            .map_err(|_| format!("Invalid RGB channel '{p}' (must be 0–255)"))
+    };
+    Ok([parse_ch(parts[0])?, parse_ch(parts[1])?, parse_ch(parts[2])?])
 }
 
 /// Basic syntactic validation of an IANA timezone name (e.g. `America/New_York`, `UTC`, `Etc/GMT+5`).
@@ -547,6 +691,57 @@ fn apply_fpm_pair(meta: &mut FpmMetadata, format: u32, key: &str, decoded: &str)
                 });
             }
         },
+        "featherfootlen" => match validate_fpm_length_value(decoded) {
+            Ok((norm, _)) => {
+                meta.feather_foot_len = Some(norm.clone());
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: norm,
+                    accepted: true,
+                    reason: "Accepted Feather 3D foot length".into(),
+                });
+            }
+            Err(reason) => {
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: decoded.to_string(),
+                    accepted: false,
+                    reason,
+                });
+            }
+        },
+        "featherskincolor" | "feathernailcolor" => match validate_fpm_rgb_value(decoded) {
+            Ok(rgb) => {
+                let is_skin = key == "featherskincolor";
+                if is_skin {
+                    meta.feather_skin_color = Some(rgb);
+                } else {
+                    meta.feather_nail_color = Some(rgb);
+                }
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: format_fpm_rgb(rgb),
+                    accepted: true,
+                    reason: if is_skin {
+                        "Accepted Feather 3D model skin color".into()
+                    } else {
+                        "Accepted Feather 3D foot nail color".into()
+                    },
+                });
+            }
+            Err(reason) => {
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: decoded.to_string(),
+                    accepted: false,
+                    reason,
+                });
+            }
+        },
         _ => {
             meta.diagnostics.push(FpmCandidateDiagnostic {
                 format,
@@ -557,6 +752,11 @@ fn apply_fpm_pair(meta: &mut FpmMetadata, format: u32, key: &str, decoded: &str)
             });
         }
     }
+}
+
+/// Validate a user-entered image address using the same normalization as the generator.
+pub fn validate_fpm_image_input(raw: &str) -> Result<String, String> {
+    validate_fpm_url_value(strip_scheme(raw))
 }
 
 fn strip_scheme(raw: &str) -> &str {
@@ -621,6 +821,26 @@ pub fn generate_fpm1_record(input: &FpmGeneratorInput) -> Result<String, String>
         pairs.push(format!("feathercumvol={}", encode_fpm_value(&norm)));
     }
 
+    let fl = input.feather_foot_len.trim();
+    if !fl.is_empty() {
+        let (norm, _) = validate_fpm_length_value(fl).map_err(|e| format!("Foot Length: {e}"))?;
+        pairs.push(format!("featherfootlen={}", encode_fpm_value(&norm)));
+    }
+
+    if input.include_skin_color {
+        pairs.push(format!(
+            "featherskincolor={}",
+            format_fpm_rgb(input.feather_skin_color)
+        ));
+    }
+
+    if input.include_nail_color {
+        pairs.push(format!(
+            "feathernailcolor={}",
+            format_fpm_rgb(input.feather_nail_color)
+        ));
+    }
+
     if pairs.is_empty() {
         return Err("Fill in at least one field to generate FPM BBCode.".into());
     }
@@ -641,7 +861,7 @@ mod tests {
 
     #[test]
     fn parses_spec_examples_and_feather_extensions() {
-        let desc = "Hello!\n[i=fpm1://avatar=static.f-list.net/images/charimage/44262665.png;namecolor=cyan;timezone=America/New_York;featherheightimg=iili.io/height.png;featherpenisimg=jahi.b-cdn.net/pic.png;featherpenissideimg=jahi.b-cdn.net/side.png;feathercumvol=2.5L][/i]";
+        let desc = "Hello!\n[i=fpm1://avatar=static.f-list.net/images/charimage/44262665.png;namecolor=cyan;timezone=America/New_York;featherheightimg=iili.io/height.png;featherpenisimg=jahi.b-cdn.net/pic.png;featherpenissideimg=jahi.b-cdn.net/side.png;feathercumvol=2.5L;featherfootlen=11.5in;featherskincolor=#e7b090;feathernailcolor=216,72,104][/i]";
         let m = parse_fpm_metadata(desc);
         assert_eq!(
             m.avatar.as_deref(),
@@ -662,6 +882,12 @@ mod tests {
             Some("https://jahi.b-cdn.net/side.png")
         );
         assert_eq!(m.feather_cum_vol.as_deref(), Some("2.5L"));
+        assert_eq!(m.feather_foot_len.as_deref(), Some("11.5in"));
+        assert!((parse_fpm_length_cm("11.5in").unwrap() - 29.21).abs() < 0.01);
+        assert!((parse_fpm_length_cm("0.35 m").unwrap() - 35.0).abs() < 0.01);
+        assert!((parse_fpm_length_cm("28cm").unwrap() - 28.0).abs() < 0.01);
+        assert_eq!(m.feather_skin_color, Some([0xe7, 0xb0, 0x90]));
+        assert_eq!(m.feather_nail_color, Some([216, 72, 104]));
     }
 
     #[test]
@@ -704,6 +930,11 @@ mod tests {
             feather_penis_img: "https://iili.io/ref.png".into(),
             feather_penis_side_img: "https://iili.io/side.png".into(),
             feather_cum_vol: "2.5L".into(),
+            feather_foot_len: "10.5\"".into(),
+            include_skin_color: true,
+            feather_skin_color: [164, 100, 75],
+            include_nail_color: true,
+            feather_nail_color: [30, 30, 35],
         })
         .unwrap();
         assert!(bbcode.starts_with("[i=fpm1://"));
@@ -728,5 +959,8 @@ mod tests {
             Some("https://iili.io/side.png")
         );
         assert_eq!(parsed.feather_cum_vol.as_deref(), Some("2.5L"));
+        assert_eq!(parsed.feather_foot_len.as_deref(), Some("10.5in"));
+        assert_eq!(parsed.feather_skin_color, Some([164, 100, 75]));
+        assert_eq!(parsed.feather_nail_color, Some([30, 30, 35]));
     }
 }

@@ -59,6 +59,7 @@ fn with_renderer(test: impl FnOnce(&egui::Context, &mut BBCodeRenderCtx<'_>)) {
         revealed_spoilers: &mut HashSet::new(),
         scope_id: "test",
         hover_preview_links: false,
+        allow_visualiser_embeds: false,
         inlines: None,
         underline_users: false,
         pinned_eicons: &[],
@@ -274,5 +275,156 @@ fn short_revealed_spoiler_stays_inline_with_surrounding_text() {
                 }
             });
         });
+    });
+}
+
+#[test]
+fn visualiser_respects_chat_media_policy_and_narrow_columns() {
+    use crate::visualiser::{share::encode_visualiser_bbcode, VisualizeState};
+    let bb = encode_visualiser_bbcode(&VisualizeState::default(), &Default::default());
+    let nodes = BBCodeParser::chat().parse(&bb);
+    with_renderer(|ctx, rctx| {
+        for (width, allowed, preview) in [
+            (460., false, false),
+            (460., true, true),
+            (230., true, false),
+        ] {
+            rctx.allow_visualiser_embeds = allowed;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(width, 600.),
+                )),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    let bounds = ui.available_rect_before_wrap();
+                    let response = ui
+                        .vertical(|ui| {
+                            render_bbcode(ui, &nodes, rctx);
+                        })
+                        .response;
+                    assert_eq!(
+                        response.rect.height() > 150.,
+                        preview,
+                        "{:?}",
+                        ui.min_rect()
+                    );
+                    assert!(response.rect.right() <= bounds.right() + 1.);
+                });
+            });
+        }
+    });
+}
+
+#[test]
+fn visualiser_capture_ignores_other_requests_and_recovers_after_timeout_or_resize() {
+    use crate::visualiser::{capture::ShareCapturePhase, comparison::Comparison, VisualizeState};
+    let general = fchat_storage::GeneralSettings::default();
+    with_renderer(|ctx, rctx| {
+        let mut vis = VisualizeState::default();
+        let mut frame = |vis: &mut VisualizeState, time: f64, width: f32| {
+            let mut input = egui::RawInput::default();
+            input.events.push(egui::Event::Screenshot {
+                viewport_id: egui::ViewportId::ROOT,
+                user_data: egui::UserData::new(()),
+                image: std::sync::Arc::new(egui::ColorImage::new([0, 0], egui::Color32::BLACK)),
+            });
+            let _ = ctx.run(input, |ctx| {
+                let painter = ctx.layer_painter(egui::LayerId::background());
+                let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(width, 480.));
+                vis.capture_frame(&painter, rect, time, &general, |state| {
+                    Comparison::for_inline(state).prepare(ctx, rctx.images, Some(state), None)
+                });
+            });
+        };
+        vis.share_capture = ShareCapturePhase::DelayFirst;
+        frame(&mut vis, 0., 640.);
+        frame(&mut vis, 1., 640.);
+        assert!(vis.is_capturing());
+        frame(&mut vis, 5., 640.);
+        assert!(!vis.is_capturing());
+        assert!(vis.share_status.as_ref().unwrap().0.contains("timed out"));
+        vis.share_capture = ShareCapturePhase::DelayFirst;
+        frame(&mut vis, 6., 640.);
+        frame(&mut vis, 7., 630.);
+        assert!(!vis.is_capturing());
+        assert!(vis.share_status.as_ref().unwrap().0.contains("changed"));
+    });
+}
+
+#[test]
+fn visualiser_model_is_drawn_in_every_stage_layout() {
+    use crate::visualiser::{
+        comparison::Comparison, stage::StageLayoutMode, TargetShape, VisualizeState,
+    };
+    with_renderer(|ctx, rctx| {
+        let general = fchat_storage::GeneralSettings::default();
+        use crate::visualiser::model::{tones, Model};
+        let model = Model::new(ctx, 20., Some(5.), false, tones(&general));
+        let linked = ctx.load_texture(
+            "linked figure",
+            egui::ColorImage::new([2, 4], egui::Color32::WHITE),
+            egui::TextureOptions::LINEAR,
+        );
+        let mut vis = VisualizeState::default();
+        vis.open_for(
+            "20 cm".into(),
+            20.,
+            Some(5.),
+            None,
+            Some(TargetShape::Phallic),
+            None,
+        );
+        vis.clear_references();
+        vis.ui_options.show_cards = false;
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(720., 540.));
+        for &layout in StageLayoutMode::ALL {
+            vis.penis_layout = layout;
+            for (has_image, use_image) in [(false, false), (true, true), (true, false)] {
+                vis.remote_image_url = has_image.then(|| "https://example.org/front".into());
+                vis.use_remote_image = use_image;
+                vis.remote_image_state = if has_image {
+                    crate::visualiser::RemoteImageState::Ready {
+                        texture: linked.clone(),
+                        aspect: 0.5,
+                    }
+                } else {
+                    crate::visualiser::RemoteImageState::None
+                };
+                let out = ctx.run(Default::default(), |ctx| {
+                    let stage = Comparison::for_dialog(&vis, &general).prepare(
+                        ctx,
+                        rctx.images,
+                        Some(&vis),
+                        None,
+                    );
+                    let hits = stage.paint(
+                        &ctx.layer_painter(egui::LayerId::background()),
+                        rect,
+                        None,
+                        None,
+                    );
+                    assert_eq!(hits.len(), 1);
+                });
+                let projected = out.shapes.iter().find_map(|shape| match &shape.shape {
+                    egui::Shape::Mesh(mesh) if mesh.texture_id == model.texture().id() => {
+                        Some(mesh.calc_bounds())
+                    }
+                    _ => None,
+                });
+                assert_eq!(projected.is_some(), !use_image);
+                assert_eq!(out.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Mesh(mesh) if mesh.texture_id==linked.id())),use_image);
+                if let Some(bounds) = projected {
+                    let ratio = if layout == StageLayoutMode::Vertical {
+                        bounds.width() / bounds.height()
+                    } else {
+                        bounds.height() / bounds.width()
+                    };
+                    assert!((ratio - 0.25 * 0.08251998 / 0.063966106).abs() < 0.001);
+                }
+            }
+        }
     });
 }

@@ -1,0 +1,448 @@
+use crate::profile::measurements::{ProfileCompareContext, ProfileCompareMode as Mode};
+use crate::visualiser::{
+    capture::ShareCapturePhase,
+    references::{RefObjectKind, TargetShape},
+    saved_chars::{saved_character_from_entries, CharacterViewKind},
+    sidebar::{CustomStageInput, NewInputDraft},
+    stage::{StageLayoutMode, VisualizeMode},
+    ui_options::StageUiOptions,
+    volume::{format_short_volume_metric, CumshotTier, VolumeAmount, VolumeStageEntry},
+};
+use crate::visualize_presets::DownloadedRemotePreset;
+use egui::TextureHandle;
+use fchat_storage::SavedVisualiserCharacter;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::Receiver;
+
+/// Stable identity for an item currently shown on the stage, used for selection/edit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ItemRef {
+    Target,
+    Input(usize),
+    SavedChar(String),
+    Builtin(RefObjectKind),
+}
+
+pub enum RemoteImageState {
+    None,
+    Loading(Receiver<Result<DownloadedRemotePreset, String>>),
+    Ready { texture: TextureHandle, aspect: f32 },
+    Error(String),
+}
+
+impl RemoteImageState {
+    pub(super) fn ready(&self) -> Option<(TextureHandle, f32)> {
+        match self {
+            Self::Ready { texture, aspect } => Some((texture.clone(), *aspect)),
+            _ => None,
+        }
+    }
+    pub(crate) fn poll(&mut self, ctx: &egui::Context, url: &str) {
+        use egui::TextureOptions;
+        if matches!(self, Self::None) {
+            *self = Self::Loading(crate::visualize_presets::spawn_remote_preset_fetch(
+                url.to_owned(),
+                ctx.clone(),
+            ));
+        }
+        let Self::Loading(rx) = self else { return };
+        *self = match rx.try_recv() {
+            Ok(Ok(dl)) => {
+                let aspect = dl.image.size[0].max(1) as f32 / dl.image.size[1].max(1) as f32;
+                let outline =
+                    crate::visualiser::outline::OutlineProfile::from_color_image(&dl.image);
+                let texture = ctx.load_texture(
+                    format!("vis_remote_{url}"),
+                    dl.image,
+                    TextureOptions::LINEAR,
+                );
+                crate::visualiser::outline::record_outline_profile(ctx, texture.id(), outline);
+                RemoteImageState::Ready { texture, aspect }
+            }
+            Ok(Err(err)) => RemoteImageState::Error(err),
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(80));
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                RemoteImageState::Error("Image download cancelled.".into())
+            }
+        };
+    }
+}
+
+pub struct VisualizeState {
+    pub label: String,
+    pub subject: Option<String>,
+    pub target_cm: f64,
+    /// Optional explicit real-world width/diameter in cm (e.g. Penis Length × Diameter compare).
+    pub target_width_cm: Option<f64>,
+    /// Comparison axis (length vs weight).
+    pub mode: VisualizeMode,
+    /// Layout orientation used in Penis comparison mode.
+    pub penis_layout: StageLayoutMode,
+    /// Visualiser canvas appearance, card display, and grid element toggles.
+    pub ui_options: StageUiOptions,
+    /// Target weight in kg for the Weight comparison tab.
+    pub target_kg: f64,
+    /// Target volume & tier label for the Volume comparison tab.
+    pub target_volume: VolumeAmount,
+    pub target_volume_tier: String,
+    pub volume_custom_str: String,
+    pub volume_inputs: Vec<VolumeStageEntry>,
+    pub volume_draft_label: String,
+    pub volume_draft_value: String,
+    pub target_shape: TargetShape,
+    /// Active anatomical view (`Person` / `Penis` / `PenisSide`) of the target figure.
+    pub target_view: CharacterViewKind,
+    /// Full character profile measurements for the target (for Save Character & click-to-switch).
+    pub target_character_data: Option<SavedVisualiserCharacter>,
+    /// When opened from a `[url=...]Visualiser: <size>[/url]` link, holds the remote image URL.
+    pub remote_image_url: Option<String>,
+    pub front_image_url: Option<String>,
+    pub side_image_url: Option<String>,
+    pub use_remote_image: bool,
+    pub remote_image_state: RemoteImageState,
+    pub selected_refs: HashSet<RefObjectKind>,
+    /// Names of saved characters currently checked for comparison on the stage.
+    pub selected_saved_chars: HashSet<String>,
+    /// Per-saved-character view override (`Person` / `Penis` / `PenisSide`).
+    pub saved_char_models: HashSet<String>,
+    pub saved_char_views: HashMap<String, CharacterViewKind>,
+    /// Ad-hoc comparison inputs added via the collapsible "Add Input" sidebar menu.
+    pub custom_inputs: Vec<CustomStageInput>,
+    pub new_input_draft: NewInputDraft,
+    /// When opened from a character profile's Compare flow, allows switching between Height & Penis.
+    pub profile_compare: Option<ProfileCompareContext>,
+    pub share_capture: ShareCapturePhase,
+    pub share_menu_open: bool,
+    pub share_upload_rx: Option<Receiver<Result<String, String>>>,
+
+    /// `(message, is_error, expiry_time_secs)`
+    pub share_status: Option<(String, bool, f64)>,
+    /// Whether the Visualiser has been opened/initialized at least once this session.
+    /// When `true`, clicking the top-bar Visualiser button resumes the current stage as-is.
+    pub initialized: bool,
+    /// Whether the floating controls panel is expanded over the stage.
+    pub sidebar_open: bool,
+    /// Currently selected stage figure (for inline edit / view switching / reorder).
+    pub selected: Option<ItemRef>,
+}
+
+impl Default for VisualizeState {
+    fn default() -> Self {
+        let mut s = Self {
+            label: "5'10\"".to_string(),
+            subject: None,
+            target_cm: 177.8,
+            target_width_cm: None,
+            mode: VisualizeMode::Length,
+            penis_layout: StageLayoutMode::Vertical,
+
+            ui_options: StageUiOptions::default(),
+            target_kg: super::views::DEFAULT_KG,
+            target_volume: CumshotTier::Unrealistic.volume(),
+            target_volume_tier: CumshotTier::Unrealistic.label().to_string(),
+            volume_custom_str: "300ml".to_string(),
+            volume_inputs: Vec::new(),
+            volume_draft_label: String::new(),
+            volume_draft_value: "2L".to_string(),
+            target_shape: TargetShape::Male,
+            target_view: CharacterViewKind::Person,
+            target_character_data: None,
+            remote_image_url: None,
+            front_image_url: None,
+            side_image_url: None,
+            use_remote_image: false,
+            remote_image_state: RemoteImageState::None,
+            selected_refs: HashSet::new(),
+            selected_saved_chars: HashSet::new(),
+            saved_char_models: HashSet::new(),
+            saved_char_views: HashMap::new(),
+            custom_inputs: Vec::new(),
+            new_input_draft: NewInputDraft::default(),
+            profile_compare: None,
+            share_capture: ShareCapturePhase::Idle,
+            share_menu_open: false,
+            share_upload_rx: None,
+
+            share_status: None,
+            initialized: false,
+            sidebar_open: false,
+            selected: None,
+        };
+        s.apply_smart_defaults();
+        s
+    }
+}
+
+impl VisualizeState {
+    pub fn open_for(
+        &mut self,
+        label: String,
+        cm: f64,
+        width_cm: Option<f64>,
+        subject: Option<String>,
+        preferred_shape: Option<TargetShape>,
+        image_url: Option<String>,
+    ) {
+        let mut ui_options = self.ui_options;
+        ui_options.snapshot_background_locked = false;
+        *self = Self {
+            ui_options,
+            penis_layout: self.penis_layout,
+            ..Self::default()
+        };
+        self.label = label;
+        self.subject = subject.filter(|s| !s.trim().is_empty());
+        self.target_cm = cm.max(0.5);
+        self.target_width_cm = width_cm.filter(|w| *w > 0.1);
+        self.mode = VisualizeMode::Length;
+        self.remote_image_url = image_url.filter(|u| !u.trim().is_empty());
+        self.front_image_url = self.remote_image_url.clone();
+        self.use_remote_image = self.remote_image_url.is_some();
+        self.apply_defaults_for_shape(preferred_shape);
+        self.target_view = CharacterViewKind::for_shape(self.target_shape, false);
+        self.sync_penis_weights();
+        self.initialized = true;
+    }
+
+    /// Open the Visualiser with a character's full profile comparison context (Height &/or Penis)
+    /// and the user's own character data ready for live dropdown switching.
+    pub fn open_profile_compare(&mut self, ctx: ProfileCompareContext) {
+        let mode = ctx.active_mode;
+        self.load_profile(ctx, mode);
+    }
+
+    /// Switch the active profile comparison mode (`Height`, `Penis`, or `Volume`) in-place,
+    /// updating both the target character's measurement and the automatic `"You"` entry.
+    pub fn apply_profile_compare_mode(&mut self, mode: Mode) {
+        if mode == Mode::Volume {
+            self.switch_mode(VisualizeMode::Volume);
+        } else if let Some(pc) = self.profile_compare.take() {
+            self.load_profile(pc, mode);
+        }
+    }
+
+    fn load_profile(&mut self, mut pc: ProfileCompareContext, mode: Mode) {
+        let target_char_snapshot = saved_character_from_entries(
+            pc.character_name.clone(),
+            pc.target_height.as_ref(),
+            pc.target_penis.as_ref(),
+            pc.target_volume.as_ref(),
+        );
+        let own_label = pc
+            .own_character_name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let own_char_snapshot = saved_character_from_entries(
+            own_label.unwrap_or("You").to_string(),
+            pc.own_height.as_ref(),
+            pc.own_penis.as_ref(),
+            pc.own_volume.as_ref(),
+        );
+        let base = match mode {
+            Mode::Height => pc.target_height.as_ref(),
+            Mode::Penis => pc.target_penis.as_ref(),
+            Mode::Volume => pc.target_height.as_ref().or(pc.target_penis.as_ref()),
+        };
+        if let Some(entry) = base {
+            let prop = if entry.shape == TargetShape::Phallic {
+                "Penis"
+            } else {
+                "Height"
+            };
+            self.open_for(
+                entry.label.clone(),
+                entry.cm,
+                entry.width_cm,
+                Some(format!("{}'s {prop}", pc.character_name)),
+                Some(entry.shape),
+                entry.image_url.clone(),
+            );
+            self.side_image_url = entry
+                .side_image_url
+                .clone()
+                .filter(|u| !u.trim().is_empty());
+            if let Some(you) = CustomStageInput::from_character(own_char_snapshot, self.target_view)
+            {
+                self.custom_inputs.push(you);
+            }
+        } else {
+            let mut ui_options = self.ui_options;
+            ui_options.snapshot_background_locked = false;
+            *self = Self {
+                ui_options,
+                penis_layout: self.penis_layout,
+                ..Self::default()
+            };
+            self.subject = Some(pc.character_name.clone());
+        }
+        self.target_character_data = Some(target_char_snapshot);
+        if let Some(vol) = &pc.target_volume {
+            self.target_volume = vol.amount;
+            self.target_volume_tier = vol.tier_label.clone();
+            self.volume_custom_str = format_short_volume_metric(vol.amount);
+            if let Some(own) = &pc.own_volume {
+                self.volume_inputs.push(VolumeStageEntry {
+                    title: own_label.unwrap_or("You").to_string(),
+                    tier_label: own.tier_label.clone(),
+                    amount: own.amount,
+                    is_target: false,
+                    avatar: None,
+                    character: own_label.is_some(),
+                });
+            }
+        }
+        pc.active_mode = mode;
+        self.profile_compare = Some(pc);
+        if mode == Mode::Volume {
+            self.mode = VisualizeMode::Volume;
+        }
+        self.initialized = true;
+    }
+
+    pub fn switch_mode(&mut self, mode: VisualizeMode) {
+        self.selected = None;
+        self.mode = mode;
+        self.sync_profile_mode();
+        if mode == VisualizeMode::Weight {
+            self.sync_penis_weights();
+        }
+    }
+
+    pub(super) fn sync_profile_mode(&mut self) {
+        if let Some(pc) = &mut self.profile_compare {
+            pc.active_mode = if self.mode == VisualizeMode::Volume && pc.target_volume.is_some() {
+                Mode::Volume
+            } else if self.target_view.is_penis() {
+                Mode::Penis
+            } else {
+                Mode::Height
+            };
+        }
+    }
+
+    pub fn remove_input(&mut self, idx: usize) {
+        if idx >= self.custom_inputs.len() {
+            return;
+        }
+        self.custom_inputs.remove(idx);
+        if let Some(ItemRef::Input(selected)) = &mut self.selected {
+            if *selected == idx {
+                self.selected = None;
+            } else if *selected > idx {
+                *selected -= 1;
+            }
+        }
+    }
+
+    pub fn release_loaded_media(&mut self) {
+        self.share_capture = ShareCapturePhase::Idle;
+        self.remote_image_state = RemoteImageState::None;
+        for inp in &mut self.custom_inputs {
+            inp.remote_state = RemoteImageState::None;
+        }
+    }
+}
+
+pub(crate) fn volume_display_subject(vis: &VisualizeState) -> Option<String> {
+    if let Some(pc) = &vis.profile_compare {
+        return Some(format!("{}'s Cumshot", pc.character_name));
+    }
+    vis.subject.as_deref().map(|s| {
+        if let Some((owner, _)) = s.split_once("'s ") {
+            format!("{owner}'s Cumshot")
+        } else {
+            s.to_string()
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile::measurements::{ProfileCompareEntry, ProfileVolumeEntry};
+
+    #[test]
+    fn switching_to_person_restores_body_measurements_before_weight() {
+        let entry = |cm, shape| ProfileCompareEntry {
+            skin_tone: None,
+            nail_color: None,
+            foot_length_cm: None,
+            foot_label: None,
+            cm,
+            shape,
+            label: format!("{cm} cm"),
+            width_cm: None,
+            image_url: None,
+            side_image_url: None,
+        };
+        let mut vis = VisualizeState::default();
+        vis.open_profile_compare(ProfileCompareContext {
+            character_name: "A".into(),
+            own_character_name: Some("SelfChar".into()),
+            active_mode: Mode::Penis,
+            target_height: Some(entry(180., TargetShape::Male)),
+            target_penis: Some(entry(20., TargetShape::Phallic)),
+            own_height: Some(entry(150., TargetShape::Female)),
+            own_penis: Some(entry(25., TargetShape::Phallic)),
+            target_volume: None,
+            own_volume: None,
+        });
+        vis.set_penis_side_view(true);
+        vis.set_input_view(0, CharacterViewKind::Penis);
+        assert_eq!(vis.target_view, CharacterViewKind::PenisSide);
+        assert_eq!(vis.custom_inputs[0].view_kind, CharacterViewKind::Penis);
+        vis.set_target_view(
+            CharacterViewKind::Person,
+            vis.target_character_data.clone().unwrap(),
+        );
+        vis.set_input_view(0, CharacterViewKind::Person);
+        vis.switch_mode(VisualizeMode::Weight);
+        assert_eq!(
+            vis.profile_compare.as_ref().unwrap().active_mode,
+            Mode::Height
+        );
+        assert_eq!(vis.target_cm, 180.);
+        assert_eq!(vis.target_kg, super::super::views::DEFAULT_KG);
+        assert_eq!(vis.custom_inputs[0].weight_kg, 0.);
+    }
+
+    #[test]
+    fn opening_volume_only_profile_resets_both_axes() {
+        let mut vis = VisualizeState::default();
+        vis.open_for(
+            "old".into(),
+            124.,
+            None,
+            None,
+            None,
+            Some("https://example.org/old".into()),
+        );
+        vis.selected_saved_chars.insert("old".into());
+        vis.open_profile_compare(ProfileCompareContext {
+            character_name: "New".into(),
+            own_character_name: None,
+            active_mode: Mode::Volume,
+            target_height: None,
+            target_penis: None,
+            own_height: None,
+            own_penis: None,
+            target_volume: Some(ProfileVolumeEntry {
+                tier_label: "custom".into(),
+                amount: VolumeAmount::Liters(1.),
+            }),
+            own_volume: None,
+        });
+        assert!(vis.remote_image_url.is_none() && vis.selected_saved_chars.is_empty());
+        assert_eq!(vis.target_volume, VolumeAmount::Liters(1.));
+        assert_eq!(
+            volume_display_subject(&vis).as_deref(),
+            Some("New's Cumshot")
+        );
+        vis.open_for("next".into(), 150., None, None, None, None);
+        assert_eq!(vis.target_volume, VisualizeState::default().target_volume);
+    }
+}

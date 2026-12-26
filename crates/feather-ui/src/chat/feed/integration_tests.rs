@@ -83,3 +83,281 @@ fn warm_feed_only_requests_nearby_eicons_in_both_layouts() {
         }
     }
 }
+
+fn extract_visible_messages(out: &egui::FullOutput) -> Vec<(String, i32)> {
+    let mut visible = Vec::new();
+    for clipped in &out.shapes {
+        if let egui::Shape::Text(t) = &clipped.shape {
+            let txt = t.galley.text();
+            if txt.starts_with("Message ")
+                && clipped
+                    .clip_rect
+                    .intersects(egui::Rect::from_min_size(t.pos, t.galley.size()))
+            {
+                visible.push((
+                    txt.split_whitespace().nth(1).unwrap_or("?").to_string(),
+                    t.pos.y.round() as i32,
+                ));
+            }
+        }
+    }
+    visible
+}
+
+fn make_feed_test_env() -> (
+    egui::Context,
+    tokio::runtime::Runtime,
+    std::path::PathBuf,
+    ImageCache,
+    ChatSession,
+) {
+    let ctx = egui::Context::default();
+    crate::fonts::apply_fonts(&ctx, None).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let images = ImageCache::new(reqwest::Client::new(), rt.handle().clone(), dir.clone());
+    let sess = ChatSession::new(
+        String::new(),
+        String::new(),
+        "Alice".into(),
+        String::new(),
+        LogStore::new(&dir),
+        SettingsStore::new(&dir),
+        GlobalAdCoordinator::new(),
+        SharedServerState::new(),
+    );
+    (ctx, rt, dir, images, sess)
+}
+
+#[test]
+fn cold_open_and_switch_back_settle_on_first_frame_with_pictures() {
+    let (ctx, _rt, _dir, mut images, mut sess) = make_feed_test_env();
+    let mut conv = Conversation::private("Bob");
+    for i in 1..=40 {
+        let text = if i % 5 == 0 {
+            format!("Message {i} with picture https://i.imgur.com/pic{i}.png")
+        } else {
+            format!("Message {i} with some conversation text to fill up the feed.")
+        };
+        conv.push_message(ChatMessage::new(
+            i,
+            LogMessageType::Message,
+            if i % 2 == 0 { "Bob" } else { "Alice" },
+            text,
+            i % 2 != 0,
+        ));
+    }
+    for i in (5..=40).step_by(5) {
+        images.insert_test_texture(&ctx, &format!("https://i.imgur.com/pic{i}.png"), [800, 600]);
+    }
+    let bob_key = conv.key.clone();
+    sess.selected_key = bob_key.clone();
+    sess.private_convs.push(conv);
+
+    let mut conv_c = Conversation::private("Carol");
+    conv_c.push_message(ChatMessage::new(
+        1000,
+        LogMessageType::Message,
+        "Carol",
+        "Hi!",
+        false,
+    ));
+    let carol_key = conv_c.key.clone();
+    sess.private_convs.push(conv_c);
+
+    let mut cache = FeedCache::default();
+    let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
+    let settings = GeneralSettings {
+        layout_mode: ChatLayoutMode::Modern,
+        message_grouping: true,
+        show_avatars: true,
+        media_embed_policy: fchat_storage::MediaEmbedPolicy::Always,
+        ..Default::default()
+    };
+
+    let run_frame = |time: f64,
+                         sess: &ChatSession,
+                         cache: &mut FeedCache,
+                         images: &mut ImageCache|
+     -> (usize, Vec<(String, i32)>) {
+        let mut passes = 0usize;
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(900., 640.),
+                )),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ctx| {
+                passes += 1;
+                images.poll(ctx);
+                cache.begin_view(&sess.own_character, &sess.selected_key, &settings);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    show(
+                        ui,
+                        cache,
+                        sess,
+                        &settings,
+                        &palette,
+                        images,
+                        500.,
+                        "",
+                        false,
+                        &mut HashSet::new(),
+                        &mut HashSet::new(),
+                        &mut HashSet::new(),
+                        &mut vec![],
+                    );
+                });
+            },
+        );
+        (passes, extract_visible_messages(&out))
+    };
+
+    // 1. Cold open: Frame 0 must already paint the bottom messages (zero Frame 0 -> Frame 1 jump).
+    let (_, f0) = run_frame(0.0, &sess, &mut cache, &mut images);
+    let (_, f1) = run_frame(0.016, &sess, &mut cache, &mut images);
+    let (_, f2) = run_frame(0.032, &sess, &mut cache, &mut images);
+    assert!(
+        f0.iter().any(|(id, _)| id == "40"),
+        "cold open frame 0 should already show newest message 40, got {f0:?}"
+    );
+    assert_eq!(f0, f1, "frame 0 must match frame 1 with zero jump");
+    assert_eq!(f1, f2);
+
+    // 2. Switch away to Carol and back to Bob with NO new messages -> 1 pass, warm LRU cache!
+    sess.selected_key = carol_key.clone();
+    let _ = run_frame(0.10, &sess, &mut cache, &mut images);
+    sess.selected_key = bob_key.clone();
+    let (back_passes, back_f0) = run_frame(0.12, &sess, &mut cache, &mut images);
+    assert_eq!(back_passes, 1, "warm switch-back should settle in 1 pass");
+    assert_eq!(back_f0, f1);
+    assert!(
+        cache.groups.iter().all(|g| g.height.is_some()),
+        "LRU FeedCache should retain all measured group heights across switch"
+    );
+
+    // 3. Switch away, receive a new message with a picture, switch back -> settles on Frame 0!
+    sess.selected_key = carol_key;
+    let _ = run_frame(0.20, &sess, &mut cache, &mut images);
+    sess.private_convs[0].push_message(ChatMessage::new(
+        41,
+        LogMessageType::Message,
+        "Bob",
+        "Message 41 new while away https://i.imgur.com/pic41.png",
+        false,
+    ));
+    images.insert_test_texture(&ctx, "https://i.imgur.com/pic41.png", [800, 600]);
+    sess.selected_key = bob_key;
+    let (_, new_f0) = run_frame(0.22, &sess, &mut cache, &mut images);
+    let (_, new_f1) = run_frame(0.236, &sess, &mut cache, &mut images);
+    assert!(
+        new_f0.iter().any(|(id, _)| id == "41"),
+        "switch-back frame 0 should show new message 41, got {new_f0:?}"
+    );
+    assert_eq!(
+        new_f0, new_f1,
+        "switch-back with new picture message must settle on frame 0"
+    );
+}
+
+#[test]
+fn evicted_picture_reload_and_unknown_picture_arrival_cause_zero_jump() {
+    let (ctx, _rt, _dir, mut images, mut sess) = make_feed_test_env();
+    let mut conv = Conversation::private("Bob");
+    for i in 1..=25 {
+        let text = match i {
+            20 => format!("Message {i} https://i.imgur.com/evict_wide.png"),
+            24 => format!("Message {i} https://i.imgur.com/evict_tall.png"),
+            25 => format!("Message {i} https://i.imgur.com/brand_new.png"),
+            _ => format!("Message {i} text line"),
+        };
+        conv.push_message(ChatMessage::new(
+            i,
+            LogMessageType::Message,
+            if i % 2 == 0 { "Bob" } else { "Alice" },
+            text,
+            i % 2 != 0,
+        ));
+    }
+    images.insert_test_texture(&ctx, "https://i.imgur.com/evict_wide.png", [900, 600]);
+    images.insert_test_texture(&ctx, "https://i.imgur.com/evict_tall.png", [500, 900]);
+    // Note: brand_new.png is intentionally NOT loaded yet (unknown dimensions).
+    sess.selected_key = conv.key.clone();
+    sess.private_convs.push(conv);
+
+    let mut cache = FeedCache::default();
+    let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
+    let settings = GeneralSettings {
+        layout_mode: ChatLayoutMode::Modern,
+        message_grouping: true,
+        show_avatars: true,
+        media_embed_policy: fchat_storage::MediaEmbedPolicy::Always,
+        ..Default::default()
+    };
+
+    let step = |time: f64, cache: &mut FeedCache, images: &mut ImageCache| {
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(900., 640.),
+                )),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ctx| {
+                images.poll(ctx);
+                cache.begin_view(&sess.own_character, &sess.selected_key, &settings);
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    show(
+                        ui,
+                        cache,
+                        &sess,
+                        &settings,
+                        &palette,
+                        images,
+                        500.,
+                        "",
+                        false,
+                        &mut HashSet::new(),
+                        &mut HashSet::new(),
+                        &mut HashSet::new(),
+                        &mut vec![],
+                    );
+                });
+            },
+        );
+        extract_visible_messages(&out)
+    };
+
+    let baseline = step(0.0, &mut cache, &mut images);
+
+    // Evict heavy textures (simulating 10-min TTL sweep); known dimensions must preserve exact layout!
+    images.evict_test_texture("https://i.imgur.com/evict_wide.png");
+    images.evict_test_texture("https://i.imgur.com/evict_tall.png");
+    let while_reloading = step(0.05, &mut cache, &mut images);
+    assert_eq!(
+        while_reloading, baseline,
+        "evicted picture placeholder must reserve exact dimensions with 0 px shift"
+    );
+
+    // Re-upload evicted textures -> still 0 px shift!
+    images.insert_test_texture(&ctx, "https://i.imgur.com/evict_wide.png", [900, 600]);
+    images.insert_test_texture(&ctx, "https://i.imgur.com/evict_tall.png", [500, 900]);
+    let after_reload = step(0.10, &mut cache, &mut images);
+    assert_eq!(after_reload, baseline);
+
+    // Brand-new unseen picture finishes downloading -> Frame N must immediately snap with no 1-frame jump!
+    images.insert_test_texture(&ctx, "https://i.imgur.com/brand_new.png", [800, 600]);
+    let arrival_frame = step(0.20, &mut cache, &mut images);
+    let next_frame = step(0.216, &mut cache, &mut images);
+    assert_eq!(
+        arrival_frame, next_frame,
+        "newly decoded unknown-size picture must settle on arrival frame without 1-frame jump"
+    );
+}

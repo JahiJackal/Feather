@@ -180,3 +180,174 @@ fn file_picker_completion_requires_the_original_tab_and_conversation() {
     assert!(AppTab::upload_target(&mut tabs, 11, &key).is_none());
     assert_eq!(AppTab::upload_target(&mut tabs, 22, &key).unwrap().id, 22);
 }
+
+#[test]
+fn dm_header_avatar_load_causes_zero_chat_feed_shift() {
+    let mut tab = tab(11, "Alice");
+    let TabMode::Connected(sess) = &mut tab.mode else {
+        unreachable!()
+    };
+    let partner = sess.active_conversation().partner.clone().unwrap();
+    for i in 1..=20 {
+        sess.active_conversation_mut()
+            .push_message(fchat_core::ChatMessage::new(
+                i,
+                fchat_storage::LogMessageType::Message,
+                &partner,
+                format!("Message {i} hello there"),
+                false,
+            ));
+    }
+    let ctx = egui::Context::default();
+    crate::fonts::apply_fonts(&ctx, None).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut images = ImageCache::new(reqwest::Client::new(), rt.handle().clone(), dir);
+    let mut prefs = Preferences::new(GeneralSettings {
+        show_avatars: true,
+        ..Default::default()
+    });
+    let palette = ThemePalette::for_theme(prefs.theme);
+    let mut modals = ModalStates::default();
+    modals.tab_id = tab.id;
+    let mut feed = crate::chat::feed::FeedCache::default();
+    let memos = HashMap::new();
+
+    let mut run = |time: f64, images: &mut ImageCache| -> Vec<(String, i32)> {
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1100., 700.),
+                )),
+                time: Some(time),
+                ..Default::default()
+            },
+            |ctx| {
+                images.poll(ctx);
+                render_chat_view(
+                    ctx,
+                    sess,
+                    &mut prefs,
+                    &palette,
+                    images,
+                    &mut tab.ui,
+                    rt.handle(),
+                    &mut modals,
+                    &memos,
+                    &mut feed,
+                );
+            },
+        );
+        let mut visible = Vec::new();
+        for clipped in &out.shapes {
+            if let egui::Shape::Text(t) = &clipped.shape {
+                let txt = t.galley.text();
+                if txt.starts_with("Message ")
+                    && clipped
+                        .clip_rect
+                        .intersects(egui::Rect::from_min_size(t.pos, t.galley.size()))
+                {
+                    visible.push((
+                        txt.split_whitespace().nth(1).unwrap_or("?").to_string(),
+                        t.pos.y.round() as i32,
+                    ));
+                }
+            }
+        }
+        visible
+    };
+
+    // Frame 0: partner avatar not yet loaded (placeholder reserves 44x44).
+    let before_avatar = run(0.0, &mut images);
+    assert!(!before_avatar.is_empty());
+    // Frame 1: partner avatar finishes loading from disk.
+    let avatar_url = fchat_protocol::avatar_url(&partner);
+    images.insert_test_texture(&ctx, &avatar_url, [100, 100]);
+    let after_avatar = run(0.016, &mut images);
+    assert_eq!(
+        before_avatar, after_avatar,
+        "DM header partner avatar arriving must not shift the chat feed"
+    );
+}
+
+#[test]
+fn right_sidebar_auto_switches_to_members_in_channels_and_friends_in_dm_or_console() {
+    let mut tab = tab(11, "Alice");
+    let TabMode::Connected(sess) = &mut tab.mode else {
+        unreachable!()
+    };
+    let dm_key = sess.selected_key.clone();
+    let chan = Conversation::channel("frontpage", "Frontpage", fchat_protocol::ChannelMode::Both);
+    let chan_key = chan.key.clone();
+    sess.channel_convs.push(chan);
+
+    let ctx = egui::Context::default();
+    crate::fonts::apply_fonts(&ctx, None).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
+    let mut images = ImageCache::new(reqwest::Client::new(), rt.handle().clone(), dir);
+    let mut prefs = Preferences::new(GeneralSettings {
+        show_avatars: false,
+        ..Default::default()
+    });
+    let palette = ThemePalette::for_theme(prefs.theme);
+    let mut modals = ModalStates::default();
+    modals.tab_id = tab.id;
+    let mut feed = crate::chat::feed::FeedCache::default();
+    let memos = HashMap::new();
+
+    let mut frame = |sess: &mut ChatSession, chat_ui: &mut super::ChatUi| {
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1100., 700.),
+                )),
+                ..Default::default()
+            },
+            |ctx| {
+                render_chat_view(
+                    ctx,
+                    sess,
+                    &mut prefs,
+                    &palette,
+                    &mut images,
+                    chat_ui,
+                    rt.handle(),
+                    &mut modals,
+                    &memos,
+                    &mut feed,
+                );
+            },
+        );
+    };
+
+    // DM starts on Friends (0), never All Friends (1).
+    frame(sess, &mut tab.ui);
+    assert_eq!(tab.ui.right_tab, 0);
+
+    // Switching to a Channel auto-selects Members (1).
+    sess.select_conversation(&chan_key);
+    frame(sess, &mut tab.ui);
+    assert_eq!(tab.ui.right_tab, 1);
+
+    // Switching back to DM auto-selects Friends (0) instead of All Friends (1).
+    sess.select_conversation(&dm_key);
+    frame(sess, &mut tab.ui);
+    assert_eq!(tab.ui.right_tab, 0);
+
+    // Manually choosing All Friends (1) inside the DM stays while on that DM.
+    tab.ui.right_tab = 1;
+    frame(sess, &mut tab.ui);
+    assert_eq!(tab.ui.right_tab, 1);
+
+    // Switching to Console auto-selects Friends (0).
+    sess.select_conversation(fchat_core::CONSOLE_KEY);
+    frame(sess, &mut tab.ui);
+    assert_eq!(tab.ui.right_tab, 0);
+}

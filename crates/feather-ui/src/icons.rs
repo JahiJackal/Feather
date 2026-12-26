@@ -35,6 +35,7 @@ pub enum IconKind {
     Eye,
     HelpCircle,
     ImageUpload,
+    Ruler,
 }
 
 /// Paint a crisp, minimalist Lucide-style 24x24 vector icon centered exactly on `center`.
@@ -415,6 +416,20 @@ pub fn paint_icon(painter: &Painter, center: Pos2, size: f32, kind: IconKind, co
                 vec![pt(4.5, 17.5), pt(9.5, 13.0), pt(13.0, 16.0), pt(16.5, 12.0), pt(19.5, 16.5)],
                 stroke,
             ));
+        }
+        IconKind::Ruler => {
+            // Crisp diagonal ruler with tick marks along the upper edge
+            let body = vec![
+                pt(15.5, 4.0),
+                pt(20.0, 8.5),
+                pt(8.5, 20.0),
+                pt(4.0, 15.5),
+                pt(15.5, 4.0),
+            ];
+            painter.add(egui::Shape::line(body, stroke));
+            painter.line_segment([pt(12.6, 6.9), pt(14.5, 8.8)], stroke);
+            painter.line_segment([pt(9.8, 9.8), pt(12.2, 12.2)], stroke);
+            painter.line_segment([pt(6.9, 12.6), pt(8.8, 14.5)], stroke);
         }
     }
 }

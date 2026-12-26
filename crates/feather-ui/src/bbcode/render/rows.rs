@@ -37,7 +37,7 @@ pub(super) fn widget_rows(
                 match node {
                     BBCodeNode::Icon(_) => 40.0,
                     BBCodeNode::EIcon(_) => 50.0,
-                    BBCodeNode::VisualiserCompare { .. } => 126.0,
+                    BBCodeNode::VisualiserCompare { .. } => width.min(crate::visualiser::embed::MAX_WIDTH),
                     BBCodeNode::Url { label, domain, .. } => {
                         ui.painter()
                             .layout_no_wrap(

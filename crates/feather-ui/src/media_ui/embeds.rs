@@ -43,7 +43,39 @@ pub fn render_dm_media_embeds(
                 }
             }
             MediaStatus::Loading => {
-                if looks_like_media_url(href) {
+                if let Some(known_size) = images.known_media_size(href) {
+                    // Reserve the exact final embed card dimensions so reloading an evicted or
+                    // previously-seen picture causes zero layout shift when the texture arrives.
+                    let max_w = (ui.available_width() - 8.0).clamp(240.0, 560.0);
+                    let disp = fit_media_size(known_size, max_w, 460.0);
+                    egui::Frame::new()
+                        .fill(palette.panel_bg)
+                        .stroke(Stroke::new(1.0_f32, palette.border))
+                        .corner_radius(8.0)
+                        .inner_margin(egui::Margin::ZERO)
+                        .show(ui, |ui| {
+                            let (rect, _resp) = ui.allocate_exact_size(disp, Sense::hover());
+                            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                            child.set_clip_rect(ui.clip_rect().intersect(rect));
+                            child.vertical_centered(|ui| {
+                                let show_label = rect.height() >= 64.0 && rect.width() >= 140.0;
+                                let content_h = if show_label { 40.0 } else { 18.0 };
+                                ui.add_space(((rect.height() - content_h) * 0.5).max(2.0));
+                                ui.spinner();
+                                if show_label {
+                                    ui.add_space(4.0);
+                                    ui.add(
+                                        egui::Label::new(
+                                            RichText::new(short_url_label(href))
+                                                .small()
+                                                .color(palette.text_muted),
+                                        )
+                                        .truncate(),
+                                    );
+                                }
+                            });
+                        });
+                } else if looks_like_media_url(href) {
                     egui::Frame::new()
                         .fill(palette.panel_bg)
                         .stroke(Stroke::new(1.0_f32, palette.border))

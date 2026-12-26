@@ -214,17 +214,47 @@ impl ProfileView<'_> {
                                                     }
                                                 }
 
-                                                // Combined Penis Compare button directly below the two penis data points
+                                                // Penis Compare button directly below the penis data point(s)
                                                 if group_has_penis_len
                                                     && last_penis_field_idx == Some(item_idx)
                                                 {
-                                                    if let Some(comb) = &combined_penis {
+                                                    let single_penis = items.iter().find_map(|(l, v)| {
+                                                        if crate::profile::measurements::classify_penis_field(l)
+                                                            == Some(crate::profile::measurements::PenisFieldKind::Length)
+                                                        {
+                                                            crate::profile::measurements::extract_cm_or_bare_inches(v)
+                                                        } else {
+                                                            None
+                                                        }
+                                                    });
+                                                    let penis_btn = if let Some(comb) = &combined_penis {
+                                                        Some((
+                                                            format!(
+                                                                "📏 Compare ({} × {} dia)",
+                                                                crate::visualiser::stage::format_short_imperial(comb.length_cm),
+                                                                crate::visualiser::stage::format_short_imperial(comb.diameter_cm),
+                                                            ),
+                                                            format!(
+                                                                "Compare {}'s Penis ({} long, {} girth/dia) in the Visualiser",
+                                                                prof.name, comb.length_label, comb.girth_or_dia_label
+                                                            ),
+                                                        ))
+                                                    } else {
+                                                        single_penis.map(|(lbl, cm)| {
+                                                            (
+                                                                format!(
+                                                                    "📏 Compare Penis ({})",
+                                                                    crate::visualiser::stage::format_short_imperial(cm),
+                                                                ),
+                                                                format!(
+                                                                    "Compare {}'s Penis ({lbl}) in the Visualiser",
+                                                                    prof.name
+                                                                ),
+                                                            )
+                                                        })
+                                                    };
+                                                    if let Some((btn_text, hover)) = penis_btn {
                                                         ui.add_space(2.0);
-                                                        let btn_text = format!(
-                                                            "📏 Compare ({} × {} dia)",
-                                                            crate::visualiser::stage::format_short_imperial(comb.length_cm),
-                                                            crate::visualiser::stage::format_short_imperial(comb.diameter_cm),
-                                                        );
                                                         if ui
                                                             .add(
                                                                 egui::Button::new(
@@ -236,10 +266,7 @@ impl ProfileView<'_> {
                                                                 .fill(palette.accent)
                                                                 .corner_radius(5.0),
                                                             )
-                                                            .on_hover_text(format!(
-                                                                "Compare {}'s Penis ({} long, {} girth/dia) in the Visualiser",
-                                                                prof.name, comb.length_label, comb.girth_or_dia_label
-                                                            ))
+                                                            .on_hover_text(hover)
                                                             .clicked()
                                                         {
                                                             actions.push(

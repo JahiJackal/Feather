@@ -4,6 +4,36 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.11.0] - 2026-12-26
+
+### Added
+- **3D Visualiser Models (Penis & Foot)**:
+  - Added an orthographic 3D penis model (4× supersampling, linear mipmapping, calibrated 25% base cutoff, girth adjustment, and per-figure **Use 3D model** toggle when linked images exist) that automatically replaces default phallic silhouettes when no custom image is set.
+  - Added an orthographic 3D foot model with 4 selectable views — **Sole**, **Top view** (looking down while standing), **Side up** (standing upright), and **Side down** (resting flat on the ground at exact heel-to-toe horizontal scale) — plus live `F12` Dev Tools alignment tuning.
+  - Added automatic skin-tone detection from F-List `Skin Color` profile infotags (`profile/skin_tone.rs`), keeping detected tones local and private when sharing.
+- **Guided Profile Metadata (FPM) Editor & Gallery Picker**:
+  - Replaced the flat FPM form in **Settings → Profile Metadata** with a 4-step guided editor featuring field explanations, visual examples, a final review, per-character drafts, and live-profile conflict handling (keep your draft or load updated values).
+  - Added a **Gallery picker** to browse your character's F-List albums and pick a portrait or Visualiser image directly (pasting direct image URLs remains supported).
+  - Added **Copy BBCode & open editor**, which copies the generated tag and opens the active character's F-List edit page using their numeric ID (**Copy BBCode** also works offline).
+  - Added FPM Visualiser extensions for 3D foot length (`featherfootlen`, supporting `in`/`"`, `cm`, `mm`, `m`, and `ft`, defaulting to `30 cm`), skin color (`featherskincolor`), and toenail color (`feathernailcolor`).
+- **Top-Right Visualiser Button & Session Persistence**: Added a **Visualiser** button with a ruler icon to the top-right toolbar (before **Backups**). Opens with just your active character on the first click of a session, and re-opens your exact previous Visualiser state whenever closed and returned to.
+- **Inline Chat Comparison Embeds & Saved Characters**: Shared `[i=fvis1://...]` Visualiser BBCode now renders as a live inline preview in chat (respecting media-embed preferences) with an **Open in Visualiser** button. Replaced legacy custom presets with **Saved Characters** (`★ Save <Character>` / `↻ Update <Character>`) for quick side-by-side comparisons across views.
+- **Visualiser UI Options & Penis Weight Estimation**: Added a collapsible **UI Options** panel with **White / Black / Transparent** canvas backgrounds (transparent exports true alpha via two-frame difference matting), automatic **Black** default on dark themes (`DefaultNavy`, `Dark`, `TruePureDark`, `Dracula`, `Frappe`, `Macchiato`, `Mocha`), and toggles for cards, grid lines, ruler, ground line, and target top line. Weight mode in Penis comparisons now estimates phallic mass from length and girth (`0.95 g/cm³`).
+- **Single-Instance Launch**: Launching Feather when the same version is already running now focuses the existing window instead of spawning a duplicate instance (Linux Unix socket and Windows Win32 event).
+
+### Changed
+- **Compact Floating Figure Editor Card**: Replaced the wide single-line selection bar with a compact, centered floating card (no rename text box), a 3-way **`Person` | `Foot` | `Penis`** toggle bar, and an auto-sizing contextual view dropdown (scales up to 4 visible options before scrolling).
+- **Universal Profile Compare Button & Bare-Inch Detection**: The profile **Compare** button now appears whenever a character has any detectable height or penis length (opening directly into Penis mode when only penis length is detected), adds a subtle sheen animation when FPM metadata is present, and treats bare numeric cock-length fields as inches.
+- **Updated Default Silhouettes & JSON Manifest**: Replaced default male and female silhouettes (mapping `Female`, `Shemale`, `Herm`, and `Transgender` tags to the female silhouette) and moved silhouette/reference definitions into `assets/silhouettes/silhouettes.json` compiled via `build.rs`.
+- **Visualiser Own-Character Labels**: Replaced `"You"` stage labels with your active character's actual name for cleaner shared screenshots.
+- **Right Sidebar Auto-Switching**: Switching to a channel automatically selects **Members**, and switching to a DM or Console selects **Friends** (never auto-switching to **All Friends**).
+- **Visualiser Architecture Consolidation**: Split `visualize_modal.rs` (~2,108 lines) into focused `visualiser/` modules (`comparison.rs`, `state.rs`, `views.rs`, `editor.rs`, `overlays.rs`, `capture.rs`, `inputs.rs`, `references.rs`, `saved_chars.rs`, `view_kind.rs`), unified stage/embed/snapshot builders, and standardized weight precision (`0.001 kg` min).
+
+### Fixed
+- **Zero-Shift Conversation Opening**: Eliminated the 2-frame chat layout jump when opening conversations with images by fixing `ScrollAnchorTracker` offset validation, gating fetches on discarded frames, persisting external media dimensions (`cache/media_dimensions.json`), bounding the feed cache with a 16-view LRU, and reserving exact DM header avatar slots.
+- **Right Sidebar Width Creep**: Fixed a layout feedback loop in the channel **Members** search pill (`Frame` stroke margin + `TextEdit` horizontal margin) that caused the right sidebar to gradually widen to `380 px` when viewing Members or typing a filter.
+- **Visualiser Sharing, Caching & Capture Stability**: Prevented stale profile data from leaking into new comparisons or shared BBCode, preserved saved characters and per-figure views when sharing, fixed `Clear Refs → Remove` selection crashes, removed per-frame embed/outline cache cloning, and hardened transparent capture cancellation and timeouts.
+
 ## [0.10.2] - 2026-12-25
 
 ### Added

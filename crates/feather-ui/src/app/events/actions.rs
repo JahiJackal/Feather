@@ -111,15 +111,6 @@ impl FeatherApp {
                         BgResult::PickedFontFile,
                     );
                 }
-                ModalAction::PickVisualiserPresetFile => {
-                    self.pick_path(
-                        rfd::AsyncFileDialog::new()
-                            .set_title("Choose Preset Image (PNG or SVG)")
-                            .add_filter("PNG or SVG Images", &["png", "svg"])
-                            .pick_file(),
-                        BgResult::PickedVisualiserPresetFile,
-                    );
-                }
                 ModalAction::PickSxcuFile => self.pick_uploader(),
                 ModalAction::PickSpellcheckDict => self.pick_spellcheck_dict(),
                 ModalAction::TestImageUploader(provider_override) => {

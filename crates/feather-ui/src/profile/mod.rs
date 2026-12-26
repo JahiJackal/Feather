@@ -3,6 +3,7 @@ pub(crate) mod viewer;
 pub mod gallery_tabs;
 pub mod kink_compare;
 pub mod measurements;
+mod skin_tone;
 
 pub(crate) fn viewer_rect(screen: egui::Rect) -> egui::Rect {
     let width = (screen.width() * 0.95)

@@ -27,8 +27,7 @@ pub fn show_settings(
     ctx: &egui::Context,
     modals: &mut ModalStates,
     general: &mut GeneralSettings,
-    own_character: Option<&str>,
-    own_profile: Option<&fchat_protocol::CharacterProfile>,
+    images: &mut crate::media::ImageCache,
     palette: &ThemePalette,
     actions: &mut Vec<ModalAction>,
 ) {
@@ -118,7 +117,11 @@ pub fn show_settings(
                                         );
                                         ui.painter().galley(text_pos, galley, text_col);
                                         if resp.clicked() {
-                                            modals.settings_tab = idx;
+                                            if idx == 6 {
+                                                modals.active = ActiveModal::ProfileMetadata;
+                                            } else {
+                                                modals.settings_tab = idx;
+                                            }
                                         }
                                     }
 
@@ -186,17 +189,12 @@ pub fn show_settings(
                                     4 => render_image_uploader_tab(
                                         ui, modals, general, palette, actions,
                                     ),
-                                    5 => crate::visualize_presets::render_visualiser_settings_tab(
-                                        ui, modals, general, palette, actions,
-                                    ),
-                                    6 => crate::settings::fpm_tab::render_fpm_settings_tab(
-                                        ui,
-                                        &mut modals.fpm_ui,
-                                        own_character,
-                                        own_profile,
-                                        palette,
-                                        actions,
-                                    ),
+                                    5 => {
+                                        crate::visualiser::model_settings::render(ui, general, palette);
+                                        crate::visualiser::saved_chars::render_saved_characters_settings_tab(
+                                            ui, general, images, palette, actions,
+                                        );
+                                    }
                                     _ => {}
                                 }
                             });

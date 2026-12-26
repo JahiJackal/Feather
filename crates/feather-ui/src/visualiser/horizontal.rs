@@ -7,14 +7,13 @@
 use super::cards::{
     measure_stage_card, paint_stage_card, place_card_avoiding_overlaps, StageObstacle,
 };
-use super::outline::{get_texture_outline, OutlineProfile};
-use super::packing::{
-    compute_horizontal_packed_layout_with_clearance, CONTOUR_CLEARANCE_PX,
-};
+use super::outline::OutlineProfile;
+use super::packing::{compute_horizontal_packed_layout_with_clearance, CONTOUR_CLEARANCE_PX};
 use super::stage::{
     format_short_imperial, format_short_metric, nice_grid_step_cm, StageItem, StageLayoutMode,
 };
-use egui::{Color32, Mesh, Pos2, Rect, Stroke, TextureId, Vec2};
+use super::ui_options::{StageColors, StageUiOptions};
+use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 
 #[derive(Debug, Clone, Copy)]
 pub struct HorizontalSlot {
@@ -31,65 +30,6 @@ pub struct HorizontalStageLayout {
     pub slots: Vec<HorizontalSlot>,
 }
 
-/// Paint a texture horizontally:
-/// - Upright sources (`horizontal_source == false`): rotated 90° CW (`from_right == false`) or 90° CCW (`from_right == true`).
-/// - Horizontal side-view sources (`horizontal_source == true`): shown as-is on the left, mirrored horizontally on the right.
-fn paint_rotated_image(
-    painter: &egui::Painter,
-    tex_id: TextureId,
-    rect: Rect,
-    from_right: bool,
-    horizontal_source: bool,
-) {
-    let mut mesh = Mesh::with_texture(tex_id);
-    let (uv_lt, uv_rt, uv_rb, uv_lb) = if horizontal_source {
-        if from_right {
-            (
-                Pos2::new(1.0, 0.0),
-                Pos2::new(0.0, 0.0),
-                Pos2::new(0.0, 1.0),
-                Pos2::new(1.0, 1.0),
-            )
-        } else {
-            (
-                Pos2::new(0.0, 0.0),
-                Pos2::new(1.0, 0.0),
-                Pos2::new(1.0, 1.0),
-                Pos2::new(0.0, 1.0),
-            )
-        }
-    } else if from_right {
-        (
-            Pos2::new(1.0, 0.0),
-            Pos2::new(1.0, 1.0),
-            Pos2::new(0.0, 1.0),
-            Pos2::new(0.0, 0.0),
-        )
-    } else {
-        (
-            Pos2::new(0.0, 1.0),
-            Pos2::new(0.0, 0.0),
-            Pos2::new(1.0, 0.0),
-            Pos2::new(1.0, 1.0),
-        )
-    };
-    for (pos, uv) in [
-        (rect.left_top(), uv_lt),
-        (rect.right_top(), uv_rt),
-        (rect.right_bottom(), uv_rb),
-        (rect.left_bottom(), uv_lb),
-    ] {
-        mesh.vertices.push(egui::epaint::Vertex {
-            pos,
-            uv,
-            color: Color32::WHITE,
-        });
-    }
-    mesh.add_triangle(0, 1, 2);
-    mesh.add_triangle(0, 2, 3);
-    painter.add(egui::Shape::mesh(mesh));
-}
-
 #[allow(clippy::too_many_arguments)]
 pub(super) fn paint_horizontal_stage(
     painter: &egui::Painter,
@@ -98,26 +38,29 @@ pub(super) fn paint_horizontal_stage(
     items: &[StageItem],
     layout_mode: StageLayoutMode,
     selected_idx: Option<usize>,
-    avatar_only_cards: bool,
+    ui_opts: &StageUiOptions,
+    matte_override: Option<Color32>,
 ) -> Vec<Rect> {
-    let white_bg = Color32::from_rgb(252, 252, 253);
-    let grid_col = Color32::from_rgb(224, 228, 235);
-    let axis_col = Color32::from_rgb(130, 138, 150);
-    let ink_col = Color32::from_rgb(18, 20, 26);
-    let sub_ink = Color32::from_rgb(82, 90, 104);
-    let target_accent = Color32::from_rgb(38, 118, 232);
+    let colors = StageColors::resolve(ui_opts.background, matte_override);
     let opposite_sides = layout_mode == StageLayoutMode::OppositeSides;
 
     painter.rect(
         stage_rect,
-        8.0,
-        white_bg,
-        Stroke::new(1.0_f32, Color32::from_rgb(200, 205, 214)),
+        colors.corner_radius,
+        colors.bg,
+        colors
+            .border
+            .map(|b| Stroke::new(1.0_f32, b))
+            .unwrap_or(Stroke::NONE),
         egui::StrokeKind::Inside,
     );
 
     let pad_top = 48.0_f32;
-    let pad_bottom = 48.0_f32;
+    let pad_bottom = if ui_opts.show_ruler {
+        48.0_f32
+    } else {
+        20.0_f32
+    };
     let pad_x = 24.0_f32;
 
     let plot_left = stage_rect.min.x + pad_x;
@@ -133,31 +76,38 @@ pub(super) fn paint_horizontal_stage(
         .collect();
     let outlines: Vec<OutlineProfile> = items
         .iter()
-        .map(|i| {
-            get_texture_outline(painter.ctx(), i.texture.id())
-                .unwrap_or_else(OutlineProfile::full)
-        })
+        .map(|i| i.artwork.outline(painter.ctx()))
         .collect();
-    let measured_cards: Vec<_> = items
-        .iter()
-        .map(|item| {
-            measure_stage_card(
-                painter,
-                &item.title,
-                &item.subtitle,
-                item.avatar,
-                item.is_target,
-                avatar_only_cards,
-            )
-        })
-        .collect();
+    let measured_cards: Vec<_> = if ui_opts.show_cards {
+        items
+            .iter()
+            .map(|item| {
+                measure_stage_card(
+                    painter,
+                    &item.title,
+                    &item.subtitle,
+                    item.avatar,
+                    item.is_target,
+                    ui_opts.avatar_only_cards,
+                    colors.dark,
+                )
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let card_bounds = Rect::from_min_max(
         Pos2::new(plot_left + 4.0, plot_top + 2.0),
         Pos2::new(plot_right - 4.0, plot_bottom - 4.0),
     );
 
+    let clearances: &[f32] = if ui_opts.show_cards {
+        &[CONTOUR_CLEARANCE_PX, 24.0_f32, 52.0_f32]
+    } else {
+        &[CONTOUR_CLEARANCE_PX]
+    };
     let mut chosen = None;
-    for clearance in [CONTOUR_CLEARANCE_PX, 24.0_f32, 52.0_f32] {
+    for &clearance in clearances {
         let cand_layout = compute_horizontal_packed_layout_with_clearance(
             &specs,
             &outlines,
@@ -194,8 +144,8 @@ pub(super) fn paint_horizontal_stage(
                 vertical_stage: false,
             })
             .collect();
-        let mut cand_cards: Vec<Rect> = Vec::with_capacity(cand_rects.len());
-        let mut cand_tips: Vec<Pos2> = Vec::with_capacity(cand_rects.len());
+        let mut cand_cards: Vec<Rect> = Vec::with_capacity(measured_cards.len());
+        let mut cand_tips: Vec<Pos2> = Vec::with_capacity(measured_cards.len());
         let mut all_clean = true;
         for (idx, (slot, card)) in cand_layout
             .slots
@@ -247,58 +197,87 @@ pub(super) fn paint_horizontal_stage(
         let x = plot_left + (cur_cm * px_per_cm) as f32;
         if x >= plot_left - 1.0 && x <= plot_right + 2.0 {
             let is_origin = cur_cm <= 0.0001;
-            painter.line_segment(
-                [Pos2::new(x, plot_top), Pos2::new(x, plot_bottom + 5.0)],
-                Stroke::new(
-                    if is_origin { 1.6_f32 } else { 1.0_f32 },
-                    if is_origin { ink_col } else { grid_col },
-                ),
-            );
-            let tick_lbl = if is_origin {
-                "0".to_string()
+            let draw_line = if is_origin {
+                ui_opts.show_ground_line
             } else {
-                format!(
-                    "{}\n{}",
-                    format_short_metric(cur_cm),
-                    format_short_imperial(cur_cm)
-                )
+                ui_opts.show_grid_lines
             };
-            let g = painter.layout(
-                tick_lbl,
-                egui::FontId::proportional(10.0),
-                if is_origin { ink_col } else { sub_ink },
-                90.0,
-            );
-            let lx = (x - g.size().x * 0.5).clamp(stage_rect.min.x + 6.0, stage_rect.max.x - g.size().x - 6.0);
-            painter.galley(Pos2::new(lx, plot_bottom + 8.0), g, sub_ink);
+            if draw_line {
+                let y1 = if ui_opts.show_ruler {
+                    plot_bottom + 5.0
+                } else {
+                    plot_bottom
+                };
+                painter.line_segment(
+                    [Pos2::new(x, plot_top), Pos2::new(x, y1)],
+                    Stroke::new(
+                        if is_origin { 1.6_f32 } else { 1.0_f32 },
+                        if is_origin { colors.ink } else { colors.grid },
+                    ),
+                );
+            }
+            if ui_opts.show_ruler {
+                let tick_lbl = if is_origin {
+                    "0".to_string()
+                } else {
+                    format!(
+                        "{}\n{}",
+                        format_short_metric(cur_cm),
+                        format_short_imperial(cur_cm)
+                    )
+                };
+                let g = painter.layout(
+                    tick_lbl,
+                    egui::FontId::proportional(10.0),
+                    if is_origin {
+                        colors.ink
+                    } else {
+                        colors.sub_ink
+                    },
+                    90.0,
+                );
+                let lx = (x - g.size().x * 0.5)
+                    .clamp(stage_rect.min.x + 6.0, stage_rect.max.x - g.size().x - 6.0);
+                painter.galley(Pos2::new(lx, plot_bottom + 8.0), g, colors.sub_ink);
+            }
         }
         cur_cm += step_cm;
     }
 
     // Horizontal ruler spine along bottom
-    painter.line_segment(
-        [Pos2::new(plot_left, plot_bottom), Pos2::new(plot_right, plot_bottom)],
-        Stroke::new(1.0_f32, axis_col),
-    );
-    // In Opposite Sides mode, draw the right-edge baseline spine too
-    if opposite_sides {
+    if ui_opts.show_ruler {
         painter.line_segment(
-            [Pos2::new(plot_right, plot_top), Pos2::new(plot_right, plot_bottom)],
-            Stroke::new(1.6_f32, ink_col),
+            [
+                Pos2::new(plot_left, plot_bottom),
+                Pos2::new(plot_right, plot_bottom),
+            ],
+            Stroke::new(1.0_f32, colors.axis),
+        );
+    }
+    // In Opposite Sides mode, draw the right-edge baseline spine too
+    if opposite_sides && ui_opts.show_ground_line {
+        painter.line_segment(
+            [
+                Pos2::new(plot_right, plot_top),
+                Pos2::new(plot_right, plot_bottom),
+            ],
+            Stroke::new(1.6_f32, colors.ink),
         );
     }
 
     // Vertical dashed guide line for the target length (from left edge)
-    let target_x = plot_left + ((target_value * px_per_cm) as f32).max(2.0);
-    if target_x <= plot_right {
-        let mut dy = plot_top;
-        while dy < plot_bottom {
-            let seg_end = (dy + 6.0).min(plot_bottom);
-            painter.line_segment(
-                [Pos2::new(target_x, dy), Pos2::new(target_x, seg_end)],
-                Stroke::new(1.2_f32, target_accent),
-            );
-            dy += 11.0;
+    if ui_opts.show_target_line {
+        let target_x = plot_left + ((target_value * px_per_cm) as f32).max(2.0);
+        if target_x <= plot_right {
+            let mut dy = plot_top;
+            while dy < plot_bottom {
+                let seg_end = (dy + 6.0).min(plot_bottom);
+                painter.line_segment(
+                    [Pos2::new(target_x, dy), Pos2::new(target_x, seg_end)],
+                    Stroke::new(1.2_f32, colors.target_accent),
+                );
+                dy += 11.0;
+            }
         }
     }
 
@@ -309,58 +288,69 @@ pub(super) fn paint_horizontal_stage(
         .zip(img_rects.iter())
         .enumerate()
     {
-        paint_rotated_image(
+        item.artwork.paint(
             painter,
-            item.texture.id(),
             img_rect,
-            slot.from_right,
+            Some(slot.from_right),
             item.horizontal_source,
+            colors.svg_tint,
         );
         if selected_idx == Some(idx) {
             let sel_rect = img_rect.expand(4.0);
             painter.rect_filled(
                 sel_rect,
                 6.0,
-                Color32::from_rgba_unmultiplied(38, 118, 232, 24),
+                Color32::from_rgba_unmultiplied(
+                    colors.target_accent.r(),
+                    colors.target_accent.g(),
+                    colors.target_accent.b(),
+                    24,
+                ),
             );
             painter.rect_stroke(
                 sel_rect,
                 6.0,
-                Stroke::new(2.0_f32, target_accent),
+                Stroke::new(2.0_f32, colors.target_accent),
                 egui::StrokeKind::Outside,
             );
         }
     }
 
-    for ((card, &tip), (&img_rect, &card_rect)) in measured_cards
-        .into_iter()
-        .zip(tip_anchors.iter())
-        .zip(img_rects.iter().zip(placed_cards.iter()))
-    {
-        // Subtle connector hairline from card edge to opaque tip when card sits off the tip
-        let anchor_y = tip.y.clamp(
-            card_rect.min.y + 8.0,
-            (card_rect.max.y - 8.0).max(card_rect.min.y + 8.0),
-        );
-        if card_rect.min.x > tip.x + 2.0 {
-            painter.line_segment(
-                [Pos2::new(tip.x + 2.0, tip.y), Pos2::new(card_rect.min.x, anchor_y)],
-                Stroke::new(
-                    1.0_f32,
-                    Color32::from_rgba_unmultiplied(150, 160, 176, 130),
-                ),
+    if ui_opts.show_cards {
+        for ((card, &tip), (&img_rect, &card_rect)) in measured_cards
+            .into_iter()
+            .zip(tip_anchors.iter())
+            .zip(img_rects.iter().zip(placed_cards.iter()))
+        {
+            // Subtle connector hairline from card edge to opaque tip when card sits off the tip
+            let anchor_y = tip.y.clamp(
+                card_rect.min.y + 8.0,
+                (card_rect.max.y - 8.0).max(card_rect.min.y + 8.0),
             );
-        } else if card_rect.max.x + 2.0 < tip.x {
-            painter.line_segment(
-                [Pos2::new(card_rect.max.x, anchor_y), Pos2::new(tip.x - 2.0, tip.y)],
-                Stroke::new(
-                    1.0_f32,
-                    Color32::from_rgba_unmultiplied(150, 160, 176, 130),
-                ),
-            );
+            if card_rect.min.x > tip.x + 2.0 {
+                painter.line_segment(
+                    [
+                        Pos2::new(tip.x + 2.0, tip.y),
+                        Pos2::new(card_rect.min.x, anchor_y),
+                    ],
+                    Stroke::new(1.0_f32, colors.connector),
+                );
+            } else if card_rect.max.x + 2.0 < tip.x {
+                painter.line_segment(
+                    [
+                        Pos2::new(card_rect.max.x, anchor_y),
+                        Pos2::new(tip.x - 2.0, tip.y),
+                    ],
+                    Stroke::new(1.0_f32, colors.connector),
+                );
+            }
+            paint_stage_card(painter, card_rect, card);
+            hit_rects.push(img_rect.union(card_rect).expand2(Vec2::new(2.0, 2.0)));
         }
-        paint_stage_card(painter, card_rect, card);
-        hit_rects.push(img_rect.union(card_rect).expand2(Vec2::new(2.0, 2.0)));
+    } else {
+        for &img_rect in &img_rects {
+            hit_rects.push(img_rect.expand2(Vec2::new(2.0, 2.0)));
+        }
     }
 
     hit_rects
@@ -372,7 +362,11 @@ mod tests {
 
     #[test]
     fn opposite_sides_alternates_left_right_left_and_preserves_aspect() {
-        let specs = vec![(18.0, 0.25, false), (22.0, 0.22, false), (15.0, 0.28, false)];
+        let specs = vec![
+            (18.0, 0.25, false),
+            (22.0, 0.22, false),
+            (15.0, 0.28, false),
+        ];
         let outlines = vec![OutlineProfile::full(); specs.len()];
         let layout = crate::visualiser::packing::compute_horizontal_packed_layout(
             &specs, &outlines, 48.0, 900.0, 500.0, true,

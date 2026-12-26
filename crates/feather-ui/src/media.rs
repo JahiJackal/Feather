@@ -1,5 +1,6 @@
 mod appearance;
 mod decode;
+mod dimensions;
 mod external;
 pub(crate) mod player;
 mod video;
@@ -207,6 +208,7 @@ pub struct ImageCache {
     current_fetch_priority: u32,
     failed_until: HashMap<String, FailedPreview>,
     appearance: appearance::Appearance,
+    dimensions: dimensions::MediaDimensions,
     show_custom_portraits: bool,
     show_custom_name_colors: bool,
     current_frame: u64,
@@ -219,6 +221,7 @@ impl ImageCache {
     pub fn new(http: reqwest::Client, rt: tokio::runtime::Handle, cache_dir: PathBuf) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         let appearance = appearance::Appearance::load(&cache_dir);
+        let dimensions = dimensions::MediaDimensions::load(&cache_dir);
 
         // Prune oldest cached avatar/eicon files on startup in the background
         let avatars_dir = cache_dir.join("avatars");
@@ -240,6 +243,7 @@ impl ImageCache {
             current_fetch_priority: DEFAULT_FETCH_PRIORITY,
             failed_until: HashMap::new(),
             appearance,
+            dimensions,
             show_custom_portraits: true,
             show_custom_name_colors: true,
             current_frame: 1,
@@ -344,6 +348,9 @@ impl ImageCache {
                         tex_frames.push((handle, delay));
                     }
                     let now = Instant::now();
+                    if disk_cache_target(&self.cache_dir, &url).is_none() {
+                        self.dimensions.record(&url, size, true);
+                    }
                     let bytes = crate::cache::evict::estimate_texture_bytes(size, tex_frames.len())
                         + original.as_ref().map_or(0, |data| data.capacity());
                     self.loaded.insert(
@@ -388,6 +395,7 @@ impl ImageCache {
         if uploaded || due_periodic_sweep {
             self.evict_lru_if_needed(due_periodic_sweep);
         }
+        self.dimensions.flush_if_due(&self.cache_dir, &self.rt);
         if uploaded || slot_freed {
             ctx.request_repaint();
         }
@@ -438,6 +446,16 @@ impl ImageCache {
             .is_some_and(|failure| failure.missing_ffmpeg)
     }
 
+    /// Return the last known decoded pixel dimensions `[width, height]` for a media URL,
+    /// surviving RAM/VRAM texture evictions and app restarts so loading placeholders can
+    /// reserve the exact final display rect with zero layout shift.
+    pub fn known_media_size(&self, url: &str) -> Option<[u32; 2]> {
+        if let Some(entry) = self.loaded.get(url) {
+            return Some(entry.size);
+        }
+        self.dimensions.get(url)
+    }
+
     /// Get or asynchronously fetch/decode an image or video link (resolves YouTube/X/Redgifs/Imgur/direct media).
     pub fn get_or_load_media(&mut self, ctx: &egui::Context, url: &str) -> MediaStatus {
         let frame = self.current_frame;
@@ -476,6 +494,38 @@ impl ImageCache {
             })
             .or_insert(prio);
         MediaStatus::Loading
+    }
+
+    #[cfg(test)]
+    pub fn insert_test_texture(&mut self, ctx: &egui::Context, url: &str, size: [u32; 2]) {
+        let img = ColorImage::new(
+            [size[0].min(16) as usize, size[1].min(16) as usize],
+            egui::Color32::from_rgb(100, 140, 200),
+        );
+        let handle = ctx.load_texture(format!("{url}#0"), img, TextureOptions::LINEAR);
+        let now = Instant::now();
+        if disk_cache_target(&self.cache_dir, url).is_none() {
+            self.dimensions.record(url, size, false);
+        }
+        self.loaded.insert(
+            url.to_string(),
+            CachedTexture {
+                frames: vec![(handle, Duration::from_millis(100))],
+                total_duration: Duration::from_millis(100),
+                started_at: now,
+                size,
+                bytes: crate::cache::evict::estimate_texture_bytes(size, 1),
+                is_video: false,
+                original: None,
+                last_used_frame: self.current_frame,
+                last_used_at: now,
+            },
+        );
+    }
+
+    #[cfg(test)]
+    pub fn evict_test_texture(&mut self, url: &str) {
+        self.loaded.remove(url);
     }
 
     /// Spawn background fetches for queued URLs in descending priority order up to `MAX_CONCURRENT_FETCHES`.

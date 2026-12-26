@@ -63,6 +63,7 @@ pub(super) struct ChatUi {
     pub(super) show_find_bar: bool,
     pub(super) find_query: String,
     pub(super) right_tab: usize, // 0=Friends, 1=Members/AllFriends
+    pub(super) last_right_sidebar_conv: Option<String>,
     pub(super) member_filter: String,
     pub(super) member_sort: MemberSortMode,
     pub(super) member_filter_statuses: HashSet<Status>,
@@ -85,7 +86,8 @@ impl Default for ChatUi {
             chat_toolbar: Toolbar::chat(),
             show_find_bar: false,
             find_query: String::new(),
-            right_tab: 1,
+            right_tab: 0,
+            last_right_sidebar_conv: None,
             member_filter: String::new(),
             member_sort: MemberSortMode::Normal,
             member_filter_statuses: HashSet::new(),

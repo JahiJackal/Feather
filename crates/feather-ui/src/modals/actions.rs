@@ -80,7 +80,6 @@ pub enum ModalAction {
     RunAutoBackupNow,
     PickLogDir,
     PickFontFile,
-    PickVisualiserPresetFile,
     PickSxcuFile,
     PickSpellcheckDict,
     TestImageUploader(Option<String>),

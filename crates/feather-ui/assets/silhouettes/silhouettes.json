@@ -1,0 +1,208 @@
+{
+  "silhouettes": [
+    { "key": "human_male", "vb_w": 92.42, "vb_h": 280.0 },
+    { "key": "human_female", "vb_w": 131.24, "vb_h": 280.0 },
+    { "key": "cylinder", "vb_w": 64.0, "vb_h": 240.0 },
+    { "key": "box_pillar", "vb_w": 72.0, "vb_h": 240.0 },
+    { "key": "sphere", "vb_w": 200.0, "vb_h": 200.0 },
+    { "key": "soda_can", "vb_w": 110.0, "vb_h": 200.0 },
+    { "key": "smartphone", "vb_w": 100.0, "vb_h": 204.0 },
+    { "key": "soda_bottle", "vb_w": 84.0, "vb_h": 240.0 },
+    { "key": "soda_bottle_2l", "vb_w": 94.0, "vb_h": 260.0 },
+    { "key": "house_cat", "vb_w": 200.0, "vb_h": 190.0 },
+    { "key": "ruler_1ft", "vb_w": 38.0, "vb_h": 260.0 },
+    { "key": "baseball_bat", "vb_w": 40.0, "vb_h": 280.0 },
+    { "key": "car_sedan", "vb_w": 320.0, "vb_h": 116.0 },
+    { "key": "doorway", "vb_w": 110.0, "vb_h": 240.0 },
+    { "key": "school_bus", "vb_w": 320.0, "vb_h": 118.0 },
+    { "key": "elephant", "vb_w": 280.0, "vb_h": 200.0 },
+    { "key": "giraffe", "vb_w": 160.0, "vb_h": 280.0 },
+    { "key": "two_story_house", "vb_w": 240.0, "vb_h": 190.0 },
+    { "key": "statue_of_liberty", "vb_w": 110.0, "vb_h": 280.0 },
+    { "key": "big_ben", "vb_w": 66.0, "vb_h": 280.0 },
+    { "key": "great_pyramid", "vb_w": 280.0, "vb_h": 176.0 },
+    { "key": "eiffel_tower", "vb_w": 120.0, "vb_h": 280.0 },
+    { "key": "empire_state", "vb_w": 84.0, "vb_h": 280.0 },
+    { "key": "phallic", "vb_w": 100.0, "vb_h": 300.0 },
+    { "key": "phallic_side", "vb_w": 300.0, "vb_h": 110.0 },
+    { "key": "burj_khalifa", "vb_w": 74.0, "vb_h": 280.0 },
+    { "key": "measuring_cup", "vb_w": 180.0, "vb_h": 180.0 },
+    { "key": "milk_jug", "vb_w": 180.0, "vb_h": 240.0 },
+    { "key": "barrel", "vb_w": 160.0, "vb_h": 220.0 },
+    { "key": "olympic_pool", "vb_w": 260.0, "vb_h": 130.0 },
+    { "key": "ocean", "vb_w": 260.0, "vb_h": 130.0 }
+  ],
+  "references": [
+    {
+      "id": 0,
+      "key": "soda_can",
+      "name": "Soda Can (12 oz)",
+      "height_cm": 12.3,
+      "weight_kg": 0.36,
+      "category": "small"
+    },
+    {
+      "id": 1,
+      "key": "smartphone",
+      "name": "Smartphone",
+      "height_cm": 15.0,
+      "weight_kg": 0.2,
+      "category": "small"
+    },
+    {
+      "id": 2,
+      "key": "soda_bottle_500",
+      "svg": "soda_bottle",
+      "name": "Soda Bottle (500 ml)",
+      "height_cm": 20.5,
+      "weight_kg": 0.5,
+      "category": "small"
+    },
+    {
+      "id": 3,
+      "key": "house_cat",
+      "name": "House Cat",
+      "height_cm": 25.0,
+      "weight_kg": 4.5,
+      "category": "small"
+    },
+    {
+      "id": 4,
+      "key": "ruler_1ft",
+      "name": "Ruler (1 ft)",
+      "height_cm": 30.48,
+      "weight_kg": 0.05,
+      "category": "small"
+    },
+    {
+      "id": 5,
+      "key": "soda_bottle_2l",
+      "name": "2L Soda Bottle",
+      "height_cm": 31.0,
+      "weight_kg": 2.1,
+      "category": "small"
+    },
+    {
+      "id": 6,
+      "key": "baseball_bat",
+      "name": "Baseball Bat",
+      "height_cm": 86.0,
+      "weight_kg": 0.9,
+      "category": "small"
+    },
+    {
+      "id": 7,
+      "key": "car_sedan",
+      "name": "Sedan Car",
+      "height_cm": 145.0,
+      "weight_kg": 1500.0,
+      "category": "people_and_everyday"
+    },
+    {
+      "id": 8,
+      "key": "avg_female",
+      "svg": "human_female",
+      "name": "Average Female",
+      "height_cm": 164.0,
+      "weight_kg": 72.0,
+      "category": "people_and_everyday"
+    },
+    {
+      "id": 9,
+      "key": "avg_male",
+      "svg": "human_male",
+      "name": "Average Male",
+      "height_cm": 177.0,
+      "weight_kg": 85.0,
+      "category": "people_and_everyday"
+    },
+    {
+      "id": 10,
+      "key": "doorway",
+      "name": "Standard Doorway",
+      "height_cm": 203.0,
+      "weight_kg": 35.0,
+      "category": "people_and_everyday"
+    },
+    {
+      "id": 11,
+      "key": "school_bus",
+      "name": "School Bus",
+      "height_cm": 320.0,
+      "weight_kg": 12500.0,
+      "category": "people_and_everyday"
+    },
+    {
+      "id": 12,
+      "key": "elephant",
+      "name": "African Elephant",
+      "height_cm": 330.0,
+      "weight_kg": 6000.0,
+      "category": "people_and_everyday"
+    },
+    {
+      "id": 13,
+      "key": "giraffe",
+      "name": "Giraffe",
+      "height_cm": 520.0,
+      "weight_kg": 1200.0,
+      "category": "people_and_everyday"
+    },
+    {
+      "id": 14,
+      "key": "two_story_house",
+      "name": "2-Story House",
+      "height_cm": 800.0,
+      "weight_kg": 90000.0,
+      "category": "buildings"
+    },
+    {
+      "id": 15,
+      "key": "statue_of_liberty",
+      "name": "Statue of Liberty",
+      "height_cm": 9300.0,
+      "weight_kg": 225000.0,
+      "category": "buildings"
+    },
+    {
+      "id": 16,
+      "key": "big_ben",
+      "name": "Big Ben",
+      "height_cm": 9600.0,
+      "weight_kg": 8667000.0,
+      "category": "buildings"
+    },
+    {
+      "id": 17,
+      "key": "great_pyramid",
+      "name": "Great Pyramid",
+      "height_cm": 13880.0,
+      "weight_kg": 5900000000.0,
+      "category": "buildings"
+    },
+    {
+      "id": 18,
+      "key": "eiffel_tower",
+      "name": "Eiffel Tower",
+      "height_cm": 33000.0,
+      "weight_kg": 10100000.0,
+      "category": "buildings"
+    },
+    {
+      "id": 19,
+      "key": "empire_state",
+      "name": "Empire State Bldg",
+      "height_cm": 44320.0,
+      "weight_kg": 331000000.0,
+      "category": "buildings"
+    },
+    {
+      "id": 20,
+      "key": "burj_khalifa",
+      "name": "Burj Khalifa",
+      "height_cm": 82800.0,
+      "weight_kg": 500000000.0,
+      "category": "buildings"
+    }
+  ]
+}

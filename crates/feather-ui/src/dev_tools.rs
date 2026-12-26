@@ -446,15 +446,17 @@ impl DevToolsState {
                                 action = DevToolsAction::ForceUpdateCheck;
                             }
                             if let Some((msg, is_err)) = update_status {
-                                ui.label(
-                                    RichText::new(msg).small().color(if *is_err {
-                                        palette.danger
-                                    } else {
-                                        palette.success
-                                    }),
-                                );
+                                    ui.label(
+                                        RichText::new(msg).small().color(if *is_err {
+                                            palette.danger
+                                        } else {
+                                            palette.success
+                                        }),
+                                    );
                             }
                         });
+
+                        crate::visualiser::model::dev_align::render_dev_tools_section(ui, palette);
                     });
             });
 

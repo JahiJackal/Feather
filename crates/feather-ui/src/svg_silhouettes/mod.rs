@@ -361,13 +361,13 @@ pub fn get_or_rasterize_silhouette(ctx: &egui::Context, def: SvgSilhouetteDef) -
         return existing;
     }
 
-    let ink = Color32::from_rgb(18, 20, 26);
+    // Rasterize in pure white so callers can tint to black, white, or accent colors on the GPU.
     let img = rasterize_svg_silhouette(
         def.svg_xml,
         def.vb_w,
         def.vb_h,
         SILHOUETTE_RASTER_PX_H,
-        ink,
+        Color32::WHITE,
     );
     let outline = crate::visualiser::outline::OutlineProfile::from_color_image(&img);
     let opts = TextureOptions {
@@ -385,50 +385,22 @@ pub fn get_or_rasterize_silhouette(ctx: &egui::Context, def: SvgSilhouetteDef) -
     handle
 }
 
-macro_rules! silhouette {
-    ($name:ident, $key:literal, $vb_w:expr, $vb_h:expr) => {
-        pub const $name: SvgSilhouetteDef = SvgSilhouetteDef {
-            key: $key,
-            vb_w: $vb_w,
-            vb_h: $vb_h,
-            svg_xml: include_str!(concat!("../../assets/silhouettes/", $key, ".svg")),
-        };
-    };
+// ─── Bundled SVG Silhouettes (generated from `assets/silhouettes/silhouettes.json`) ──
+
+include!(concat!(env!("OUT_DIR"), "/silhouettes_gen.rs"));
+
+/// Look up a bundled SVG silhouette by its key in `assets/silhouettes/silhouettes.json`.
+pub fn by_key(key: &str) -> Option<SvgSilhouetteDef> {
+    ALL_SILHOUETTES.iter().copied().find(|s| s.key == key)
 }
 
-// ─── Bundled SVG Silhouettes (`crates/feather-ui/assets/silhouettes/*.svg`) ──
-
-silhouette!(SVG_HUMAN_MALE, "human_male", 100.0, 280.0);
-silhouette!(SVG_HUMAN_FEMALE, "human_female", 100.0, 280.0);
-silhouette!(SVG_CYLINDER, "cylinder", 64.0, 240.0);
-silhouette!(SVG_BOX_PILLAR, "box_pillar", 72.0, 240.0);
-silhouette!(SVG_SPHERE, "sphere", 200.0, 200.0);
-silhouette!(SVG_SODA_CAN, "soda_can", 110.0, 200.0);
-silhouette!(SVG_SMARTPHONE, "smartphone", 100.0, 204.0);
-silhouette!(SVG_SODA_BOTTLE, "soda_bottle", 84.0, 240.0);
-silhouette!(SVG_SODA_BOTTLE_2L, "soda_bottle_2l", 94.0, 260.0);
-silhouette!(SVG_HOUSE_CAT, "house_cat", 200.0, 190.0);
-silhouette!(SVG_RULER, "ruler_1ft", 38.0, 260.0);
-silhouette!(SVG_BASEBALL_BAT, "baseball_bat", 40.0, 280.0);
-silhouette!(SVG_CAR_SEDAN, "car_sedan", 320.0, 116.0);
-silhouette!(SVG_DOORWAY, "doorway", 110.0, 240.0);
-silhouette!(SVG_SCHOOL_BUS, "school_bus", 320.0, 118.0);
-silhouette!(SVG_ELEPHANT, "elephant", 280.0, 200.0);
-silhouette!(SVG_GIRAFFE, "giraffe", 160.0, 280.0);
-silhouette!(SVG_TWO_STORY_HOUSE, "two_story_house", 240.0, 190.0);
-silhouette!(SVG_STATUE_OF_LIBERTY, "statue_of_liberty", 110.0, 280.0);
-silhouette!(SVG_BIG_BEN, "big_ben", 66.0, 280.0);
-silhouette!(SVG_GREAT_PYRAMID, "great_pyramid", 280.0, 176.0);
-silhouette!(SVG_EIFFEL_TOWER, "eiffel_tower", 120.0, 280.0);
-silhouette!(SVG_EMPIRE_STATE, "empire_state", 84.0, 280.0);
-silhouette!(SVG_PHALLIC, "phallic", 100.0, 300.0);
-silhouette!(SVG_PHALLIC_SIDE, "phallic_side", 300.0, 110.0);
-silhouette!(SVG_BURJ_KHALIFA, "burj_khalifa", 74.0, 280.0);
-silhouette!(SVG_MEASURING_CUP, "measuring_cup", 180.0, 180.0);
-silhouette!(SVG_MILK_JUG, "milk_jug", 180.0, 240.0);
-silhouette!(SVG_BARREL, "barrel", 160.0, 220.0);
-silhouette!(SVG_OLYMPIC_POOL, "olympic_pool", 260.0, 130.0);
-silhouette!(SVG_OCEAN, "ocean", 260.0, 130.0);
+/// Look up a required bundled SVG silhouette by key, falling back to the first bundled entry.
+pub fn require(key: &str) -> SvgSilhouetteDef {
+    by_key(key).unwrap_or_else(|| {
+        debug_assert!(false, "unknown silhouette key '{key}' in silhouettes.json");
+        ALL_SILHOUETTES[0]
+    })
+}
 
 #[cfg(test)]
 mod tests {
@@ -436,41 +408,9 @@ mod tests {
 
     #[test]
     fn test_all_svg_silhouettes_rasterize_cleanly() {
-        let all = [
-            SVG_HUMAN_MALE,
-            SVG_HUMAN_FEMALE,
-            SVG_CYLINDER,
-            SVG_PHALLIC,
-            SVG_PHALLIC_SIDE,
-            SVG_BOX_PILLAR,
-            SVG_SPHERE,
-            SVG_SODA_CAN,
-            SVG_SMARTPHONE,
-            SVG_SODA_BOTTLE,
-            SVG_SODA_BOTTLE_2L,
-            SVG_HOUSE_CAT,
-            SVG_RULER,
-            SVG_BASEBALL_BAT,
-            SVG_CAR_SEDAN,
-            SVG_DOORWAY,
-            SVG_SCHOOL_BUS,
-            SVG_ELEPHANT,
-            SVG_GIRAFFE,
-            SVG_TWO_STORY_HOUSE,
-            SVG_STATUE_OF_LIBERTY,
-            SVG_BIG_BEN,
-            SVG_GREAT_PYRAMID,
-            SVG_EIFFEL_TOWER,
-            SVG_EMPIRE_STATE,
-            SVG_BURJ_KHALIFA,
-            SVG_MEASURING_CUP,
-            SVG_MILK_JUG,
-            SVG_BARREL,
-            SVG_OLYMPIC_POOL,
-            SVG_OCEAN,
-        ];
+        assert!(!ALL_SILHOUETTES.is_empty());
         let ink = Color32::from_rgb(18, 20, 26);
-        for def in all {
+        for &def in ALL_SILHOUETTES {
             let img = rasterize_svg_silhouette(def.svg_xml, def.vb_w, def.vb_h, 96, ink);
             assert!(
                 img.size[0] >= 16 && img.size[1] == 96,

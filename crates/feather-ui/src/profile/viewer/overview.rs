@@ -32,6 +32,7 @@ impl ProfileView<'_> {
             revealed_spoilers,
             scope_id: &format!("prof:{}", prof.id),
             hover_preview_links: true,
+            allow_visualiser_embeds: false,
             inlines: Some(&prof.inlines),
             underline_users: true,
             pinned_eicons: &general.pinned_eicons,

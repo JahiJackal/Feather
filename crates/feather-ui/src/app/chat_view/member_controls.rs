@@ -50,68 +50,75 @@ pub(super) fn render_top_controls(
         ui.spacing_mut().item_spacing.x = 6.0;
         let search_w = (ui.available_width() - SORT_BTN_SIZE - 6.0).max(80.0);
 
-        // Floating pill search bar
-        egui::Frame::new()
+        // Floating pill search bar — account for full Frame total_margin (inner_margin + stroke)
+        // so the row never exceeds ui.available_width() and triggers SidePanel width growth.
+        let pill_frame = egui::Frame::new()
             .fill(glass_pill_fill)
             .corner_radius(CONTROL_HEIGHT * 0.5)
             .stroke(Stroke::new(1.0_f32, palette.border))
             .inner_margin(egui::Margin::symmetric(10, 4))
-            .shadow(shadow)
-            .show(ui, |ui| {
-                ui.set_width((search_w - 20.0).max(56.0));
-                ui.set_height(CONTROL_HEIGHT - 8.0);
-                ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let (icon_rect, _) =
-                        ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
-                    paint_icon(
-                        ui.painter(),
-                        icon_rect.center(),
-                        12.0,
-                        IconKind::Search,
-                        palette.text_muted,
-                    );
+            .shadow(shadow);
+        let pill_margin = pill_frame.total_margin().sum();
+        let pill_inner_w = (search_w - pill_margin.x).max(56.0);
+        let pill_inner_h = (CONTROL_HEIGHT - pill_margin.y).max(16.0);
 
-                    let clear_w = if member_filter.is_empty() { 0.0 } else { 18.0 };
-                    let edit_w = (ui.available_width() - clear_w).max(32.0);
-                    ui.add(
-                        egui::TextEdit::singleline(member_filter)
-                            .frame(false)
-                            .hint_text("Search members...")
-                            .desired_width(edit_w),
-                    );
+        pill_frame.show(ui, |ui| {
+            ui.set_width(pill_inner_w);
+            ui.set_max_width(pill_inner_w);
+            ui.set_height(pill_inner_h);
+            ui.horizontal_centered(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let (icon_rect, _) =
+                    ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
+                paint_icon(
+                    ui.painter(),
+                    icon_rect.center(),
+                    12.0,
+                    IconKind::Search,
+                    palette.text_muted,
+                );
 
-                    if !member_filter.is_empty() {
-                        let (c_rect, c_resp) =
-                            ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
-                        let c_col = if c_resp.hovered() {
-                            palette.text_primary
-                        } else {
-                            palette.text_muted
-                        };
-                        if c_resp.hovered() {
-                            ui.painter().circle_filled(
-                                c_rect.center(),
-                                8.0,
-                                palette.button_hover_bg(),
-                            );
-                        }
-                        let g = ui.painter().layout_no_wrap(
-                            "×".into(),
-                            egui::FontId::proportional(13.0),
-                            c_col,
+                let clear_w = if member_filter.is_empty() { 0.0 } else { 16.0 + 6.0 };
+                let edit_w = (ui.available_width() - clear_w).max(24.0);
+                ui.add(
+                    egui::TextEdit::singleline(member_filter)
+                        .frame(false)
+                        .margin(egui::Margin::symmetric(0, 2))
+                        .hint_text("Search members...")
+                        .desired_width(edit_w),
+                );
+
+                if !member_filter.is_empty() {
+                    let (c_rect, c_resp) =
+                        ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
+                    let c_col = if c_resp.hovered() {
+                        palette.text_primary
+                    } else {
+                        palette.text_muted
+                    };
+                    if c_resp.hovered() {
+                        ui.painter().circle_filled(
+                            c_rect.center(),
+                            8.0,
+                            palette.button_hover_bg(),
                         );
-                        ui.painter().galley(
-                            c_rect.center() - g.size() * 0.5,
-                            g,
-                            c_col,
-                        );
-                        if c_resp.on_hover_text("Clear search").clicked() {
-                            member_filter.clear();
-                        }
                     }
-                });
+                    let g = ui.painter().layout_no_wrap(
+                        "×".into(),
+                        egui::FontId::proportional(13.0),
+                        c_col,
+                    );
+                    ui.painter().galley(
+                        c_rect.center() - g.size() * 0.5,
+                        g,
+                        c_col,
+                    );
+                    if c_resp.on_hover_text("Clear search").clicked() {
+                        member_filter.clear();
+                    }
+                }
             });
+        });
 
         // Circular sort & filter button on the top right
         let (rect, resp) =
@@ -422,4 +429,62 @@ fn filter_chip(ui: &mut Ui, label: &str, selected: bool, palette: &ThemePalette)
             .corner_radius(10.0),
     )
     .clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn members_top_controls_never_expand_right_side_panel_over_frames() {
+        let ctx = egui::Context::default();
+        let palette = ThemePalette::for_theme(fchat_storage::ThemeKind::Dark);
+        let statuses = HashSet::new();
+        let genders = HashSet::new();
+        let mut show_overlay = false;
+
+        for mut filter in [String::new(), "alice".to_string()] {
+            let panel_id = Id::new(("test_right_sidebar", filter.len()));
+            let mut widths = Vec::new();
+            for _ in 0..15 {
+                let mut input = egui::RawInput::default();
+                input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0)));
+                let _ = ctx.run(input, |ctx| {
+                    let resp = egui::SidePanel::right(panel_id)
+                        .resizable(true)
+                        .default_width(210.0)
+                        .width_range(190.0..=380.0)
+                        .frame(
+                            egui::Frame::new()
+                                .fill(palette.sidebar_bg)
+                                .inner_margin(egui::Margin::same(8))
+                                .stroke(Stroke::new(1.0_f32, palette.border)),
+                        )
+                        .show(ctx, |ui| {
+                            render_top_controls(
+                                ui,
+                                &mut filter,
+                                MemberSortMode::Normal,
+                                &statuses,
+                                &genders,
+                                &mut show_overlay,
+                                &palette,
+                            );
+                        });
+                    widths.push(resp.response.rect.width());
+                });
+            }
+            let settled = widths[1];
+            for (frame, &w) in widths.iter().enumerate().skip(1) {
+                assert!(
+                    (w - settled).abs() < 0.5,
+                    "right sidebar width crept on frame {frame} (filter={filter:?}): {widths:?}"
+                );
+            }
+            assert!(
+                settled < 220.0,
+                "right sidebar unexpectedly widened beyond default (filter={filter:?}): {settled}"
+            );
+        }
+    }
 }

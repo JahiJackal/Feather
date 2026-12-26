@@ -150,25 +150,25 @@ impl Renderer<'_, '_> {
                 }
             }
             BBCodeNode::VisualiserCompare { payload, summary } => {
-                let resp = ui
-                    .add(
-                        egui::Button::new(
-                            RichText::new("📏 See comparison")
-                                .size(rctx.base_font_size * 0.92)
-                                .strong()
-                                .color(Color32::WHITE),
-                        )
-                        .fill(rctx.palette.accent)
-                        .corner_radius(5.0),
-                    )
-                    .on_hover_text(format!("{summary}\nClick to open in Feather Visualiser"));
+                ui.end_row();
+                let (rect, clicked) =
+                    crate::visualiser::embed::render_visualiser_chat_embed(
+                        ui,
+                        payload,
+                        summary,
+                        rctx.base_font_size,
+                        rctx.palette,
+                        rctx.images,
+                        rctx.allow_visualiser_embeds,
+                    );
                 atoms.push(SelectableAtom::Atomic {
-                    rect: resp.rect,
+                    rect,
                     bbcode: format!("[i=fvis1://{payload}]{summary}[/i]"),
                 });
-                if resp.clicked() {
+                if clicked {
                     *action = Some(BBCodeAction::OpenVisualiserSnapshot(payload.clone()));
                 }
+                ui.end_row();
             }
 
             BBCodeNode::Icon(name) => {
@@ -244,15 +244,37 @@ impl Renderer<'_, '_> {
                             });
                         }
                         MediaStatus::Loading => {
-                            ui.horizontal(|ui| {
-                                ui.spinner();
-                                let lbl = if alt.is_empty() {
-                                    format!("Loading inline image #{id}...")
-                                } else {
-                                    format!("Loading image '{alt}'...")
-                                };
-                                ui.label(RichText::new(lbl).small().color(rctx.palette.text_muted));
-                            });
+                            if let Some(known_size) = rctx.images.known_media_size(&url) {
+                                let max_w = (ui.available_width() - 16.0).clamp(160.0, 720.0);
+                                let disp = fit_media_size(known_size, max_w, 560.0);
+                                ui.add_space(rows::padding(
+                                    style.halign,
+                                    ui.available_width(),
+                                    disp.x,
+                                ));
+                                let (rect, _) = ui.allocate_exact_size(disp, Sense::hover());
+                                ui.painter().rect_filled(rect, 4.0, rctx.palette.panel_bg);
+                                let mut child =
+                                    ui.new_child(egui::UiBuilder::new().max_rect(rect));
+                                child.set_clip_rect(ui.clip_rect().intersect(rect));
+                                child.centered_and_justified(|ui| {
+                                    ui.spinner();
+                                });
+                            } else {
+                                ui.horizontal(|ui| {
+                                    ui.spinner();
+                                    let lbl = if alt.is_empty() {
+                                        format!("Loading inline image #{id}...")
+                                    } else {
+                                        format!("Loading image '{alt}'...")
+                                    };
+                                    ui.label(
+                                        RichText::new(lbl)
+                                            .small()
+                                            .color(rctx.palette.text_muted),
+                                    );
+                                });
+                            }
                         }
                         MediaStatus::NotMedia => {
                             let lbl = if alt.is_empty() {

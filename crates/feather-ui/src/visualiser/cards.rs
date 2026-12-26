@@ -3,181 +3,12 @@
 //! Each card shows an optional character avatar on the left, bold character/item name on top,
 //! and a compact measurement readout below, with automatic non-overlapping placement.
 
+#[cfg(test)]
 use super::outline::OutlineProfile;
 use crate::fonts::bold_font_family;
 use egui::{Color32, Pos2, Rect, Stroke, TextureId, Vec2};
 
-/// A figure on the stage whose opaque alpha contour cards should avoid overlapping,
-/// while freely using any unoccupied transparent alpha space inside `rect`.
-#[derive(Debug, Clone, Copy)]
-pub struct StageObstacle {
-    pub rect: Rect,
-    pub outline: OutlineProfile,
-    pub horizontal_source: bool,
-    pub from_right: bool,
-    pub vertical_stage: bool,
-}
-
-impl StageObstacle {
-    pub fn solid(rect: Rect) -> Self {
-        Self {
-            rect,
-            outline: OutlineProfile::full(),
-            horizontal_source: false,
-            from_right: false,
-            vertical_stage: true,
-        }
-    }
-
-    /// Return the topmost opaque point `(x, y)` of this figure on a vertical stage,
-    /// ignoring any transparent alpha margin at the top of `self.rect`.
-    pub fn opaque_top_anchor(&self) -> Pos2 {
-        let bins = super::outline::OUTLINE_BINS;
-        if self.horizontal_source {
-            // Spun -90° CCW: tip is at u = 1.0 (highest bin), base at u = 0.0 (ground).
-            for b in (0..bins).rev() {
-                let v0 = self.outline.min_v[b];
-                let v1 = self.outline.max_v[b];
-                if v0 < v1 {
-                    let frac_from_ground = ((b + 1) as f32) / (bins as f32);
-                    let y = self.rect.max.y - frac_from_ground * self.rect.height();
-                    let x = self.rect.min.x + ((v0 + v1) * 0.5) * self.rect.width();
-                    return Pos2::new(x, y);
-                }
-            }
-        } else {
-            for b in 0..bins {
-                let u0 = self.outline.min_u[b];
-                let u1 = self.outline.max_u[b];
-                if u0 < u1 {
-                    let frac_from_top = (b as f32) / (bins as f32);
-                    let y = self.rect.min.y + frac_from_top * self.rect.height();
-                    let x = self.rect.min.x + ((u0 + u1) * 0.5) * self.rect.width();
-                    return Pos2::new(x, y);
-                }
-            }
-        }
-        Pos2::new(self.rect.center().x, self.rect.min.y)
-    }
-
-    /// Return the farthest opaque tip point `(x, y)` from where a horizontal item is rooted
-    /// (rightmost opaque point when `from_right == false`, leftmost when `from_right == true`),
-    /// ignoring any transparent alpha margin past the tip.
-    pub fn opaque_tip_anchor(&self) -> Pos2 {
-        let bins = super::outline::OUTLINE_BINS;
-        if self.horizontal_source {
-            for b in (0..bins).rev() {
-                let v0 = self.outline.min_v[b];
-                let v1 = self.outline.max_v[b];
-                if v0 < v1 {
-                    let frac_from_base = ((b + 1) as f32) / (bins as f32);
-                    let x = if self.from_right {
-                        self.rect.max.x - frac_from_base * self.rect.width()
-                    } else {
-                        self.rect.min.x + frac_from_base * self.rect.width()
-                    };
-                    let y = self.rect.min.y + ((v0 + v1) * 0.5) * self.rect.height();
-                    return Pos2::new(x, y);
-                }
-            }
-        } else {
-            for b in 0..bins {
-                let u0 = self.outline.min_u[b];
-                let u1 = self.outline.max_u[b];
-                if u0 < u1 {
-                    let frac_from_tip = (b as f32) / (bins as f32);
-                    let x = if self.from_right {
-                        self.rect.min.x + frac_from_tip * self.rect.width()
-                    } else {
-                        self.rect.max.x - frac_from_tip * self.rect.width()
-                    };
-                    let u_mid = (u0 + u1) * 0.5;
-                    let rel_y = if self.from_right { 1.0 - u_mid } else { u_mid };
-                    let y = self.rect.min.y + rel_y * self.rect.height();
-                    return Pos2::new(x, y);
-                }
-            }
-        }
-        let x = if self.from_right {
-            self.rect.min.x
-        } else {
-            self.rect.max.x
-        };
-        Pos2::new(x, self.rect.center().y)
-    }
-
-    /// Estimate the opaque pixel area of this obstacle intersecting `card_rect`.
-    /// Returns `0.0` when `card_rect` sits completely inside transparent alpha space.
-    pub fn opaque_overlap_area(&self, card_rect: Rect) -> f32 {
-        let inter = card_rect.intersect(self.rect);
-        if !inter.is_positive() {
-            return 0.0;
-        }
-        const SAMPLES: usize = 16;
-        let mut area = 0.0_f32;
-        if self.vertical_stage {
-            let h = self.rect.height().max(1.0);
-            let w = self.rect.width().max(1.0);
-            let dy = inter.height() / (SAMPLES as f32);
-            for s in 0..SAMPLES {
-                let y0 = inter.min.y + (s as f32) * dy;
-                let y1 = y0 + dy;
-                let span = if self.horizontal_source {
-                    let u0 = ((self.rect.max.y - y1) / h).clamp(0.0, 1.0);
-                    let u1 = ((self.rect.max.y - y0) / h).clamp(0.0, 1.0);
-                    self.outline.sample_horizontal_source_range(u0, u1)
-                } else {
-                    let v0 = ((y0 - self.rect.min.y) / h).clamp(0.0, 1.0);
-                    let v1 = ((y1 - self.rect.min.y) / h).clamp(0.0, 1.0);
-                    self.outline.sample_rotated_range(v0, v1, false)
-                };
-                if let Some((rel_l, rel_r)) = span {
-                    let ox0 = self.rect.min.x + rel_l * w;
-                    let ox1 = self.rect.min.x + rel_r * w;
-                    let ov = (inter.max.x.min(ox1) - inter.min.x.max(ox0)).max(0.0);
-                    area += ov * dy;
-                }
-            }
-        } else {
-            let len = self.rect.width().max(1.0);
-            let thick = self.rect.height().max(1.0);
-            let dx = inter.width() / (SAMPLES as f32);
-            for s in 0..SAMPLES {
-                let x0 = inter.min.x + (s as f32) * dx;
-                let x1 = x0 + dx;
-                let span = if self.horizontal_source {
-                    let (u0, u1) = if self.from_right {
-                        (
-                            1.0 - (x1 - self.rect.min.x) / len,
-                            1.0 - (x0 - self.rect.min.x) / len,
-                        )
-                    } else {
-                        ((x0 - self.rect.min.x) / len, (x1 - self.rect.min.x) / len)
-                    };
-                    self.outline.sample_horizontal_source_range(u0, u1)
-                } else {
-                    let (v0, v1) = if self.from_right {
-                        ((x0 - self.rect.min.x) / len, (x1 - self.rect.min.x) / len)
-                    } else {
-                        (
-                            1.0 - (x1 - self.rect.min.x) / len,
-                            1.0 - (x0 - self.rect.min.x) / len,
-                        )
-                    };
-                    self.outline.sample_rotated_range(v0, v1, self.from_right)
-                };
-                if let Some((rel_t, rel_b)) = span {
-                    let oy0 = self.rect.min.y + rel_t * thick;
-                    let oy1 = self.rect.min.y + rel_b * thick;
-                    let ov = (inter.max.y.min(oy1) - inter.min.y.max(oy0)).max(0.0);
-                    area += ov * dx;
-                }
-            }
-        }
-        area
-    }
-}
-
+pub use super::obstacle::StageObstacle;
 const CARD_PAD_X: f32 = 8.0;
 const CARD_PAD_Y: f32 = 6.0;
 const AVATAR_SIZE: f32 = 30.0;
@@ -196,6 +27,7 @@ pub struct MeasuredCard {
     avatar: Option<TextureId>,
     avatar_only: bool,
     is_target: bool,
+    dark_stage: bool,
 }
 
 /// Strip redundant possessive measurement suffixes (`"<Character>'s Height"` -> `"<Character>"`)
@@ -219,10 +51,21 @@ pub fn measure_stage_card(
     avatar: Option<TextureId>,
     is_target: bool,
     avatar_only: bool,
+    dark_stage: bool,
 ) -> MeasuredCard {
-    let ink_col = Color32::from_rgb(18, 20, 26);
-    let sub_ink = Color32::from_rgb(76, 84, 98);
-    let target_accent = Color32::from_rgb(38, 118, 232);
+    let (ink_col, sub_ink, target_accent) = if dark_stage {
+        (
+            Color32::from_rgb(242, 245, 250),
+            Color32::from_rgb(178, 186, 202),
+            Color32::from_rgb(82, 162, 255),
+        )
+    } else {
+        (
+            Color32::from_rgb(18, 20, 26),
+            Color32::from_rgb(76, 84, 98),
+            Color32::from_rgb(38, 118, 232),
+        )
+    };
     let title_col = if is_target { target_accent } else { ink_col };
 
     if avatar_only && avatar.is_some() {
@@ -235,6 +78,7 @@ pub fn measure_stage_card(
             avatar,
             avatar_only: true,
             is_target,
+            dark_stage,
         };
     }
 
@@ -252,22 +96,15 @@ pub fn measure_stage_card(
     let sub_galley = if clean_sub.is_empty() {
         None
     } else {
-        Some(painter.layout_no_wrap(
-            clean_sub,
-            egui::FontId::proportional(10.0),
-            sub_ink,
-        ))
+        Some(painter.layout_no_wrap(clean_sub, egui::FontId::proportional(10.0), sub_ink))
     };
 
     let text_w = title_galley
         .size()
         .x
         .max(sub_galley.as_ref().map(|g| g.size().x).unwrap_or(0.0));
-    let text_h = title_galley.size().y
-        + sub_galley
-            .as_ref()
-            .map(|g| 2.0 + g.size().y)
-            .unwrap_or(0.0);
+    let text_h =
+        title_galley.size().y + sub_galley.as_ref().map(|g| 2.0 + g.size().y).unwrap_or(0.0);
 
     let av_w = if avatar.is_some() {
         AVATAR_SIZE + AVATAR_GAP
@@ -293,6 +130,7 @@ pub fn measure_stage_card(
         avatar,
         avatar_only: false,
         is_target,
+        dark_stage,
     }
 }
 
@@ -313,7 +151,10 @@ pub fn place_card_avoiding_overlaps(
     let clamp_pos = |p: Pos2| -> Pos2 {
         let max_x = (bounds.max.x - size.x).max(bounds.min.x);
         let max_y = (bounds.max.y - size.y).max(bounds.min.y);
-        Pos2::new(p.x.clamp(bounds.min.x, max_x), p.y.clamp(bounds.min.y, max_y))
+        Pos2::new(
+            p.x.clamp(bounds.min.x, max_x),
+            p.y.clamp(bounds.min.y, max_y),
+        )
     };
 
     let overlap_area = |a: Rect, b: Rect| -> f32 {
@@ -353,10 +194,7 @@ pub fn place_card_avoiding_overlaps(
                 obs.rect.min.x - size.x - 6.0,
                 pref_clamped.y,
             )));
-            candidates.push(clamp_pos(Pos2::new(
-                obs.rect.max.x + 6.0,
-                pref_clamped.y,
-            )));
+            candidates.push(clamp_pos(Pos2::new(obs.rect.max.x + 6.0, pref_clamped.y)));
             candidates.push(clamp_pos(Pos2::new(
                 pref_clamped.x,
                 obs.rect.min.y - size.y - 6.0,
@@ -412,9 +250,20 @@ pub fn place_card_avoiding_overlaps(
 
 /// Paint a slightly translucent measurement card (or compact profile-pic-only badge) at `rect`.
 pub fn paint_stage_card(painter: &egui::Painter, rect: Rect, card: MeasuredCard) {
-    let target_accent = Color32::from_rgb(38, 118, 232);
+    let target_accent = if card.dark_stage {
+        Color32::from_rgb(82, 162, 255)
+    } else {
+        Color32::from_rgb(38, 118, 232)
+    };
     let border = if card.is_target {
-        Color32::from_rgba_unmultiplied(target_accent.r(), target_accent.g(), target_accent.b(), 185)
+        Color32::from_rgba_unmultiplied(
+            target_accent.r(),
+            target_accent.g(),
+            target_accent.b(),
+            if card.dark_stage { 210 } else { 185 },
+        )
+    } else if card.dark_stage {
+        Color32::from_rgba_unmultiplied(92, 102, 120, 200)
     } else {
         Color32::from_rgba_unmultiplied(176, 184, 198, 200)
     };
@@ -439,12 +288,16 @@ pub fn paint_stage_card(painter: &egui::Painter, rect: Rect, card: MeasuredCard)
         return;
     }
 
-    let fill = Color32::from_rgba_unmultiplied(255, 255, 255, 212);
+    let fill = if card.dark_stage {
+        Color32::from_rgba_unmultiplied(24, 28, 36, 222)
+    } else {
+        Color32::from_rgba_unmultiplied(255, 255, 255, 212)
+    };
     // Subtle soft shadow
     painter.rect_filled(
         rect.translate(Vec2::new(0.0, 2.0)),
         8.0,
-        Color32::from_black_alpha(18),
+        Color32::from_black_alpha(if card.dark_stage { 42 } else { 18 }),
     );
     painter.rect(
         rect,
@@ -460,10 +313,15 @@ pub fn paint_stage_card(painter: &egui::Painter, rect: Rect, card: MeasuredCard)
         let av_rect = Rect::from_min_size(Pos2::new(content_x, av_y), Vec2::splat(AVATAR_SIZE));
         let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
         painter.image(av_tex, av_rect, uv, Color32::WHITE);
+        let av_border = if card.dark_stage {
+            Color32::from_rgba_unmultiplied(110, 122, 142, 175)
+        } else {
+            Color32::from_rgba_unmultiplied(160, 170, 185, 160)
+        };
         painter.rect_stroke(
             av_rect,
             4.0,
-            Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(160, 170, 185, 160)),
+            Stroke::new(1.0_f32, av_border),
             egui::StrokeKind::Inside,
         );
         content_x += AVATAR_SIZE + AVATAR_GAP;
@@ -527,7 +385,10 @@ mod tests {
             0.0,
             "expected card to sit cleanly inside transparent alpha pocket, got rect={placed:?}"
         );
-        assert!(placed.max.x <= 220.0, "expected card in left alpha pocket, got {placed:?}");
+        assert!(
+            placed.max.x <= 220.0,
+            "expected card in left alpha pocket, got {placed:?}"
+        );
     }
 
     #[test]

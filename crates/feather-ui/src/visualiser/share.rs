@@ -1,14 +1,37 @@
 //! Shareable Visualiser comparison snapshots (`[i=fvis1://<base64url>]<summary>[/i]`)
 //! and PNG image encoding for Save / Auto-Upload sharing.
 
+use super::{
+    comparison::Comparison,
+    encoding::{b64url_decode, b64url_encode},
+    model::FootPose,
+    saved_chars::CharacterViewKind,
+    views::{MAX_KG, MIN_KG},
+    volume_display_subject, ItemRef,
+};
+use fchat_storage::GeneralSettings;
+
 use super::sidebar::CustomStageInput;
 use super::stage::{
     format_short_imperial, format_short_metric, format_short_weight, StageLayoutMode, VisualizeMode,
 };
+use super::ui_options::StageBackground;
 use super::volume::{format_container_summary, VolumeAmount, VolumeStageEntry};
-use crate::visualize_modal::{RefObjectKind, RemoteImageState, TargetShape, VisualizeState};
+use super::{RefObjectKind, RemoteImageState, TargetShape, VisualizeState};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+
+fn is_zero_weight(kg: &f64) -> bool {
+    *kg == 0.0
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
+fn is_zero_u8(v: &u8) -> bool {
+    *v == 0
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VisualiserSnapshot {
@@ -17,19 +40,43 @@ pub struct VisualiserSnapshot {
     /// Penis layout: 0 = Vertical, 1 = Opposite, 2 = LeftToRight
     #[serde(default)]
     pub l: u8,
-    /// Penis side view toggle
+    /// Penis/Foot side view toggle
     #[serde(default)]
     pub sv: bool,
+    /// Foot resting flat on the ground (`Side down` pose)
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fd: bool,
+    /// Foot viewed from above while standing (`Top view` pose)
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ft: bool,
     /// Profile-pic-only card mode
     #[serde(default)]
     pub ao: bool,
+    /// Stage background: 0 = White, 1 = Black, 2 = Transparent
+    #[serde(default, skip_serializing_if = "is_zero_u8")]
+    pub bg: u8,
+    /// Hide floating cards
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub nc: bool,
+    /// Hide scale grid lines
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ng: bool,
+    /// Hide scale ruler & labels
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub nr: bool,
+    /// Hide ground / origin baseline
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub nb: bool,
+    /// Hide dashed target top line
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub nt: bool,
     pub lbl: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sub: Option<String>,
     pub cm: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub w: Option<f64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_weight")]
     pub kg: f64,
     /// TargetShape index
     pub sh: u8,
@@ -52,11 +99,20 @@ pub struct VisualiserSnapshot {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapInput {
+    // Older clients stored only the global side flag.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<bool>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub fd: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub ft: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub character: bool,
     pub lbl: String,
     pub cm: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub w: Option<f64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "is_zero_weight")]
     pub kg: f64,
     pub sh: u8,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -67,6 +123,8 @@ pub struct SnapInput {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapVolInput {
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub character: bool,
     pub t: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub tier: String,
@@ -82,71 +140,35 @@ fn shape_to_u8(s: TargetShape) -> u8 {
         TargetShape::Phallic => 3,
         TargetShape::BoxPillar => 4,
         TargetShape::Sphere => 5,
+        TargetShape::Foot => 6,
     }
 }
 
-fn u8_to_shape(v: u8) -> TargetShape {
+pub(crate) fn u8_to_shape(v: u8) -> TargetShape {
     match v {
         1 => TargetShape::Female,
         2 => TargetShape::Cylinder,
         3 => TargetShape::Phallic,
         4 => TargetShape::BoxPillar,
         5 => TargetShape::Sphere,
+        6 => TargetShape::Foot,
         _ => TargetShape::Male,
     }
 }
 
 fn ref_to_u8(r: RefObjectKind) -> u8 {
-    match r {
-        RefObjectKind::SodaCan => 0,
-        RefObjectKind::Smartphone => 1,
-        RefObjectKind::SodaBottle500 => 2,
-        RefObjectKind::HouseCat => 3,
-        RefObjectKind::Ruler1Ft => 4,
-        RefObjectKind::SodaBottle2L => 5,
-        RefObjectKind::BaseballBat => 6,
-        RefObjectKind::CarSedan => 7,
-        RefObjectKind::AvgFemale => 8,
-        RefObjectKind::AvgMale => 9,
-        RefObjectKind::Doorway => 10,
-        RefObjectKind::SchoolBus => 11,
-        RefObjectKind::Elephant => 12,
-        RefObjectKind::Giraffe => 13,
-        RefObjectKind::TwoStoryHouse => 14,
-        RefObjectKind::StatueOfLiberty => 15,
-        RefObjectKind::BigBen => 16,
-        RefObjectKind::GreatPyramid => 17,
-        RefObjectKind::EiffelTower => 18,
-        RefObjectKind::EmpireState => 19,
-        RefObjectKind::BurjKhalifa => 20,
-    }
+    super::REF_OBJECTS
+        .iter()
+        .find(|spec| spec.kind == r)
+        .map(|spec| spec.id)
+        .unwrap_or(0)
 }
 
-fn u8_to_ref(v: u8) -> Option<RefObjectKind> {
-    Some(match v {
-        0 => RefObjectKind::SodaCan,
-        1 => RefObjectKind::Smartphone,
-        2 => RefObjectKind::SodaBottle500,
-        3 => RefObjectKind::HouseCat,
-        4 => RefObjectKind::Ruler1Ft,
-        5 => RefObjectKind::SodaBottle2L,
-        6 => RefObjectKind::BaseballBat,
-        7 => RefObjectKind::CarSedan,
-        8 => RefObjectKind::AvgFemale,
-        9 => RefObjectKind::AvgMale,
-        10 => RefObjectKind::Doorway,
-        11 => RefObjectKind::SchoolBus,
-        12 => RefObjectKind::Elephant,
-        13 => RefObjectKind::Giraffe,
-        14 => RefObjectKind::TwoStoryHouse,
-        15 => RefObjectKind::StatueOfLiberty,
-        16 => RefObjectKind::BigBen,
-        17 => RefObjectKind::GreatPyramid,
-        18 => RefObjectKind::EiffelTower,
-        19 => RefObjectKind::EmpireState,
-        20 => RefObjectKind::BurjKhalifa,
-        _ => return None,
-    })
+pub(crate) fn u8_to_ref(v: u8) -> Option<RefObjectKind> {
+    super::REF_OBJECTS
+        .iter()
+        .find(|spec| spec.id == v)
+        .map(|spec| spec.kind)
 }
 
 fn vol_to_opt(v: VolumeAmount) -> Option<f64> {
@@ -157,7 +179,7 @@ fn vol_to_opt(v: VolumeAmount) -> Option<f64> {
     }
 }
 
-fn opt_to_vol(v: Option<f64>) -> VolumeAmount {
+pub(crate) fn opt_to_vol(v: Option<f64>) -> VolumeAmount {
     match v {
         None => VolumeAmount::Zero,
         Some(l) if l < 0.0 => VolumeAmount::Infinite,
@@ -165,10 +187,44 @@ fn opt_to_vol(v: Option<f64>) -> VolumeAmount {
     }
 }
 
-/// Build a complete `VisualiserSnapshot` from the live `VisualizeState`.
-pub fn snapshot_from_state(vis: &VisualizeState) -> VisualiserSnapshot {
-    let mut refs: Vec<u8> = vis.selected_refs.iter().map(|&r| ref_to_u8(r)).collect();
-    refs.sort_unstable();
+/// Share only the visible axis and active image for each figure.
+pub fn snapshot_from_state(vis: &VisualizeState, general: &GeneralSettings) -> VisualiserSnapshot {
+    let scene = Comparison::for_dialog(vis, general);
+    let volume = scene.volumes.first();
+    let target = scene.figures.first();
+    let side = target.is_some_and(|f| f.side || f.foot_pose == FootPose::SideDown);
+    let fd = target.is_some_and(|f| f.shape == TargetShape::Foot && f.foot_pose == FootPose::SideDown);
+    let ft = target.is_some_and(|f| f.shape == TargetShape::Foot && f.foot_pose == FootPose::Top);
+    let mut refs = Vec::new();
+    let mut inps = Vec::new();
+    for f in scene.figures.iter().skip(1) {
+        if let ItemRef::Builtin(kind) = f.id {
+            refs.push(ref_to_u8(kind));
+            continue;
+        }
+        let inp_side = f.side || f.foot_pose == FootPose::SideDown;
+        let inp_fd = f.shape == TargetShape::Foot && f.foot_pose == FootPose::SideDown;
+        let inp_ft = f.shape == TargetShape::Foot && f.foot_pose == FootPose::Top;
+        inps.push(SnapInput {
+            lbl: f.title.clone(),
+            cm: f.cm,
+            w: f.width,
+            kg: if vis.mode == VisualizeMode::Weight {
+                f.kg
+            } else {
+                0.0
+            },
+            sh: shape_to_u8(f.shape),
+            url: f.url.clone().filter(|_| !f.side),
+            surl: f.url.clone().filter(|_| f.side),
+            side: ((f.shape == TargetShape::Phallic || f.shape == TargetShape::Foot)
+                && inp_side != side)
+                .then_some(inp_side),
+            fd: inp_fd,
+            ft: inp_ft,
+            character: f.character,
+        });
+    }
     VisualiserSnapshot {
         m: match vis.mode {
             VisualizeMode::Length => 0,
@@ -180,48 +236,54 @@ pub fn snapshot_from_state(vis: &VisualizeState) -> VisualiserSnapshot {
             StageLayoutMode::OppositeSides => 1,
             StageLayoutMode::LeftToRight => 2,
         },
-        sv: vis.penis_side_view,
-        ao: vis.avatar_only_cards,
-        lbl: vis.label.clone(),
-        sub: vis.subject.clone(),
-        cm: vis.target_cm,
-        w: vis.target_width_cm,
-        kg: vis.target_kg,
-        sh: shape_to_u8(vis.target_shape),
-        url: vis.front_image_url.clone(),
-        surl: vis.side_image_url.clone(),
-        vt: vis.target_volume_tier.clone(),
-        va: vol_to_opt(vis.target_volume),
+        sv: side,
+        fd,
+        ft,
+        ao: vis.ui_options.avatar_only_cards,
+        bg: vis.ui_options.background.to_u8(),
+        nc: !vis.ui_options.show_cards,
+        ng: !vis.ui_options.show_grid_lines,
+        nr: !vis.ui_options.show_ruler,
+        nb: !vis.ui_options.show_ground_line,
+        nt: !vis.ui_options.show_target_line,
+        lbl: volume
+            .map(|v| format_container_summary(v.amount))
+            .unwrap_or_else(|| vis.label.clone()),
+        sub: if volume.is_some() {
+            volume_display_subject(vis)
+        } else {
+            vis.subject.clone()
+        },
+        cm: target.map_or(0.0, |f| f.cm),
+        w: target.and_then(|f| f.width),
+        kg: target
+            .filter(|_| vis.mode == VisualizeMode::Weight)
+            .map_or(0.0, |f| f.kg),
+        sh: target.map_or(0, |f| shape_to_u8(f.shape)),
+        url: target.filter(|f| !f.side).and_then(|f| f.url.clone()),
+        surl: target.filter(|f| f.side).and_then(|f| f.url.clone()),
+        vt: volume.map(|v| v.tier_label.clone()).unwrap_or_default(),
+        va: volume.and_then(|v| vol_to_opt(v.amount)),
         refs,
-        inps: vis
-            .custom_inputs
+        inps,
+        vins: scene
+            .volumes
             .iter()
-            .map(|i| SnapInput {
-                lbl: i.label.clone(),
-                cm: i.height_cm,
-                w: i.width_cm,
-                kg: i.weight_kg,
-                sh: shape_to_u8(i.shape),
-                url: i.front_image_url.clone(),
-                surl: i.side_image_url.clone(),
-            })
-            .collect(),
-        vins: vis
-            .volume_inputs
-            .iter()
+            .skip(1)
             .map(|v| SnapVolInput {
                 t: v.title.clone(),
                 tier: v.tier_label.clone(),
                 va: vol_to_opt(v.amount),
+                character: v.character,
             })
             .collect(),
     }
 }
 
 /// Encode the live `VisualizeState` into a shareable BBCode tag that renders as plain italic
-/// summary text on other F-Chat clients and as a `"See comparison"` button in Feather.
-pub fn encode_visualiser_bbcode(vis: &VisualizeState) -> String {
-    let snap = snapshot_from_state(vis);
+/// summary text on other F-Chat clients and an interactive comparison in Feather.
+pub fn encode_visualiser_bbcode(vis: &VisualizeState, general: &GeneralSettings) -> String {
+    let snap = snapshot_from_state(vis, general);
     let json = serde_json::to_vec(&snap).unwrap_or_default();
     let b64 = b64url_encode(&json);
     let summary = build_plain_summary(vis);
@@ -229,7 +291,12 @@ pub fn encode_visualiser_bbcode(vis: &VisualizeState) -> String {
 }
 
 fn build_plain_summary(vis: &VisualizeState) -> String {
-    let lead = vis.subject.as_deref().unwrap_or(vis.label.as_str());
+    let volume = volume_display_subject(vis);
+    let lead = if vis.mode == VisualizeMode::Volume {
+        volume.as_deref().unwrap_or("Cumshot")
+    } else {
+        vis.subject.as_deref().unwrap_or(vis.label.as_str())
+    };
     match vis.mode {
         VisualizeMode::Length => {
             if let Some(w) = vis.target_width_cm {
@@ -247,7 +314,10 @@ fn build_plain_summary(vis: &VisualizeState) -> String {
             }
         }
         VisualizeMode::Weight => {
-            format!("Comparison: {lead} ({})", format_short_weight(vis.target_kg))
+            format!(
+                "Comparison: {lead} ({})",
+                format_short_weight(vis.target_kg)
+            )
         }
         VisualizeMode::Volume => {
             format!(
@@ -272,6 +342,8 @@ pub fn decode_visualiser_snapshot(payload: &str) -> Option<VisualiserSnapshot> {
 /// Restore a `VisualiserSnapshot` onto `vis`, recreating all measurements, layouts, side view,
 /// built-in references, and comparison inputs.
 pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapshot) {
+    *vis = VisualizeState::default();
+    vis.initialized = true;
     vis.mode = match snap.m {
         1 => VisualizeMode::Weight,
         2 => VisualizeMode::Volume,
@@ -282,33 +354,45 @@ pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapsho
         2 => StageLayoutMode::LeftToRight,
         _ => StageLayoutMode::Vertical,
     };
-    vis.penis_side_view = snap.sv;
-    vis.avatar_only_cards = snap.ao;
+
+    vis.ui_options.avatar_only_cards = snap.ao;
+    vis.ui_options.background = StageBackground::from_u8(snap.bg);
+    vis.ui_options.snapshot_background_locked = true;
+    vis.ui_options.show_cards = !snap.nc;
+    vis.ui_options.show_grid_lines = !snap.ng;
+    vis.ui_options.show_ruler = !snap.nr;
+    vis.ui_options.show_ground_line = !snap.nb;
+    vis.ui_options.show_target_line = !snap.nt;
     vis.label = snap.lbl;
     vis.subject = snap.sub;
-    vis.target_cm = snap.cm.max(0.5);
+    if snap.cm > 0.0 {
+        vis.target_cm = snap.cm.max(0.5);
+    }
     vis.target_width_cm = snap.w.filter(|v| *v > 0.1);
-    vis.target_kg = snap.kg.max(0.1);
+    if snap.kg > 0.0 {
+        vis.target_kg = snap.kg.clamp(MIN_KG, MAX_KG);
+    }
     vis.target_shape = u8_to_shape(snap.sh);
-    vis.custom_target_preset_id = None;
+    vis.target_view =
+        CharacterViewKind::for_shape_pose(vis.target_shape, snap.sv, snap.fd, snap.ft);
     vis.front_image_url = snap.url.filter(|u| !u.trim().is_empty());
     vis.side_image_url = snap.surl.filter(|u| !u.trim().is_empty());
-    vis.remote_image_url = if vis.penis_side_view {
+    vis.remote_image_url = if vis.target_view.is_horizontal_source() {
         vis.side_image_url.clone()
     } else {
         vis.front_image_url.clone()
     };
     vis.use_remote_image = vis.remote_image_url.is_some();
-    vis.remote_image_rx = None;
-    vis.remote_image_state = RemoteImageState::None;
-    vis.target_volume_tier = snap.vt;
-    vis.target_volume = opt_to_vol(snap.va);
+    if vis.mode == VisualizeMode::Volume || !snap.vt.is_empty() || snap.va.is_some() {
+        vis.target_volume_tier = snap.vt;
+        vis.target_volume = opt_to_vol(snap.va);
+        vis.volume_custom_str = super::volume::format_short_volume_metric(vis.target_volume);
+    }
     vis.selected_refs = snap
         .refs
         .into_iter()
         .filter_map(u8_to_ref)
         .collect::<HashSet<_>>();
-    vis.selected_custom_refs.clear();
     vis.custom_inputs = snap
         .inps
         .into_iter()
@@ -316,22 +400,34 @@ pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapsho
             let shape = u8_to_shape(i.sh);
             let front = i.url.filter(|u| !u.trim().is_empty());
             let side = i.surl.filter(|u| !u.trim().is_empty());
-            let active_url = if vis.penis_side_view && shape == TargetShape::Phallic {
+            let view_kind = CharacterViewKind::for_shape_pose(
+                shape,
+                i.side.unwrap_or(snap.sv),
+                i.fd,
+                i.ft,
+            );
+            let active_url = if view_kind.is_horizontal_source() {
                 side.clone()
             } else {
                 front.clone()
             };
             CustomStageInput {
+                character: i.character,
                 label: i.lbl,
                 height_cm: i.cm.max(0.5),
                 width_cm: i.w.filter(|v| *v > 0.1),
-                weight_kg: i.kg.max(0.0),
+                weight_kg: if i.kg > 0.0 {
+                    i.kg.clamp(MIN_KG, MAX_KG)
+                } else {
+                    0.0
+                },
                 shape,
-                custom_preset_id: None,
+                view_kind,
+                character_data: None,
                 image_url: active_url,
                 front_image_url: front,
                 side_image_url: side,
-                remote_rx: None,
+                force_model: false,
                 remote_state: RemoteImageState::None,
             }
         })
@@ -340,6 +436,7 @@ pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapsho
         .vins
         .into_iter()
         .map(|v| VolumeStageEntry {
+            character: v.character,
             title: v.t,
             tier_label: v.tier,
             amount: opt_to_vol(v.va),
@@ -347,9 +444,6 @@ pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapsho
             avatar: None,
         })
         .collect();
-    vis.profile_compare = None;
-    vis.sidebar_open = false;
-    vis.selected = None;
 }
 
 /// Encode an `egui::ColorImage` to PNG bytes for saving or auto-uploading.
@@ -370,99 +464,6 @@ pub fn encode_color_image_png(img: &egui::ColorImage) -> Result<Vec<u8>, String>
     Ok(out)
 }
 
-const B64_ALPHABET: &[u8; 64] =
-    b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-
-fn b64url_encode(input: &[u8]) -> String {
-    let mut out = String::with_capacity((input.len() * 4 + 2) / 3);
-    for chunk in input.chunks(3) {
-        let b0 = chunk[0] as u32;
-        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(B64_ALPHABET[((n >> 18) & 63) as usize] as char);
-        out.push(B64_ALPHABET[((n >> 12) & 63) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(B64_ALPHABET[((n >> 6) & 63) as usize] as char);
-        }
-        if chunk.len() > 2 {
-            out.push(B64_ALPHABET[(n & 63) as usize] as char);
-        }
-    }
-    out
-}
-
-fn b64url_val(b: u8) -> Option<u32> {
-    match b {
-        b'A'..=b'Z' => Some((b - b'A') as u32),
-        b'a'..=b'z' => Some((b - b'a' + 26) as u32),
-        b'0'..=b'9' => Some((b - b'0' + 52) as u32),
-        b'-' | b'+' => Some(62),
-        b'_' | b'/' => Some(63),
-        _ => None,
-    }
-}
-
-fn b64url_decode(s: &str) -> Option<Vec<u8>> {
-    let bytes: Vec<u8> = s.bytes().filter(|&b| b != b'=').collect();
-    if bytes.len() % 4 == 1 {
-        return None;
-    }
-    let mut out = Vec::with_capacity((bytes.len() * 3) / 4);
-    for chunk in bytes.chunks(4) {
-        let v0 = b64url_val(chunk[0])?;
-        let v1 = b64url_val(chunk[1])?;
-        out.push(((v0 << 2) | (v1 >> 4)) as u8);
-        if chunk.len() > 2 {
-            let v2 = b64url_val(chunk[2])?;
-            out.push((((v1 & 0x0F) << 4) | (v2 >> 2)) as u8);
-            if chunk.len() > 3 {
-                let v3 = b64url_val(chunk[3])?;
-                out.push((((v2 & 0x03) << 6) | v3) as u8);
-            }
-        }
-    }
-    Some(out)
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn visualiser_bbcode_roundtrips_full_state_and_parses_in_bbcode() {
-        let mut vis = VisualizeState::default();
-        vis.mode = VisualizeMode::Length;
-        vis.penis_layout = StageLayoutMode::OppositeSides;
-        vis.penis_side_view = true;
-        vis.subject = Some("Alex's Penis".into());
-        vis.target_cm = 24.0;
-        vis.target_width_cm = Some(6.0);
-        vis.target_shape = TargetShape::Phallic;
-        vis.front_image_url = Some("https://iili.io/front.png".into());
-        vis.side_image_url = Some("https://iili.io/side.png".into());
-        vis.selected_refs = HashSet::from([RefObjectKind::SodaBottle2L]);
-
-        let bb = encode_visualiser_bbcode(&vis);
-        assert!(bb.starts_with("[i=fvis1://"));
-        assert!(bb.ends_with("[/i]"));
-
-        // Verify fchat_bbcode parses it as VisualiserCompare
-        let nodes = fchat_bbcode::BBCodeParser::chat().parse(&bb);
-        assert_eq!(nodes.len(), 1);
-        let fchat_bbcode::BBCodeNode::VisualiserCompare { payload, summary } = &nodes[0] else {
-            panic!("expected VisualiserCompare node, got {:?}", nodes);
-        };
-        assert!(summary.contains("Alex's Penis"));
-
-        let snap = decode_visualiser_snapshot(payload).expect("valid snapshot");
-        let mut restored = VisualizeState::default();
-        apply_snapshot_to_state(&mut restored, snap);
-        assert_eq!(restored.penis_layout, StageLayoutMode::OppositeSides);
-        assert!(restored.penis_side_view);
-        assert_eq!(restored.subject.as_deref(), Some("Alex's Penis"));
-        assert!((restored.target_cm - 24.0).abs() < 0.01);
-        assert_eq!(restored.remote_image_url.as_deref(), Some("https://iili.io/side.png"));
-        assert_eq!(restored.selected_refs, HashSet::from([RefObjectKind::SodaBottle2L]));
-    }
-}
+#[path = "share_tests.rs"]
+mod tests;

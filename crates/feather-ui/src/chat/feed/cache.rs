@@ -8,6 +8,8 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
 
+const MAX_PARKED_VIEWS: usize = 15;
+
 #[derive(Default)]
 pub struct FeedCache {
     character: String,
@@ -21,6 +23,21 @@ pub struct FeedCache {
     pub(super) groups: Vec<Group>,
     geometry: Option<Geometry>,
     pub(super) bodies: Bodies,
+    parked: Vec<ParkedView>,
+}
+
+struct ParkedView {
+    character: String,
+    conversation: String,
+    disallowed: Vec<String>,
+    header: CachedText,
+    preview: CachedText,
+    queries: Filters,
+    ids: Vec<u64>,
+    indices: Vec<usize>,
+    groups: Vec<Group>,
+    geometry: Option<Geometry>,
+    bodies: Bodies,
 }
 
 #[derive(Default)]
@@ -55,13 +72,56 @@ pub(super) struct Group {
 }
 
 impl FeedCache {
+    fn take_active_view(&mut self) -> ParkedView {
+        ParkedView {
+            character: std::mem::take(&mut self.character),
+            conversation: std::mem::take(&mut self.conversation),
+            disallowed: std::mem::take(&mut self.disallowed),
+            header: std::mem::take(&mut self.header),
+            preview: std::mem::take(&mut self.preview),
+            queries: std::mem::take(&mut self.queries),
+            ids: std::mem::take(&mut self.ids),
+            indices: std::mem::take(&mut self.indices),
+            groups: std::mem::take(&mut self.groups),
+            geometry: self.geometry.take(),
+            bodies: std::mem::take(&mut self.bodies),
+        }
+    }
+
+    fn restore_view(&mut self, view: ParkedView) {
+        self.character = view.character;
+        self.conversation = view.conversation;
+        self.disallowed = view.disallowed;
+        self.header = view.header;
+        self.preview = view.preview;
+        self.queries = view.queries;
+        self.ids = view.ids;
+        self.indices = view.indices;
+        self.groups = view.groups;
+        self.geometry = view.geometry;
+        self.bodies = view.bodies;
+    }
+
     pub fn begin_view(&mut self, character: &str, key: &str, settings: &GeneralSettings) {
         if self.character != character || self.conversation != key {
-            *self = Self {
-                character: character.into(),
-                conversation: key.to_owned(),
-                ..Self::default()
-            };
+            if !self.character.is_empty() || !self.conversation.is_empty() {
+                let old = self.take_active_view();
+                self.parked.push(old);
+                if self.parked.len() > MAX_PARKED_VIEWS {
+                    self.parked.remove(0);
+                }
+            }
+            if let Some(pos) = self
+                .parked
+                .iter()
+                .position(|v| v.character == character && v.conversation == key)
+            {
+                let view = self.parked.remove(pos);
+                self.restore_view(view);
+            } else {
+                self.character = character.into();
+                self.conversation = key.to_owned();
+            }
         }
         if self.disallowed != settings.disallowed_tags {
             self.disallowed.clone_from(&settings.disallowed_tags);

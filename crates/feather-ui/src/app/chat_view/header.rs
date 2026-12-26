@@ -277,6 +277,7 @@ impl ChatView<'_> {
                                 revealed_spoilers,
                                 scope_id: &format!("desc:{cid}"),
                                 hover_preview_links: true,
+                                allow_visualiser_embeds: false,
                                 inlines: None,
                                 underline_users: true,
                                 pinned_eicons: &general.pinned_eicons,

@@ -14,6 +14,7 @@ impl FeatherApp {
         let mut open_settings_req = false;
         let mut open_logs_req = false;
         let mut open_import_req = false;
+        let mut open_visualiser_req = false;
         let mut add_tab_req = false;
 
         let tab_bar_bottom = egui::TopBottomPanel::top("feather_tab_bar")
@@ -302,6 +303,19 @@ impl FeatherApp {
                         {
                             open_import_req = true;
                         }
+                        if icon_text_button(
+                            ui,
+                            IconKind::Ruler,
+                            "Visualiser",
+                            palette.text_muted,
+                            palette.button_hover_bg(),
+                            palette.text_primary,
+                        )
+                        .on_hover_text("Open Measurement Visualiser")
+                        .clicked()
+                        {
+                            open_visualiser_req = true;
+                        }
                     });
                 });
             })
@@ -338,6 +352,9 @@ impl FeatherApp {
         if open_import_req {
             self.modals.backup_inventory_loaded = false;
             self.modals.active = ActiveModal::ImportBackup;
+        }
+        if open_visualiser_req {
+            self.open_general_visualiser();
         }
 
         tab_bar_bottom

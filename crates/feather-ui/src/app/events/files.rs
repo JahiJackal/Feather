@@ -18,16 +18,6 @@ impl FeatherApp {
         });
     }
 
-    pub(super) fn picked_visualiser_preset_file(&mut self, path: PathBuf) {
-        if self.modals.vis_preset_draft.name.trim().is_empty() {
-            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                self.modals.vis_preset_draft.name = stem.replace(['_', '-'], " ");
-            }
-        }
-        self.modals.vis_preset_draft.picked_path = Some(path);
-        self.modals.vis_preset_draft.status = None;
-    }
-
     pub(super) fn pick_uploader(&self) {
         self.spawn_optional(async {
             let file = rfd::AsyncFileDialog::new()

@@ -36,7 +36,7 @@ impl ChatView<'_> {
 
         // BBCode Keyboard Shortcuts, Ctrl+D Color Autocomplete, & Icon Formatting Toolbar
         let text_edit_id = eicon::chat_id(modals, &conv_key);
-        crate::chat_overlays::apply_pending_input_focus(
+        crate::chat::scroll_anchor::apply_pending_input_focus(
             ctx,
             &sess.own_character,
             &conv_key,
@@ -204,6 +204,7 @@ impl ChatView<'_> {
                             revealed_spoilers,
                             scope_id: "bbcode_preview",
                             hover_preview_links: true,
+                            allow_visualiser_embeds: false,
                             inlines: None,
                             underline_users: true,
                             pinned_eicons: &general.pinned_eicons,

@@ -69,9 +69,14 @@ pub fn show(
         .unwrap_or(fchat_storage::TriState::Default)
         .resolve(default_embeds);
 
-    crate::chat_overlays::track_conversation_switch(ctx, &sess.own_character, conv_key, conv_kind);
+    crate::chat::scroll_anchor::track_conversation_switch(
+        ctx,
+        &sess.own_character,
+        conv_key,
+        conv_kind,
+    );
     let force_scroll_bottom =
-        crate::chat_overlays::take_scroll_to_bottom(ctx, &sess.own_character, conv_key);
+        crate::chat::scroll_anchor::has_scroll_to_bottom(ctx, &sess.own_character, conv_key);
 
     let scroll_reserve = ui.spacing().scroll.bar_width
         + ui.spacing().scroll.bar_inner_margin
@@ -79,7 +84,7 @@ pub fn show(
         + 6.0;
     let feed_inner_w = (ui.available_width() - scroll_reserve).max(200.0);
     let viewport_top_y = ui.cursor().min.y;
-    let mut anchor_tracker: Option<crate::chat_overlays::ScrollAnchorTracker> = None;
+    let mut anchor_tracker: Option<crate::chat::scroll_anchor::ScrollAnchorTracker> = None;
 
     let scroll_out = ScrollArea::vertical()
         .id_salt(format!("msg_scroll:{}:{conv_key}", sess.own_character))
@@ -93,11 +98,12 @@ pub fn show(
             ui.set_min_width(feed_inner_w);
             ui.set_max_width(feed_inner_w);
 
-            let mut tracker = crate::chat_overlays::ScrollAnchorTracker::begin(
+            let content_origin_y = ui.min_rect().min.y;
+            let mut tracker = crate::chat::scroll_anchor::ScrollAnchorTracker::begin(
                 ctx,
                 &sess.own_character,
                 conv_key,
-                ui.min_rect().min.y,
+                content_origin_y,
                 viewport_top_y,
             );
 
@@ -114,6 +120,11 @@ pub fn show(
             let mut prev_sender: Option<&str> = None;
             let mut just_drew_last_read = false;
             let viewport_bot_y = viewport_top_y + feed_height;
+            // On a cold conversation open at offset 0 that will snap to bottom, avoid giving
+            // oldest top messages priority over the newest bottom messages.
+            let priming_top = force_scroll_bottom
+                && (viewport_top_y - content_origin_y) <= 0.5
+                && cache.groups.len() > 16;
             let mut group = Vec::new();
             for (group_idx, row) in cache.groups.iter_mut().enumerate() {
                 let indices = &cache.indices[row.indices.clone()];
@@ -146,7 +157,8 @@ pub fn show(
                     |ui| {
                         group.clear();
                         group.extend(indices.iter().map(|&i| &messages[i]));
-                        let near = group_top_y >= viewport_top_y - 400.
+                        let near = !priming_top
+                            && group_top_y >= viewport_top_y - 400.
                             && group_top_y <= viewport_bot_y + 120.;
                         images
                             .set_fetch_priority(group_idx as u32 + if near { 100_000 } else { 0 });
@@ -180,9 +192,6 @@ pub fn show(
             // Reserve bottom dead space below the newest message for breathing room
             // and the gradient typing indicator bar in DMs.
             ui.add_space(crate::chat::widgets::CHAT_BOTTOM_DEAD_SPACE);
-            if force_scroll_bottom {
-                ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
-            }
             anchor_tracker = Some(tracker);
         });
 
@@ -190,37 +199,55 @@ pub fn show(
 
     let max_scroll_y = (scroll_out.content_size.y - scroll_out.inner_rect.height()).max(0.0);
     let dist_from_bottom = (max_scroll_y - scroll_out.state.offset.y).max(0.0);
-    if let Some(tracker) = anchor_tracker {
+    let settled_at_bottom = if let Some(tracker) = anchor_tracker {
         tracker.finish(
             ctx,
             scroll_out.id,
             scroll_out.state,
+            scroll_out.inner_rect.min.y,
             max_scroll_y,
             dist_from_bottom,
             force_scroll_bottom,
+        )
+    } else {
+        false
+    };
+    if force_scroll_bottom {
+        crate::chat::scroll_anchor::settle_scroll_to_bottom(
+            ctx,
+            &sess.own_character,
+            conv_key,
+            settled_at_bottom,
         );
     }
-    if crate::chat_overlays::render_scroll_to_bottom_button(
-        ctx,
-        &sess.own_character,
-        conv_key,
-        scroll_out.inner_rect,
-        dist_from_bottom,
-        modal_open,
-        palette,
-    ) {
-        crate::chat_overlays::request_scroll_to_bottom(ctx, &sess.own_character, conv_key, 2);
-    }
-    if conv_kind == ConversationKind::Private {
-        crate::chat::widgets::render_typing_gradient_bar(
+    if !ctx.will_discard() {
+        if crate::chat_overlays::render_scroll_to_bottom_button(
             ctx,
-            scroll_out.id,
-            conv_name,
-            conv.typing_status,
+            &sess.own_character,
+            conv_key,
             scroll_out.inner_rect,
+            dist_from_bottom,
             modal_open,
             palette,
-        );
+        ) {
+            crate::chat::scroll_anchor::request_scroll_to_bottom(
+                ctx,
+                &sess.own_character,
+                conv_key,
+                2,
+            );
+        }
+        if conv_kind == ConversationKind::Private {
+            crate::chat::widgets::render_typing_gradient_bar(
+                ctx,
+                scroll_out.id,
+                conv_name,
+                conv.typing_status,
+                scroll_out.inner_rect,
+                modal_open,
+                palette,
+            );
+        }
     }
 }
 

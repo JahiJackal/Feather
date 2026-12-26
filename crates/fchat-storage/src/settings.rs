@@ -446,30 +446,28 @@ impl Default for SpellcheckLanguage {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// A saved character snapshot for quick side-by-side comparison in the Visualiser.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
-pub struct CustomVisualiserPreset {
-    pub id: String,
+pub struct SavedVisualiserCharacter {
+    pub skin_tone: Option<[u8; 3]>,
+    pub nail_color: Option<[u8; 3]>,
     pub name: String,
-    pub height_cm: f64,
-    /// Real-world weight in kilograms, used by the Visualiser's Weight comparison tab.
-    pub weight_kg: f64,
-    pub image_path: PathBuf,
-    /// Optional public image URL used when copying `[url=...]Visualiser: <size>[/url]` BBCode.
-    pub source_url: Option<String>,
-}
-
-impl Default for CustomVisualiserPreset {
-    fn default() -> Self {
-        Self {
-            id: String::new(),
-            name: String::new(),
-            height_cm: 100.0,
-            weight_kg: 0.0,
-            image_path: PathBuf::new(),
-            source_url: None,
-        }
-    }
+    /// Default body silhouette shape: `"male"` or `"female"`.
+    pub body_shape: String,
+    pub height_cm: Option<f64>,
+    pub height_label: Option<String>,
+    pub height_image_url: Option<String>,
+    pub penis_length_cm: Option<f64>,
+    pub penis_diameter_cm: Option<f64>,
+    pub penis_label: Option<String>,
+    pub penis_image_url: Option<String>,
+    pub penis_side_image_url: Option<String>,
+    pub foot_length_cm: Option<f64>,
+    pub foot_label: Option<String>,
+    pub volume_liters: Option<f64>,
+    pub volume_infinite: bool,
+    pub volume_tier: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -536,7 +534,10 @@ pub struct GeneralSettings {
     pub check_for_updates: bool,
     pub dismissed_update_version: Option<String>,
     pub auto_backup: AutoBackupSettings,
-    pub custom_visualiser_presets: Vec<CustomVisualiserPreset>,
+    pub visualiser_skin_tone: [u8; 3],
+    pub visualiser_tip_tone: Option<[u8; 3]>,
+    pub visualiser_base_tone: Option<[u8; 3]>,
+    pub saved_visualiser_characters: Vec<SavedVisualiserCharacter>,
     /// Last-clicked F-List site notification & note counts per account (lowercased account name),
     /// so the sidebar Bell/Mail buttons only shine when the count changes since last clicked.
     pub acknowledged_site_counts: BTreeMap<String, AcknowledgedSiteCounts>,
@@ -607,7 +608,10 @@ impl Default for GeneralSettings {
             check_for_updates: true,
             dismissed_update_version: None,
             auto_backup: AutoBackupSettings::default(),
-            custom_visualiser_presets: Vec::new(),
+            visualiser_skin_tone: [194, 133, 103],
+            visualiser_tip_tone: None,
+            visualiser_base_tone: None,
+            saved_visualiser_characters: Vec::new(),
             acknowledged_site_counts: BTreeMap::new(),
         }
     }

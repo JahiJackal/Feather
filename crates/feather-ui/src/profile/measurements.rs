@@ -33,6 +33,9 @@ pub fn is_cumshot_field(field_label: &str) -> bool {
 /// Classifies an F-List profile infotag label as Penis Length, Girth, or Diameter.
 pub fn classify_penis_field(field_label: &str) -> Option<PenisFieldKind> {
     let low = field_label.trim().to_ascii_lowercase();
+    if low.contains("cumshot") || low.contains("ball") || low.contains("testicle") {
+        return None;
+    }
     let is_penis = low.contains("penis")
         || low.contains("cock")
         || low.contains("dick")
@@ -44,7 +47,7 @@ pub fn classify_penis_field(field_label: &str) -> Option<PenisFieldKind> {
     if low.contains("girth") || (is_penis && low.contains("thickness")) {
         return Some(PenisFieldKind::Girth);
     }
-    if is_penis && low.contains("length") {
+    if is_penis && (low.contains("length") || low.contains("size")) {
         return Some(PenisFieldKind::Length);
     }
     None
@@ -57,7 +60,7 @@ pub fn parse_bare_inches_fallback(text: &str) -> Option<(String, f64)> {
         return None;
     }
 
-    // Find the first positive decimal number token in `text` (e.g. "9", "7.5", "~8.25", "7-9").
+    // Find the first positive decimal number token in `text` (e.g. "9", "7.5", "7,5", "~8.25", "7-9").
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
@@ -67,14 +70,18 @@ pub fn parse_bare_inches_fallback(text: &str) -> Option<(String, f64)> {
             while i < bytes.len() {
                 if bytes[i].is_ascii_digit() {
                     i += 1;
-                } else if bytes[i] == b'.' && !seen_dot && i + 1 < bytes.len() && bytes[i + 1].is_ascii_digit() {
+                } else if (bytes[i] == b'.' || bytes[i] == b',')
+                    && !seen_dot
+                    && i + 1 < bytes.len()
+                    && bytes[i + 1].is_ascii_digit()
+                {
                     seen_dot = true;
                     i += 1;
                 } else {
                     break;
                 }
             }
-            let num_str = &text[start..i];
+            let num_str = text[start..i].replace(',', ".");
             if let Ok(val) = num_str.parse::<f64>() {
                 if val > 0.0 && val <= 10_000.0 {
                     return Some((format!("{num_str}\""), val * 2.54));
@@ -190,6 +197,10 @@ impl ProfileCompareMode {
 
 #[derive(Debug, Clone)]
 pub struct ProfileCompareEntry {
+    pub skin_tone: Option<[u8; 3]>,
+    pub nail_color: Option<[u8; 3]>,
+    pub foot_length_cm: Option<f64>,
+    pub foot_label: Option<String>,
     pub label: String,
     pub cm: f64,
     pub width_cm: Option<f64>,
@@ -207,6 +218,7 @@ pub struct ProfileVolumeEntry {
 #[derive(Debug, Clone)]
 pub struct ProfileCompareContext {
     pub character_name: String,
+    pub own_character_name: Option<String>,
     pub active_mode: ProfileCompareMode,
     pub target_height: Option<ProfileCompareEntry>,
     pub target_penis: Option<ProfileCompareEntry>,
@@ -233,16 +245,21 @@ pub fn extract_profile_compare_entries(
     let mut resolved_items: Vec<(String, String)> = Vec::new();
     for (k, raw_val) in &prof.infotags {
         let id = k.parse::<u64>().ok();
-        let label = id
-            .and_then(|id| mappings.and_then(|m| m.infotags.get(&id)))
+        let meta = id.and_then(|id| mappings.and_then(|m| m.infotags.get(&id)));
+        let label = meta
             .map(|it| it.name.clone())
             .unwrap_or_else(|| k.clone());
-        let val = raw_val
-            .parse::<u64>()
-            .ok()
-            .and_then(|lid| mappings.and_then(|m| m.listitems.get(&lid)))
-            .map(|li| li.value.clone())
-            .unwrap_or_else(|| raw_val.clone());
+        let is_list = meta.is_some_and(|it| it.kind == "list");
+        let val = if is_list {
+            raw_val
+                .parse::<u64>()
+                .ok()
+                .and_then(|lid| mappings.and_then(|m| m.listitems.get(&lid)))
+                .map(|li| li.value.clone())
+                .unwrap_or_else(|| raw_val.clone())
+        } else {
+            raw_val.clone()
+        };
         if !val.trim().is_empty() {
             resolved_items.push((label, val));
         }
@@ -252,15 +269,43 @@ pub fn extract_profile_compare_entries(
     let has_fpm_custom = fpm.feather_height_img.is_some()
         || fpm.feather_penis_img.is_some()
         || fpm.feather_penis_side_img.is_some()
-        || fpm.feather_cum_vol.is_some();
+        || fpm.feather_cum_vol.is_some()
+        || fpm.feather_foot_len.is_some()
+        || fpm.feather_skin_color.is_some()
+        || fpm.feather_nail_color.is_some();
 
-    let human_shape = match gender {
+    let effective_gender = if gender != fchat_protocol::Gender::None {
+        gender
+    } else {
+        resolved_items
+            .iter()
+            .find_map(|(l, v)| {
+                if l.trim().eq_ignore_ascii_case("gender") {
+                    let g = fchat_protocol::Gender::from_protocol_str(v.trim());
+                    (g != fchat_protocol::Gender::None).then_some(g)
+                } else {
+                    None
+                }
+            })
+            .unwrap_or(fchat_protocol::Gender::None)
+    };
+
+    let human_shape = match effective_gender {
         fchat_protocol::Gender::Female
         | fchat_protocol::Gender::Shemale
-        | fchat_protocol::Gender::Herm => crate::visualize_modal::TargetShape::Female,
+        | fchat_protocol::Gender::Herm
+        | fchat_protocol::Gender::Transgender => crate::visualize_modal::TargetShape::Female,
         _ => crate::visualize_modal::TargetShape::Male,
     };
 
+    let skin_tone = fpm
+        .feather_skin_color
+        .or_else(|| super::skin_tone::from_items(&resolved_items));
+    let nail_color = fpm.feather_nail_color;
+    let foot_label = fpm.feather_foot_len.clone();
+    let foot_length_cm = foot_label
+        .as_deref()
+        .and_then(fchat_protocol::parse_fpm_length_cm);
     let height_entry = resolved_items.iter().find_map(|(l, v)| {
         if is_height_field(l) {
             find_measurements(v)
@@ -269,6 +314,10 @@ pub fn extract_profile_compare_entries(
                     m.length_cm
                         .filter(|c| *c > 0.0)
                         .map(|cm| ProfileCompareEntry {
+                            skin_tone,
+                            nail_color,
+                            foot_length_cm,
+                            foot_label: foot_label.clone(),
                             label: m.original,
                             cm,
                             width_cm: None,
@@ -284,6 +333,10 @@ pub fn extract_profile_compare_entries(
 
     let penis_entry = if let Some(comb) = extract_combined_penis_measurement(&resolved_items) {
         Some(ProfileCompareEntry {
+            skin_tone,
+            nail_color,
+            foot_length_cm,
+            foot_label: foot_label.clone(),
             label: format!("{} × {}", comb.length_label, comb.girth_or_dia_label),
             cm: comb.length_cm,
             width_cm: Some(comb.diameter_cm),
@@ -295,6 +348,10 @@ pub fn extract_profile_compare_entries(
         resolved_items.iter().find_map(|(l, v)| {
             if classify_penis_field(l) == Some(PenisFieldKind::Length) {
                 extract_cm_or_bare_inches(v).map(|(lbl, cm)| ProfileCompareEntry {
+                    skin_tone,
+                    nail_color,
+                    foot_length_cm,
+                    foot_label: foot_label.clone(),
                     label: lbl,
                     cm,
                     width_cm: None,
@@ -341,29 +398,35 @@ pub fn extract_profile_compare_entries(
     }
 }
 
-/// Build an automatic `"You"` comparison input from the logged-in user's own character profile
+/// Build an automatic comparison input from the logged-in user's own character profile
 /// (using their FPM `featherheightimg` / `featherpenisimg` if configured, or a scaled silhouette).
 pub fn build_own_you_stage_input(
+    own_name: &str,
     own_prof: &fchat_protocol::CharacterProfile,
     mappings: Option<&fchat_protocol::MappingList>,
     own_gender: fchat_protocol::Gender,
     is_penis: bool,
 ) -> Option<crate::visualiser::sidebar::CustomStageInput> {
     let ext = extract_profile_compare_entries(own_prof, mappings, own_gender);
-    let entry = if is_penis { ext.penis? } else { ext.height? };
-    Some(crate::visualiser::sidebar::CustomStageInput {
-        label: "You".to_string(),
-        height_cm: entry.cm,
-        width_cm: entry.width_cm,
-        weight_kg: 0.0,
-        shape: entry.shape,
-        custom_preset_id: None,
-        image_url: entry.image_url.clone(),
-        front_image_url: entry.image_url,
-        side_image_url: entry.side_image_url,
-        remote_rx: None,
-        remote_state: crate::visualize_modal::RemoteImageState::None,
-    })
+    let label = if !own_name.trim().is_empty() {
+        own_name.trim().to_string()
+    } else if !own_prof.name.trim().is_empty() {
+        own_prof.name.trim().to_string()
+    } else {
+        "You".to_string()
+    };
+    let char_data = crate::visualiser::saved_chars::saved_character_from_entries(
+        label,
+        ext.height.as_ref(),
+        ext.penis.as_ref(),
+        ext.volume.as_ref(),
+    );
+    let view_kind = if is_penis {
+        crate::visualiser::saved_chars::CharacterViewKind::Penis
+    } else {
+        crate::visualiser::saved_chars::CharacterViewKind::Person
+    };
+    crate::visualiser::sidebar::CustomStageInput::from_character(char_data, view_kind)
 }
 
 #[cfg(test)]
@@ -403,10 +466,85 @@ mod tests {
     }
 
     #[test]
+    fn bare_number_cock_length_assumes_inches_for_compare_detection() {
+        let mut prof = fchat_protocol::CharacterProfile::default();
+        prof.infotags
+            .insert("Cock length".to_string(), "9".to_string());
+        let ext = extract_profile_compare_entries(&prof, None, fchat_protocol::Gender::Male);
+        let penis = ext.penis.expect("bare number cock length should be detected");
+        assert_eq!(penis.label, "9\"");
+        assert!((penis.cm - 22.86).abs() < 0.01);
+
+        let mut prof_size = fchat_protocol::CharacterProfile::default();
+        prof_size
+            .infotags
+            .insert("Cock size".to_string(), "8,5".to_string());
+        let ext2 = extract_profile_compare_entries(&prof_size, None, fchat_protocol::Gender::Male);
+        let penis2 = ext2.penis.expect("bare number cock size should be detected");
+        assert_eq!(penis2.label, "8.5\"");
+        assert!((penis2.cm - 21.59).abs() < 0.01);
+    }
+
+    #[test]
+    fn bare_number_text_infotag_is_not_corrupted_by_listitems_table() {
+        let mut mappings = fchat_protocol::MappingList::default();
+        mappings.infotags.insert(
+            42,
+            fchat_protocol::MappingInfotag {
+                id: 42,
+                name: "Penis length".to_string(),
+                kind: "text".to_string(),
+                list: None,
+                group_id: 1,
+            },
+        );
+        mappings.listitems.insert(
+            7,
+            fchat_protocol::MappingListItem {
+                id: 7,
+                name: "other".to_string(),
+                value: "Unrelated List Value".to_string(),
+            },
+        );
+        let mut prof = fchat_protocol::CharacterProfile::default();
+        prof.infotags.insert("42".to_string(), "7".to_string());
+        let ext = extract_profile_compare_entries(
+            &prof,
+            Some(&mappings),
+            fchat_protocol::Gender::Male,
+        );
+        let penis = ext
+            .penis
+            .expect("bare '7' in text infotag must not be replaced by listitems[7]");
+        assert_eq!(penis.label, "7\"");
+        assert!((penis.cm - 17.78).abs() < 0.01);
+    }
+
+    #[test]
     fn format_profile_subject_formats_clean_possessive() {
         assert_eq!(format_profile_subject("Alex", "Penis length"), "Alex's Penis");
         assert_eq!(format_profile_subject("Alex", "Height/length"), "Alex's Height");
         assert_eq!(format_profile_subject("Alex", "Penis girth"), "Alex's Penis Girth");
         assert_eq!(format_profile_subject("Alex", "Tail length"), "Alex's Tail length");
+    }
+
+    #[test]
+    fn fpm_skin_and_nail_colors_override_infotag_and_flag_fpm_custom() {
+        let mut prof = fchat_protocol::CharacterProfile {
+            name: "ColorTest".into(),
+            description:
+                "[i=fpm1://featherskincolor=#223344;feathernailcolor=#ff1166;featherfootlen=12in][/i]"
+                    .into(),
+            ..Default::default()
+        };
+        prof.infotags.insert("Height/Length".into(), "175 cm".into());
+        prof.infotags.insert("Skin color".into(), "Pale".into());
+        let ext = extract_profile_compare_entries(&prof, None, fchat_protocol::Gender::Female);
+        assert!(ext.has_fpm_custom);
+        let h = ext.height.expect("height extracted");
+        assert_eq!(h.skin_tone, Some([0x22, 0x33, 0x44]));
+        assert_eq!(h.nail_color, Some([0xff, 0x11, 0x66]));
+        assert_eq!(h.foot_label.as_deref(), Some("12in"));
+        assert!((h.foot_length_cm.unwrap() - 30.48).abs() < 0.01);
     }
 }

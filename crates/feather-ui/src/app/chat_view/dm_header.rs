@@ -24,14 +24,21 @@ impl ChatView<'_> {
         } = &mut *self.chat_ui;
         if let Some(partner) = &sess.active_conversation().partner.clone() {
             if general.show_avatars {
-                if let Some((tex, sz)) = images.get_or_load_avatar(ui.ctx(), partner) {
-                    let av = add_avatar_image(ui, &tex, sz, 44.0, 5.0, Sense::click());
-                    check_character_hover(ui, &av, partner);
-                    if av.clicked() {
-                        actions.push(ModalAction::OpenProfile(partner.clone()));
-                    } else if av.secondary_clicked() {
-                        actions.push(ModalAction::OpenUserMenu(partner.clone()));
-                    }
+                let av = if let Some((tex, sz)) = images.get_or_load_avatar(ui.ctx(), partner) {
+                    add_avatar_image(ui, &tex, sz, 44.0, 5.0, Sense::click())
+                } else {
+                    // Reserve exact 44x44 slot while loading from disk/network so header height
+                    // and status wrap width never jump 1-2 frames after opening the DM.
+                    let (rect, resp) =
+                        ui.allocate_exact_size(egui::Vec2::splat(44.0), Sense::click());
+                    ui.painter().rect_filled(rect, 5.0, palette.sidebar_bg);
+                    resp
+                };
+                check_character_hover(ui, &av, partner);
+                if av.clicked() {
+                    actions.push(ModalAction::OpenProfile(partner.clone()));
+                } else if av.secondary_clicked() {
+                    actions.push(ModalAction::OpenUserMenu(partner.clone()));
                 }
             }
             ui.vertical(|ui| {
@@ -267,6 +274,7 @@ impl ChatView<'_> {
                                 revealed_spoilers,
                                 scope_id: &format!("pmstat:{partner}"),
                                 hover_preview_links: true,
+                                allow_visualiser_embeds: false,
                                 inlines: None,
                                 underline_users: true,
                                 pinned_eicons: &general.pinned_eicons,

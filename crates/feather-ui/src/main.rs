@@ -22,6 +22,7 @@ mod friend_modal;
 mod guestbook_tab;
 mod hover_card;
 mod icons;
+mod instance;
 mod log_viewer_modal;
 mod login_view;
 mod media;
@@ -71,6 +72,10 @@ fn main() -> eframe::Result {
         )
         .init();
 
+    let instance::Launch::Start(listener) = instance::claim() else {
+        return Ok(());
+    };
+
     let mut viewport = egui::ViewportBuilder::default()
         .with_app_id("feather")
         .with_title("Feather — Lightweight F-Chat Client")
@@ -107,6 +112,11 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Feather",
         options,
-        Box::new(|cc| Ok(Box::new(FeatherApp::new(cc)))),
+        Box::new(move |cc| {
+            if let Some(listener) = listener {
+                listener.listen(cc.egui_ctx.clone());
+            }
+            Ok(Box::new(FeatherApp::new(cc)))
+        }),
     )
 }

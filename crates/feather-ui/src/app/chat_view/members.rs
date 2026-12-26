@@ -21,6 +21,7 @@ impl ChatView<'_> {
         let actions = &mut self.actions;
         let ChatUi {
             right_tab,
+            last_right_sidebar_conv,
             member_filter,
             member_sort,
             member_filter_statuses,
@@ -29,8 +30,17 @@ impl ChatView<'_> {
             ..
         } = &mut *self.chat_ui;
         // ─── RIGHT SIDEBAR (Friends / Members / Inline Profile) ─────────
+        let active_key = sess.selected_key.as_str();
         let active_kind = sess.active_conversation().kind;
         let active_chan_id = sess.active_conversation().channel_id.clone();
+
+        if last_right_sidebar_conv.as_deref() != Some(active_key) {
+            *last_right_sidebar_conv = Some(active_key.to_string());
+            *right_tab = match active_kind {
+                ConversationKind::Channel => 1, // Members
+                ConversationKind::Private | ConversationKind::Console => 0, // Friends
+            };
+        }
 
         egui::SidePanel::right("feather_right_sidebar")
             .resizable(true)

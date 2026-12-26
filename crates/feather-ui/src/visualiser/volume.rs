@@ -166,14 +166,15 @@ impl VolumeUnit {
     }
 
     pub fn svg(self) -> SvgSilhouetteDef {
-        match self {
-            Self::Cup => svg_silhouettes::SVG_MEASURING_CUP,
-            Self::Bottle1L => svg_silhouettes::SVG_SODA_BOTTLE,
-            Self::MilkJug => svg_silhouettes::SVG_MILK_JUG,
-            Self::Barrel => svg_silhouettes::SVG_BARREL,
-            Self::OlympicPool => svg_silhouettes::SVG_OLYMPIC_POOL,
-            Self::Ocean => svg_silhouettes::SVG_OCEAN,
-        }
+        let key = match self {
+            Self::Cup => "measuring_cup",
+            Self::Bottle1L => "soda_bottle",
+            Self::MilkJug => "milk_jug",
+            Self::Barrel => "barrel",
+            Self::OlympicPool => "olympic_pool",
+            Self::Ocean => "ocean",
+        };
+        svg_silhouettes::require(key)
     }
 }
 
@@ -351,6 +352,7 @@ pub(super) fn format_count(c: f64) -> String {
 
 #[derive(Debug, Clone)]
 pub struct VolumeStageEntry {
+    pub character: bool,
     pub title: String,
     pub tier_label: String,
     pub amount: VolumeAmount,
@@ -407,9 +409,18 @@ mod tests {
     #[test]
     fn parses_flist_tiers_and_custom_volume_strings() {
         assert_eq!(parse_cumshot_tier("Nothing"), Some(CumshotTier::Nothing));
-        assert_eq!(parse_cumshot_tier("Realistic"), Some(CumshotTier::Realistic));
-        assert_eq!(parse_cumshot_tier("Semi-Realistic"), Some(CumshotTier::SemiRealistic));
-        assert_eq!(parse_cumshot_tier("Unrealistic"), Some(CumshotTier::Unrealistic));
+        assert_eq!(
+            parse_cumshot_tier("Realistic"),
+            Some(CumshotTier::Realistic)
+        );
+        assert_eq!(
+            parse_cumshot_tier("Semi-Realistic"),
+            Some(CumshotTier::SemiRealistic)
+        );
+        assert_eq!(
+            parse_cumshot_tier("Unrealistic"),
+            Some(CumshotTier::Unrealistic)
+        );
         assert_eq!(
             parse_cumshot_tier("Excessive / Liters to Gallons"),
             Some(CumshotTier::Excessive)
@@ -421,8 +432,14 @@ mod tests {
         assert_eq!(parse_cumshot_tier("Lakes"), Some(CumshotTier::Lakes));
         assert_eq!(parse_cumshot_tier("Infinite"), Some(CumshotTier::Infinite));
 
-        assert_eq!(parse_volume_string("300ml"), Some(VolumeAmount::Liters(0.30)));
+        assert_eq!(
+            parse_volume_string("300ml"),
+            Some(VolumeAmount::Liters(0.30))
+        );
         assert_eq!(parse_volume_string("2.5L"), Some(VolumeAmount::Liters(2.5)));
-        assert_eq!(parse_volume_string("infinite"), Some(VolumeAmount::Infinite));
+        assert_eq!(
+            parse_volume_string("infinite"),
+            Some(VolumeAmount::Infinite)
+        );
     }
 }

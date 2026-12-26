@@ -345,9 +345,14 @@ impl FeatherApp {
     }
 
     pub(super) fn finish_frame(&mut self, ctx: &egui::Context) {
-        // Dispatch queued media fetches in descending priority order (newest visible messages first)
-        self.images.dispatch_pending_fetches(ctx);
-        self.images.finish_playback(ctx, self.modals.media_lightbox_url.as_deref());
+        // Only dispatch media fetches and tear down off-screen video players on the final
+        // settled pass so discarded layout passes (e.g. cold conversation open before bottom snap)
+        // never waste fetch slots on off-screen top messages.
+        if !ctx.will_discard() {
+            self.images.dispatch_pending_fetches(ctx);
+            self.images
+                .finish_playback(ctx, self.modals.media_lightbox_url.as_deref());
+        }
 
         // Periodic automated backup scheduler (checks once per minute)
         if !self.modals.auto_backup_in_progress

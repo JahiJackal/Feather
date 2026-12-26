@@ -5,7 +5,7 @@ use crate::theme::ThemePalette;
 use egui::{Color32, RichText, Stroke};
 use fchat_protocol::{CharacterGallery, CharacterImage};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SelectedGallery {
     All,
     Gallery(u64),

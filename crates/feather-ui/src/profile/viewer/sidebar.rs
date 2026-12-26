@@ -139,11 +139,7 @@ impl ProfileView<'_> {
                                             mappings,
                                             prof_gender,
                                         );
-                                    if ext.has_fpm_custom
-                                        && (ext.height.is_some()
-                                            || ext.penis.is_some()
-                                            || ext.volume.is_some())
-                                    {
+                                    if ext.height.is_some() || ext.penis.is_some() {
                                         ui.add_space(4.0);
                                         let mut avail = Vec::new();
                                         if ext.height.is_some() {
@@ -155,25 +151,41 @@ impl ProfileView<'_> {
                                         if ext.volume.is_some() {
                                             avail.push("Volume");
                                         }
-                                        if ui
-                                            .add(
-                                                egui::Button::new(
-                                                    RichText::new("📏 Compare")
-                                                        .family(bold_font_family())
-                                                        .color(Color32::WHITE),
-                                                )
-                                                .fill(Color32::from_rgb(0x25, 0x63, 0xeb))
-                                                .stroke(egui::Stroke::NONE)
-                                                .corner_radius(5.0)
-                                                .min_size(Vec2::new(ui.available_width(), 26.0)),
+                                        let hover_text = if ext.has_fpm_custom {
+                                            format!(
+                                                "Open Visualiser with {}'s custom profile images ({})",
+                                                prof.name,
+                                                avail.join(" & ")
                                             )
-                                            .on_hover_text(format!(
-                                        "Open Visualiser with {}'s custom profile images ({})",
-                                        prof.name,
-                                        avail.join(" & ")
-                                    ))
-                                            .clicked()
-                                        {
+                                        } else {
+                                            format!(
+                                                "Open Visualiser to compare {}'s measurements ({})",
+                                                prof.name,
+                                                avail.join(" & ")
+                                            )
+                                        };
+                                        let compare_btn = if ext.has_fpm_custom {
+                                            egui::Button::new(
+                                                RichText::new("📏 Compare")
+                                                    .family(bold_font_family())
+                                                    .color(Color32::WHITE),
+                                            )
+                                            .fill(Color32::from_rgb(0x25, 0x63, 0xeb))
+                                            .stroke(egui::Stroke::new(
+                                                1.0_f32,
+                                                Color32::from_rgba_unmultiplied(147, 197, 253, 140),
+                                            ))
+                                            .corner_radius(5.0)
+                                            .min_size(Vec2::new(ui.available_width(), 26.0))
+                                        } else {
+                                            egui::Button::new("📏 Compare")
+                                                .min_size(Vec2::new(ui.available_width(), 26.0))
+                                        };
+                                        let resp = ui.add(compare_btn).on_hover_text(hover_text);
+                                        if ext.has_fpm_custom {
+                                            paint_fpm_button_shine(ui, resp.rect);
+                                        }
+                                        if resp.clicked() {
                                             actions.push(ModalAction::OpenProfileCompare {
                                                 character_name: prof.name.clone(),
                                                 initial_mode: None,
@@ -305,5 +317,54 @@ impl ProfileView<'_> {
                     });
             },
         );
+    }
+}
+
+/// Paint a subtle periodic diagonal sheen sweep across the FPM-enhanced Compare button.
+fn paint_fpm_button_shine(ui: &egui::Ui, rect: egui::Rect) {
+    const PERIOD_SECS: f64 = 3.2;
+    const SWEEP_SECS: f64 = 1.05;
+    let t = ui.input(|i| i.time) % PERIOD_SECS;
+    if t < SWEEP_SECS {
+        let raw = (t / SWEEP_SECS) as f32;
+        // Smoothstep easing for a natural glossy glint
+        let eased = raw * raw * (3.0 - 2.0 * raw);
+        let w = rect.width();
+        let h = rect.height();
+        let skew = h * 0.65;
+        let band_w = 28.0_f32;
+        let travel = w + skew + band_w * 2.0;
+        let cx = rect.min.x - skew - band_w + eased * travel;
+
+        let painter = ui.painter_at(rect);
+        let outer = vec![
+            egui::Pos2::new(cx - band_w * 0.5 + skew, rect.min.y),
+            egui::Pos2::new(cx + band_w * 0.5 + skew, rect.min.y),
+            egui::Pos2::new(cx + band_w * 0.5, rect.max.y),
+            egui::Pos2::new(cx - band_w * 0.5, rect.max.y),
+        ];
+        painter.add(egui::Shape::convex_polygon(
+            outer,
+            Color32::from_rgba_unmultiplied(255, 255, 255, 34),
+            egui::Stroke::NONE,
+        ));
+        let core_w = 10.0_f32;
+        let core = vec![
+            egui::Pos2::new(cx - core_w * 0.5 + skew, rect.min.y),
+            egui::Pos2::new(cx + core_w * 0.5 + skew, rect.min.y),
+            egui::Pos2::new(cx + core_w * 0.5, rect.max.y),
+            egui::Pos2::new(cx - core_w * 0.5, rect.max.y),
+        ];
+        painter.add(egui::Shape::convex_polygon(
+            core,
+            Color32::from_rgba_unmultiplied(255, 255, 255, 58),
+            egui::Stroke::NONE,
+        ));
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(24));
+    } else {
+        let wait_ms = (((PERIOD_SECS - t) * 1000.0).ceil() as u64).clamp(40, 250);
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(wait_ms));
     }
 }
