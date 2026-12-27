@@ -57,6 +57,8 @@ impl CustomStageInput {
             Self {
                 label: ch.name.clone(),
                 height_cm: r.height_cm,
+                base_height_cm: r.height_cm,
+                scale: 1.0,
                 width_cm: r.width_cm,
                 weight_kg: r.weight_kg,
                 shape: r.shape,
@@ -76,14 +78,63 @@ impl CustomStageInput {
                 },
                 character_data: Some(ch),
                 character: true,
+                shared_tones: None,
                 force_model: false,
                 remote_state: RemoteImageState::None,
             },
             r.label,
         ))
     }
+    /// Apply a uniform linear scale multiplier to this custom stage input.
+    pub fn apply_scale(&mut self, new_scale: f64) {
+        let clamped = new_scale.clamp(0.001, 100_000.0);
+        let ratio = if self.scale > 0.0 {
+            clamped / self.scale
+        } else {
+            clamped
+        };
+        self.scale = clamped;
+        let base = if self.base_height_cm > 0.0 {
+            self.base_height_cm
+        } else {
+            self.height_cm.max(0.5)
+        };
+        self.height_cm = (base * clamped).clamp(0.5, 1_000_000.0);
+        if let Some(w) = &mut self.width_cm {
+            *w = (*w * ratio).clamp(0.1, 1_000_000.0);
+        }
+        if self.shape == TargetShape::Phallic {
+            self.weight_kg = estimate_phallic_weight_kg(self.height_cm, self.width_cm);
+        } else if self.weight_kg > 0.0 {
+            self.weight_kg = (self.weight_kg * ratio.powi(3)).clamp(MIN_KG, MAX_KG);
+        }
+    }
 }
 impl VisualizeState {
+    /// Apply a uniform linear scale multiplier to the target figure.
+    pub fn apply_target_scale(&mut self, new_scale: f64) {
+        let clamped = new_scale.clamp(0.001, 100_000.0);
+        let ratio = if self.target_scale > 0.0 {
+            clamped / self.target_scale
+        } else {
+            clamped
+        };
+        self.target_scale = clamped;
+        let base = if self.target_base_cm > 0.0 {
+            self.target_base_cm
+        } else {
+            self.target_cm.max(0.5)
+        };
+        self.target_cm = (base * clamped).clamp(0.5, 1_000_000.0);
+        if let Some(w) = &mut self.target_width_cm {
+            *w = (*w * ratio).clamp(0.1, 1_000_000.0);
+        }
+        if self.is_penis_subject() {
+            self.target_kg = estimate_phallic_weight_kg(self.target_cm, self.target_width_cm);
+        } else if self.target_kg > 0.0 {
+            self.target_kg = (self.target_kg * ratio.powi(3)).clamp(MIN_KG, MAX_KG);
+        }
+    }
     pub fn is_penis_subject(&self) -> bool {
         self.target_view.is_penis()
     }
@@ -109,6 +160,9 @@ impl VisualizeState {
 
     pub fn select_shape(&mut self, shape: TargetShape) {
         let previous = self.target_view;
+        if self.target_shape != shape {
+            self.target_shared_tones = None;
+        }
         self.target_shape = shape;
         self.target_view = if shape == TargetShape::Foot
             && matches!(
@@ -130,6 +184,7 @@ impl VisualizeState {
         self.selected_saved_chars.remove(name);
         self.saved_char_views.remove(name);
         self.saved_char_models.remove(name);
+        self.saved_char_scales.remove(name);
     }
 
     pub fn set_penis_side_view(&mut self, side: bool) {
@@ -238,11 +293,14 @@ impl VisualizeState {
         } else {
             "Height"
         };
+        let prev_scale = self.target_scale;
         self.label = label;
         self.subject = Some(format!("{}'s {prop}", input.label));
         self.target_view = view;
         self.sync_profile_mode();
         self.target_shape = input.shape;
+        self.target_base_cm = input.height_cm;
+        self.target_scale = 1.0;
         self.target_cm = input.height_cm;
         self.target_width_cm = input.width_cm;
         self.target_kg = if input.weight_kg > 0.0 {
@@ -250,23 +308,31 @@ impl VisualizeState {
         } else {
             DEFAULT_KG
         };
+        if (prev_scale - 1.0).abs() > 1e-6 {
+            self.apply_target_scale(prev_scale);
+        }
         self.front_image_url = input.front_image_url;
         self.side_image_url = input.side_image_url;
         self.remote_image_url = input.image_url;
         self.use_remote_image = self.remote_image_url.is_some();
         self.remote_image_state = RemoteImageState::None;
+        self.target_shared_tones = None;
         self.target_character_data = input.character_data;
     }
     pub fn set_input_view(&mut self, idx: usize, view: CharacterViewKind) {
         let Some(input) = self.custom_inputs.get_mut(idx) else {
             return;
         };
+        let prev_scale = input.scale;
         if let Some(mut next) = input
             .character_data
             .clone()
             .and_then(|ch| CustomStageInput::from_character(ch, view))
         {
             next.label = input.label.clone();
+            if (prev_scale - 1.0).abs() > 1e-6 {
+                next.apply_scale(prev_scale);
+            }
             *input = next;
         }
     }

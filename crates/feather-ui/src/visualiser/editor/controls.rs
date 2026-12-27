@@ -4,7 +4,11 @@
 
 use crate::theme::ThemePalette;
 use crate::visualiser::saved_chars::CharacterViewKind;
-use crate::visualiser::views::{diameter_cm, estimate_phallic_weight_kg, weight_editor};
+use crate::visualiser::stage::{format_short_imperial, format_short_metric};
+use crate::visualiser::state::EditorLengthUnit;
+use crate::visualiser::views::{
+    diameter_cm, estimate_phallic_weight_kg, weight_editor, MAX_KG, MIN_KG,
+};
 use egui::{Color32, Pos2, RichText, Stroke, Vec2};
 
 pub(super) const SUB_VIEW_COMBO_W: f32 = 98.0;
@@ -135,63 +139,304 @@ pub(super) fn edit_measurements_grid(
     palette: &ThemePalette,
     phallic_model: bool,
     length_label: bool,
+    unit: &mut EditorLengthUnit,
+    sizes: &[fchat_storage::SavedVisualiserSize],
+    base_cm: f64,
+    scale: &mut f64,
     length: &mut f64,
-    width: &mut Option<f64>,
-    weight: &mut f64,
+    mut width: Option<&mut Option<f64>>,
+    mut weight: Option<&mut f64>,
 ) {
+    let base = if base_cm > 0.0 {
+        base_cm
+    } else {
+        (*length).max(0.5)
+    };
     egui::Grid::new(salt)
         .num_columns(2)
         .spacing([10.0, 5.0])
         .show(ui, |ui| {
-            let primary_lbl = if length_label { "Length" } else { "Height" };
-            ui.label(RichText::new(primary_lbl).small().color(palette.text_muted));
-            let length_changed = ui
-                .add(
-                    egui::DragValue::new(length)
-                        .speed(if length_label { 0.1 } else { 1. })
-                        .range(0.5..=1_000_000.)
-                        .max_decimals(1)
-                        .suffix(" cm"),
-                )
-                .changed();
-            ui.end_row();
+            let old_scale = (*scale).max(0.001);
+            let mut length_changed = false;
+            let mut scale_changed = false;
 
-            if phallic_model {
-                use std::f64::consts::PI;
-                let mut girth = diameter_cm(*length, *width) * PI;
-                let mut changed = length_changed;
-                ui.label(RichText::new("Girth").small().color(palette.text_muted));
-                ui.horizontal(|ui| {
-                    if ui
-                        .add(
-                            egui::DragValue::new(&mut girth)
-                                .speed(0.1)
-                                .range(0.32..=1_000_000.)
-                                .max_decimals(2)
-                                .suffix(" cm"),
-                        )
-                        .changed()
-                    {
-                        *width = Some(girth / PI);
-                        changed = true;
-                    }
-                    if ui
-                        .selectable_label(width.is_none(), "Auto")
-                        .on_hover_text("Estimate diameter from length")
-                        .clicked()
-                    {
-                        *width = None;
-                        changed = true;
-                    }
+            if !sizes.is_empty() {
+                let default_h = sizes[0].height_cm.max(0.5);
+                let active_idx = sizes.iter().position(|s| {
+                    let s_scale = s.height_cm / default_h;
+                    (s_scale - *scale).abs() <= (*scale * 0.015).max(0.005)
                 });
-                if changed {
-                    *weight = estimate_phallic_weight_kg(*length, *width);
-                }
+                let selected_label = active_idx
+                    .map(|i| sizes[i].name.as_str())
+                    .unwrap_or("Custom");
+                ui.label(RichText::new("Size").small().color(palette.text_muted));
+                egui::ComboBox::from_id_salt((salt, "size_preset"))
+                    .width(176.0)
+                    .selected_text(selected_label)
+                    .show_ui(ui, |ui| {
+                        for (idx, preset) in sizes.iter().enumerate() {
+                            let target_scale =
+                                (preset.height_cm / default_h).clamp(0.001, 100_000.0);
+                            let text = format!("{} ({})", preset.name, preset.label);
+                            if ui
+                                .selectable_label(active_idx == Some(idx), text)
+                                .clicked()
+                            {
+                                *scale = target_scale;
+                                *length = (base * *scale).clamp(0.5, 1_000_000.0);
+                                scale_changed = true;
+                            }
+                        }
+                    });
                 ui.end_row();
             }
 
-            ui.label(RichText::new("Weight").small().color(palette.text_muted));
-            ui.add(weight_editor(weight).suffix(" kg"));
+            let primary_lbl = if length_label { "Length" } else { "Height" };
+            ui.label(RichText::new(primary_lbl).small().color(palette.text_muted));
+            let mut display_len = unit.from_cm(*length);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let hover_hint = format!(
+                    "{} ({})",
+                    format_short_imperial(*length),
+                    format_short_metric(*length)
+                );
+                let resp = ui
+                    .add(
+                        egui::DragValue::new(&mut display_len)
+                            .speed(unit.speed(length_label))
+                            .range(unit.from_cm(0.5)..=unit.from_cm(1_000_000.0))
+                            .max_decimals(unit.max_decimals()),
+                    )
+                    .on_hover_text(hover_hint);
+                if resp.changed() {
+                    let new_cm = unit.to_cm(display_len).clamp(0.5, 1_000_000.0);
+                    *length = new_cm;
+                    *scale = (new_cm / base).clamp(0.001, 100_000.0);
+                    length_changed = true;
+                }
+                egui::ComboBox::from_id_salt((salt, "unit"))
+                    .width(50.0)
+                    .selected_text(unit.label())
+                    .show_ui(ui, |ui| {
+                        for &u in EditorLengthUnit::ALL {
+                            ui.selectable_value(unit, u, u.label());
+                        }
+                    });
+            });
             ui.end_row();
+
+            ui.label(RichText::new("Scale").small().color(palette.text_muted));
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 6.0;
+                let resp = ui.add(
+                    egui::DragValue::new(scale)
+                        .speed(0.01)
+                        .range(0.001..=100_000.0)
+                        .max_decimals(2)
+                        .suffix("x"),
+                );
+                if resp.changed() {
+                    *scale = (*scale).clamp(0.001, 100_000.0);
+                    *length = (base * *scale).clamp(0.5, 1_000_000.0);
+                    scale_changed = true;
+                }
+                if (*scale - 1.0).abs() > 0.005
+                    && ui
+                        .small_button("1x")
+                        .on_hover_text("Reset scale to 1.0x")
+                        .clicked()
+                {
+                    *scale = 1.0;
+                    *length = base.clamp(0.5, 1_000_000.0);
+                    scale_changed = true;
+                }
+            });
+            ui.end_row();
+
+            if length_changed || scale_changed {
+                let ratio = (*scale).max(0.001) / old_scale;
+                if let Some(w_opt) = width.as_deref_mut() {
+                    if let Some(w) = w_opt {
+                        *w = (*w * ratio).clamp(0.1, 1_000_000.0);
+                    }
+                }
+                if let Some(kg) = weight.as_deref_mut() {
+                    if phallic_model {
+                        let w_val = width.as_deref().copied().flatten();
+                        *kg = estimate_phallic_weight_kg(*length, w_val);
+                    } else if *kg > 0.0 {
+                        *kg = (*kg * ratio.powi(3)).clamp(MIN_KG, MAX_KG);
+                    }
+                }
+            }
+
+            if phallic_model {
+                if let Some(w_opt) = width.as_deref_mut() {
+                    use std::f64::consts::PI;
+                    let girth_cm = diameter_cm(*length, *w_opt) * PI;
+                    let imperial = unit.is_imperial();
+                    let mut girth_display = if imperial { girth_cm / 2.54 } else { girth_cm };
+                    let mut changed = length_changed || scale_changed;
+                    ui.label(RichText::new("Girth").small().color(palette.text_muted));
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add(
+                                egui::DragValue::new(&mut girth_display)
+                                    .speed(if imperial { 0.05 } else { 0.1 })
+                                    .range(if imperial {
+                                        (0.32 / 2.54)..=(1_000_000.0 / 2.54)
+                                    } else {
+                                        0.32..=1_000_000.0
+                                    })
+                                    .max_decimals(2)
+                                    .suffix(if imperial { " in" } else { " cm" }),
+                            )
+                            .changed()
+                        {
+                            let new_girth_cm = if imperial {
+                                girth_display * 2.54
+                            } else {
+                                girth_display
+                            };
+                            *w_opt = Some(new_girth_cm / PI);
+                            changed = true;
+                        }
+                        if ui
+                            .selectable_label(w_opt.is_none(), "Auto")
+                            .on_hover_text("Estimate diameter from length")
+                            .clicked()
+                        {
+                            *w_opt = None;
+                            changed = true;
+                        }
+                    });
+                    if changed {
+                        if let Some(kg) = weight.as_deref_mut() {
+                            *kg = estimate_phallic_weight_kg(*length, *w_opt);
+                        }
+                    }
+                    ui.end_row();
+                }
+            }
+
+            if let Some(kg) = weight {
+                ui.label(RichText::new("Weight").small().color(palette.text_muted));
+                ui.add(weight_editor(kg).suffix(" kg"));
+                ui.end_row();
+            }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::profile::measurements::{
+        ProfileCompareContext, ProfileCompareEntry, ProfileCompareMode as Mode,
+    };
+    use crate::visualiser::{
+        comparison::Comparison,
+        references::TargetShape,
+        saved_chars::{CharacterViewKind, DEFAULT_FOOT_CM},
+        VisualizeState,
+    };
+    use fchat_storage::{GeneralSettings, SavedVisualiserCharacter};
+
+    #[test]
+    fn editor_length_units_roundtrip_accurately() {
+        for &unit in EditorLengthUnit::ALL {
+            let cm = 182.88; // exactly 6 ft / 72 in / 1.8288 m
+            let displayed = unit.from_cm(cm);
+            assert!((unit.to_cm(displayed) - cm).abs() < 1e-6);
+        }
+        assert!((EditorLengthUnit::Ft.from_cm(182.88) - 6.0).abs() < 1e-6);
+        assert!((EditorLengthUnit::In.from_cm(25.4) - 10.0).abs() < 1e-6);
+        assert!((EditorLengthUnit::M.from_cm(175.0) - 1.75).abs() < 1e-6);
+    }
+
+    #[test]
+    fn character_scale_persists_across_person_foot_and_penis_views() {
+        let entry = |cm: f64, width_cm: Option<f64>, shape| ProfileCompareEntry {
+            cm,
+            label: format!("{cm}cm"),
+            shape,
+            skin_tone: None,
+            nail_color: None,
+            foot_length_cm: Some(25.0),
+            foot_label: Some("25cm".into()),
+            sizes: Vec::new(),
+            width_cm,
+            image_url: None,
+            side_image_url: None,
+        };
+
+        let mut vis = VisualizeState::default();
+        vis.open_profile_compare(ProfileCompareContext {
+            character_name: "Alice".into(),
+            own_character_name: Some("Bob".into()),
+            active_mode: Mode::Height,
+            target_height: Some(entry(170.0, None, TargetShape::Female)),
+            target_penis: Some(entry(20.0, Some(5.0), TargetShape::Phallic)),
+            own_height: Some(entry(180.0, None, TargetShape::Male)),
+            own_penis: Some(entry(18.0, Some(4.0), TargetShape::Phallic)),
+            target_volume: None,
+            own_volume: None,
+        });
+
+        // Scale Alice (Target) to 2x and Bob (Input 0) to 0.5x
+        vis.apply_target_scale(2.0);
+        vis.custom_inputs[0].apply_scale(0.5);
+        assert!((vis.target_cm - 340.0).abs() < 1e-6);
+        assert!((vis.custom_inputs[0].height_cm - 90.0).abs() < 1e-6);
+
+        // Switch both to Foot: Alice's 25cm foot -> 50cm, Bob's 25cm foot -> 12.5cm
+        let alice = vis.target_character_data.clone().unwrap();
+        vis.set_target_view(CharacterViewKind::Foot, alice.clone());
+        vis.set_input_view(0, CharacterViewKind::Foot);
+        assert!((vis.target_scale - 2.0).abs() < 1e-6);
+        assert!((vis.target_cm - 50.0).abs() < 1e-6);
+        assert!((vis.custom_inputs[0].scale - 0.5).abs() < 1e-6);
+        assert!((vis.custom_inputs[0].height_cm - 12.5).abs() < 1e-6);
+
+        // Switch Alice to Penis: 20cm -> 40cm length, 5cm -> 10cm diameter
+        vis.set_target_view(CharacterViewKind::Penis, alice.clone());
+        assert!((vis.target_cm - 40.0).abs() < 1e-6);
+        assert!((vis.target_width_cm.unwrap() - 10.0).abs() < 1e-6);
+
+        // Saved character scaling applies across Person and Foot in Comparison::for_dialog
+        let mut general = GeneralSettings::default();
+        general
+            .saved_visualiser_characters
+            .push(SavedVisualiserCharacter {
+                name: "Clara".into(),
+                body_shape: "female".into(),
+                skin_tone: None,
+                nail_color: None,
+                height_cm: Some(160.0),
+                height_label: None,
+                height_image_url: None,
+                penis_length_cm: None,
+                penis_diameter_cm: None,
+                penis_label: None,
+                penis_image_url: None,
+                penis_side_image_url: None,
+                foot_length_cm: None,
+                foot_label: None,
+                sizes: Vec::new(),
+                volume_liters: None,
+                volume_infinite: false,
+                volume_tier: None,
+            });
+        vis.selected_saved_chars.insert("Clara".into());
+        vis.saved_char_views
+            .insert("Clara".into(), CharacterViewKind::Foot);
+        vis.saved_char_scales.insert("Clara".into(), 2.0);
+        let cmp = Comparison::for_dialog(&vis, &general);
+        let clara = cmp
+            .figures
+            .iter()
+            .find(|f| f.title == "Clara")
+            .expect("Clara should be in comparison");
+        assert!((clara.cm - DEFAULT_FOOT_CM * 2.0).abs() < 1e-6);
+    }
 }

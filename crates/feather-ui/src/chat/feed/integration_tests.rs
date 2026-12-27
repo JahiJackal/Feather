@@ -361,3 +361,112 @@ fn evicted_picture_reload_and_unknown_picture_arrival_cause_zero_jump() {
         "newly decoded unknown-size picture must settle on arrival frame without 1-frame jump"
     );
 }
+
+#[test]
+fn classic_sender_aligns_with_first_message_baseline() {
+    let (ctx, _rt, _dir, mut images, sess) = make_feed_test_env();
+    let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
+    let mut mismatches = Vec::new();
+    for (size, scale) in [(12., 1.), (14., 1.), (16., 1.25), (18., 1.5), (24., 2.)] {
+        palette.apply_to_egui(&ctx, size);
+        ctx.set_pixels_per_point(scale);
+        for (i, text) in [
+            "Message",
+            "Message with enough words to wrap onto the second line of the message",
+            "[b]Message[/b] with formatting",
+            "Message [eicon]wave[/eicon]",
+            "[eicon]wave[/eicon]Message",
+            "Message\nAnother line [eicon]wave[/eicon]",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let msg = ChatMessage::new(i as u64, LogMessageType::Message, "Bob", text, false);
+            let settings = GeneralSettings {
+                layout_mode: ChatLayoutMode::Classic,
+                font_size: size,
+                compact_chat_line_breaks: i % 2 == 0,
+                ..Default::default()
+            };
+            let mut draw = |input, actions: &mut Vec<ModalAction>| {
+                ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        ui.set_width(380.);
+                        group::render_chat_message_group(
+                            ui,
+                            &[&msg],
+                            Local::now().date_naive(),
+                            false,
+                            false,
+                            &mut Bodies::default(),
+                            &Default::default(),
+                            &sess,
+                            &settings,
+                            &palette,
+                            &mut images,
+                            &mut HashSet::new(),
+                            &mut HashSet::new(),
+                            &mut HashSet::new(),
+                            actions,
+                        );
+                    });
+                })
+            };
+            let out = draw(Default::default(), &mut vec![]);
+            let baseline = |prefix: &str| {
+                out.shapes
+                    .iter()
+                    .find_map(|s| {
+                        let egui::Shape::Text(t) = &s.shape else {
+                            return None;
+                        };
+                        t.galley.text().starts_with(prefix).then(|| {
+                            let glyph = &t.galley.rows[0].glyphs[0];
+                            (t.pos.y + glyph.pos.y) * ctx.pixels_per_point()
+                        })
+                    })
+                    .unwrap()
+            };
+            let delta = baseline("Bob:") - baseline("Message");
+            if delta.abs() > 0.01 {
+                mismatches.push((size, scale, i, delta));
+            }
+            // Click the displaced name next to a tall first-line icon.
+            if text == "Message [eicon]wave[/eicon]" && size == 14. {
+                let pos = out
+                    .shapes
+                    .iter()
+                    .find_map(|s| {
+                        let egui::Shape::Text(t) = &s.shape else {
+                            return None;
+                        };
+                        (t.galley.text() == "Bob:").then(|| t.pos + t.galley.size() * 0.5)
+                    })
+                    .unwrap();
+                let mut actions = vec![];
+                for pressed in [true, false] {
+                    let input = egui::RawInput {
+                        events: vec![
+                            egui::Event::PointerMoved(pos),
+                            egui::Event::PointerButton {
+                                pos,
+                                button: egui::PointerButton::Primary,
+                                pressed,
+                                modifiers: Default::default(),
+                            },
+                        ],
+                        ..Default::default()
+                    };
+                    let _ = draw(input, &mut actions);
+                }
+                assert!(
+                    matches!(actions.as_slice(), [ModalAction::OpenProfile(name)] if name == "Bob")
+                );
+            }
+        }
+    }
+    assert!(
+        mismatches.is_empty(),
+        "(font size, scale, case, offset in pixels) {mismatches:?}"
+    );
+}

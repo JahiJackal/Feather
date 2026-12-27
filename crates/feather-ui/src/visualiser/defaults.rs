@@ -113,6 +113,7 @@ mod tests {
             nail_color: None,
             foot_length_cm: None,
             foot_label: None,
+            sizes: Vec::new(),
             label: format!("{cm} cm"),
             cm,
             width_cm: None,

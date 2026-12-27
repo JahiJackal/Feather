@@ -3,6 +3,8 @@ pub(crate) mod capture;
 pub mod cards;
 pub(crate) mod comparison;
 mod defaults;
+pub(crate) mod detail;
+mod remote;
 mod editor;
 pub mod embed;
 mod encoding;
@@ -27,6 +29,7 @@ mod views;
 pub mod volume;
 pub mod volume_sidebar;
 pub mod volume_stage;
+pub mod zoom;
 pub(crate) use state::*;
 pub(crate) use views::estimate_phallic_weight_kg;
 

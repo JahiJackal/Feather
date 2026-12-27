@@ -1,6 +1,7 @@
 //! Variable-height chat feed. Keep the existing scroll tracker informed even when
 //! replacing a measured offscreen group with an equal-height spacer.
 mod cache;
+mod classic;
 mod group;
 
 use crate::media::ImageCache;
@@ -97,6 +98,9 @@ pub fn show(
             // Strictly lock inner feed width so BBCode/eicons never cause reflow jitter
             ui.set_min_width(feed_inner_w);
             ui.set_max_width(feed_inner_w);
+            if general.compact_chat_line_breaks {
+                ui.spacing_mut().item_spacing.y = 1.0;
+            }
 
             let content_origin_y = ui.min_rect().min.y;
             let mut tracker = crate::chat::scroll_anchor::ScrollAnchorTracker::begin(

@@ -3,6 +3,7 @@ use crate::fonts::bold_font_family;
 use crate::icons::{icon_text_button, paint_icon, IconKind};
 use crate::media::add_avatar_image;
 use crate::modals::ActiveModal;
+use crate::sidebar_list::RowStyle;
 use crate::theme::ThemePalette;
 use egui::{Color32, RichText, Sense, Stroke, Vec2};
 
@@ -42,39 +43,27 @@ impl FeatherApp {
                         let is_being_dragged = tab_drag.is_dragging_source(idx);
                         let mentions = tab.unread_mentions();
                         let has_unread = tab.has_unread();
-                        let fill = if is_active {
-                            palette.accent
-                        } else if mentions > 0 {
-                            palette.warning
-                        } else if has_unread {
-                            palette.panel_bg
+                        let style = if !is_active && (has_unread || mentions > 0) {
+                            RowStyle::notification(palette, false, mentions > 0)
                         } else {
-                            palette.sidebar_bg
+                            RowStyle {
+                                fill: if is_active { palette.accent } else { palette.sidebar_bg },
+                                text: if is_active { Color32::WHITE } else { palette.text_primary },
+                                stroke: Stroke::new(1.0_f32, if is_active { palette.accent_hover } else { palette.border }),
+                            }
                         };
-
-                        let text_col = if is_active {
-                            Color32::WHITE
-                        } else if mentions > 0 {
-                            Color32::BLACK
-                        } else {
-                            palette.text_primary
-                        };
+                        let text_col = style.text;
                         let tab_label = tab.title();
                         let mut close_rect = egui::Rect::NOTHING;
                         let frame_resp = egui::Frame::new()
-                            .fill(fill)
+                            .fill(style.fill)
                             .corner_radius(7.0)
                             .inner_margin(egui::Margin::symmetric(8, 0))
-                            .stroke(Stroke::new(
-                                if is_being_dragged { 1.5_f32 } else { 1.0_f32 },
-                                if is_being_dragged {
-                                    palette.accent
-                                } else if is_active {
-                                    palette.accent_hover
-                                } else {
-                                    palette.border
-                                },
-                            ))
+                            .stroke(if is_being_dragged {
+                                Stroke::new(1.5_f32, palette.accent)
+                            } else {
+                                style.stroke
+                            })
                             .show(ui, |ui| {
                                 ui.set_height(tab_h);
                                 ui.horizontal_centered(|ui| {

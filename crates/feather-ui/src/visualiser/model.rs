@@ -4,13 +4,14 @@ pub(crate) mod dev_align;
 pub(crate) mod foot;
 mod raster;
 
+use super::detail::Region;
 use super::{outline::OutlineProfile, views::diameter_cm};
 use egui::{Color32, ColorImage, Context, Id, TextureHandle};
 use fchat_storage::GeneralSettings;
-pub use foot::FootPose;
-use foot::{get_foot_alignment, FootProjection};
 #[cfg(test)]
 use foot::set_foot_alignment;
+pub use foot::FootPose;
+use foot::{get_foot_alignment, FootProjection};
 use std::sync::{Arc, Mutex};
 
 pub(crate) const SKIN_TONES: [[u8; 3]; 7] = [
@@ -56,6 +57,30 @@ pub(crate) struct Model {
     horizontal_source: bool,
     height_scale: f32,
     render: Arc<Render>,
+    pub(super) source: Option<Projection>,
+}
+
+#[derive(Clone)]
+pub(super) struct Projection {
+    mesh: Geometry,
+    tones: Tones,
+    stretch: f32,
+}
+
+#[derive(Clone)]
+enum Geometry {
+    Textured(Arc<raster::Mesh>, bool),
+    Foot(FootProjection, foot::FootViewAlign),
+}
+
+impl Projection {
+    pub(super) fn render(&self, region: Region) -> ColorImage {
+        let surface = match &self.mesh {
+            Geometry::Textured(mesh, side) => mesh.project(*side, region),
+            Geometry::Foot(proj, align) => foot::project_region(*proj, *align, region),
+        };
+        shade(&surface, self.tones, self.stretch)
+    }
 }
 
 struct Render {
@@ -71,6 +96,7 @@ struct RenderKey {
 }
 
 struct Cache {
+    mesh: Option<Arc<raster::Mesh>>,
     surfaces: [raster::Surface; 2],
     renders: std::collections::VecDeque<(RenderKey, Arc<Render>)>,
 }
@@ -91,14 +117,42 @@ pub(crate) fn clear_cache(ctx: &Context) {
     });
 }
 
+fn projection_size(size: [usize; 2], inline: bool) -> [usize; 2] {
+    if inline {
+        // Chat embeds are at most 276 points tall.
+        size.map(|v| v * 384 / size[0].max(size[1]))
+    } else {
+        size
+    }
+}
+
 impl Model {
     pub fn new(ctx: &Context, cm: f64, width: Option<f64>, side: bool, tones: Tones) -> Self {
+        Self::projected(ctx, cm, width, side, tones, false)
+    }
+
+    pub(super) fn projected(
+        ctx: &Context,
+        cm: f64,
+        width: Option<f64>,
+        side: bool,
+        tones: Tones,
+        inline: bool,
+    ) -> Self {
         let length = cm.max(0.5);
         let ratio = (diameter_cm(length, width) / length) as f32;
-        let id = Id::new(CACHE);
+        let id = if inline {
+            Id::new("visualiser_inline_obj")
+        } else {
+            Id::new(CACHE)
+        };
         let shared = ctx.data(|d| d.get_temp::<Shared>(id)).unwrap_or_else(|| {
+            let mesh = Arc::new(raster::load());
+            // Chat can release the mesh and material map once projected.
+            let size = projection_size(raster::SIZE, inline);
             let cache = Arc::new(Mutex::new(Cache {
-                surfaces: raster::project(),
+                surfaces: [false, true].map(|side| mesh.project(side, Region::whole(size))),
+                mesh: (!inline).then_some(mesh),
                 renders: Default::default(),
             }));
             ctx.data_mut(|d| d.insert_temp(id, cache.clone()));
@@ -113,11 +167,12 @@ impl Model {
         let level = (stretch * 2.).round().clamp(1., 5.) as usize - 1;
         // Share projections across characters and retain the ten most recent
         // shaded variants (the previous two views × five levels budget).
+        let stretch = (level + 1) as f32 * 0.5;
         let key = RenderKey { side, level, tones };
         let render = if let Some(i) = cache.renders.iter().position(|(k, _)| *k == key) {
             cache.renders.remove(i).unwrap().1
         } else {
-            let image = shade(surface, tones, (level + 1) as f32 * 0.5);
+            let image = shade(surface, tones, stretch);
             let outline = OutlineProfile::from_color_image(&image);
             let texture = ctx.load_texture(
                 CACHE,
@@ -132,21 +187,34 @@ impl Model {
             aspect,
             horizontal_source: false,
             height_scale: 1.0,
+            source: cache.mesh.as_ref().map(|mesh| Projection {
+                mesh: Geometry::Textured(mesh.clone(), side),
+                tones,
+                stretch,
+            }),
             render,
         }
     }
 
     /// Render the 3D foot model in `Sole`, `Top`, `SideUp`, or `SideDown` pose,
     /// reusing the shared orthographic shading, outline, and texture cache pipeline.
+    #[cfg(any(debug_assertions, feature = "dev-tools", test))]
     pub fn new_foot(
         ctx: &Context,
         pose: FootPose,
         tones: Tones,
         nail_color: Option<[u8; 3]>,
     ) -> Self {
+        Self::projected_foot(ctx, pose, foot_tones_from_skin(tones[0], nail_color), false)
+    }
+
+    pub(super) fn projected_foot(
+        ctx: &Context,
+        pose: FootPose,
+        foot_tones: Tones,
+        inline: bool,
+    ) -> Self {
         let proj = pose.projection();
-        let skin = tones[0];
-        let foot_tones = foot_tones_from_skin(skin, nail_color);
         let align = get_foot_alignment(ctx);
         let view_align = match proj {
             FootProjection::Sole => align.sole,
@@ -154,7 +222,11 @@ impl Model {
             FootProjection::Side => align.side,
         };
         let align_key = view_align.key();
-        let id = Id::new(FOOT_CACHE);
+        let id = if inline {
+            Id::new("visualiser_inline_foot")
+        } else {
+            Id::new(FOOT_CACHE)
+        };
         let shared = ctx
             .data(|d| d.get_temp::<SharedFoot>(id))
             .unwrap_or_else(|| {
@@ -169,7 +241,7 @@ impl Model {
         let mut cache = shared.lock().unwrap();
         let view = proj as usize;
         if cache.surfaces[view].is_none() || cache.align_keys[view] != align_key {
-            cache.surfaces[view] = Some(foot::project_foot(proj, view_align));
+            cache.surfaces[view] = Some(foot::project_foot(proj, view_align, inline));
             cache.align_keys[view] = align_key;
             cache.renders.retain(|(_, v, _, _)| *v != view);
         }
@@ -209,6 +281,11 @@ impl Model {
             aspect,
             horizontal_source,
             height_scale,
+            source: (!inline).then_some(Projection {
+                mesh: Geometry::Foot(proj, view_align),
+                tones: foot_tones,
+                stretch: 1.,
+            }),
             render,
         }
     }
@@ -230,7 +307,7 @@ impl Model {
     }
 }
 
-fn foot_tones_from_skin(skin: [u8; 3], nail_color: Option<[u8; 3]>) -> Tones {
+pub(super) fn foot_tones_from_skin(skin: [u8; 3], nail_color: Option<[u8; 3]>) -> Tones {
     let lerp =
         |a: u8, b: u8, t: f32| -> u8 { ((a as f32) * (1.0 - t) + (b as f32) * t).round() as u8 };
     // Use explicit FPM nail color when set; otherwise derive a subtle natural nail tone from skin.
@@ -277,102 +354,4 @@ fn shade(surface: &raster::Surface, tones: Tones, stretch: f32) -> ColorImage {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn both_views_have_three_regions_and_transparent_background() {
-        for surface in raster::project() {
-            let image = shade(&surface, [[255, 0, 0], [0, 255, 0], [0, 0, 255]], 1.);
-            assert_eq!(image.pixels[0], Color32::TRANSPARENT);
-            assert!(image.pixels.iter().any(|c| (1..255).contains(&c.a())));
-            let [w, h] = image.size;
-            for (row, channel) in [(h / 10, 1), (h / 3, 0), (h * 4 / 5, 2)] {
-                assert!(image.pixels[row * w..(row + 1) * w]
-                    .iter()
-                    .any(|c| c.to_array()[channel] > 120));
-            }
-        }
-    }
-
-    #[test]
-    fn measurement_starts_one_quarter_up_the_original_obj() {
-        for (surface, width) in raster::project().into_iter().zip([0.08251998, 0.11390074]) {
-            assert!((surface.length - 0.3830453 * 0.75).abs() < 1e-6);
-            assert!((surface.width - width).abs() < 1e-6);
-            let bottom = surface
-                .pixels
-                .rchunks_exact(raster::SIZE[0])
-                .next()
-                .unwrap();
-            assert!(bottom.iter().any(|sample| sample.normal != [0; 3]));
-        }
-    }
-
-    #[test]
-    fn scaling_reuses_projections_and_releases_them_on_close() {
-        let ctx = Context::default();
-        let colors = tones(&GeneralSettings::default());
-        let auto = Model::new(&ctx, 20., None, false, colors);
-        let explicit = Model::new(&ctx, 10., Some(2.8), false, colors);
-        assert_eq!(auto.texture().id(), explicit.texture().id());
-        assert!((auto.aspect() - explicit.aspect()).abs() < 1e-6);
-        let side = Model::new(&ctx, 20., Some(5.), true, colors);
-        let wider = Model::new(&ctx, 20., Some(10.), true, colors);
-        assert!((side.aspect() * 2. - wider.aspect()).abs() < 1e-6);
-        assert_ne!(side.texture().id(), auto.texture().id());
-        let mut changed = colors;
-        changed[1] = [12, 34, 56];
-        let recolored = Model::new(&ctx, 20., None, false, changed);
-        assert_ne!(auto.texture().id(), recolored.texture().id());
-        let original = Model::new(&ctx, 20., None, false, colors);
-        assert_eq!(auto.texture().id(), original.texture().id());
-        clear_cache(&ctx);
-        assert!(ctx.data(|d| d.get_temp::<Shared>(Id::new(CACHE))).is_none());
-    }
-
-    #[test]
-    fn foot_model_renders_both_views_updates_on_alignment_and_clears_cache() {
-        let ctx = Context::default();
-        let colors = tones(&GeneralSettings::default());
-        let sole = Model::new_foot(&ctx, FootPose::Sole, colors, None);
-        let top = Model::new_foot(&ctx, FootPose::Top, colors, None);
-        let side = Model::new_foot(&ctx, FootPose::SideUp, colors, None);
-        let side_down = Model::new_foot(&ctx, FootPose::SideDown, colors, None);
-        assert!(!sole.horizontal_source());
-        assert!(!top.horizontal_source());
-        assert!(side.horizontal_source());
-        assert!(!side_down.horizontal_source());
-        assert!((0.25..0.65).contains(&sole.aspect()));
-        assert!((0.25..0.65).contains(&top.aspect()));
-        assert!((0.35..0.85).contains(&side.aspect()));
-        assert!(side_down.aspect() > 1.0);
-        assert!((side_down.aspect() * side_down.height_scale() - 1.0).abs() < 1e-4);
-        assert_ne!(sole.texture().id(), top.texture().id());
-        assert_ne!(sole.texture().id(), side.texture().id());
-        assert_ne!(top.texture().id(), side.texture().id());
-        // SideDown reuses the exact cached SideUp texture without re-rasterizing
-        assert_eq!(side.texture().id(), side_down.texture().id());
-
-        // Cached reuse for identical alignment & tone
-        let sole_again = Model::new_foot(&ctx, FootPose::Sole, colors, None);
-        assert_eq!(sole.texture().id(), sole_again.texture().id());
-
-        // Custom nail color produces a distinct shaded texture
-        let painted = Model::new_foot(&ctx, FootPose::Sole, colors, Some([220, 30, 70]));
-        assert_ne!(sole.texture().id(), painted.texture().id());
-
-        // Live alignment change invalidates and re-projects only the affected view
-        let mut align = get_foot_alignment(&ctx);
-        align.sole.roll_deg += 8.0;
-        set_foot_alignment(&ctx, align);
-        let sole_rotated = Model::new_foot(&ctx, FootPose::Sole, colors, None);
-        let side_unchanged = Model::new_foot(&ctx, FootPose::SideUp, colors, None);
-        assert_ne!(sole.texture().id(), sole_rotated.texture().id());
-        assert_eq!(side.texture().id(), side_unchanged.texture().id());
-
-        clear_cache(&ctx);
-        assert!(ctx
-            .data(|d| d.get_temp::<SharedFoot>(Id::new(FOOT_CACHE)))
-            .is_none());
-    }
-}
+mod tests;

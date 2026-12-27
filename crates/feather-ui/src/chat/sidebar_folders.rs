@@ -1,7 +1,7 @@
 //! Draggable, collapsible sidebar folder headers and reordering helpers
 //! for both Private Message folders and Channel folders.
 
-use crate::sidebar_list::{paint_drop_indicator, SidebarDragKind, SidebarDragTracker};
+use crate::sidebar_list::{notification_badge, paint_drop_indicator, RowStyle, SidebarDragKind, SidebarDragTracker};
 use crate::theme::ThemePalette;
 use egui::{Color32, Rect, Sense, Stroke, Vec2};
 use fchat_core::UnreadState;
@@ -117,72 +117,30 @@ pub fn render_sidebar_folder_header(
     let hovered = !drag.is_dragging() && row_resp.hovered();
 
     let show_unread_badge = collapsed && unread != UnreadState::None;
-    let fill = if drop_into_folder {
-        Color32::from_rgba_unmultiplied(
-            palette.accent.r(),
-            palette.accent.g(),
-            palette.accent.b(),
-            65,
-        )
-    } else if hovered {
-        palette.border
-    } else if show_unread_badge {
-        if palette.dark {
-            Color32::from_rgba_unmultiplied(
-                palette.panel_bg.r().saturating_add(10),
-                palette.panel_bg.g().saturating_add(6),
-                palette.panel_bg.b().saturating_add(8),
-                255,
-            )
-        } else {
-            Color32::from_rgb(0xf8, 0xe8, 0xea)
-        }
-    } else {
-        Color32::TRANSPARENT
-    };
-    let border_col = if drop_into_folder {
-        palette.accent_hover
-    } else if is_being_dragged {
-        palette.accent
-    } else if show_unread_badge {
-        match unread {
-            UnreadState::Mention => palette.warning,
-            UnreadState::Unread => palette.danger,
-            UnreadState::None => Color32::TRANSPARENT,
-        }
-    } else if hovered {
-        palette.border
-    } else {
-        Color32::TRANSPARENT
-    };
-
     let painter = ui.painter();
-    if fill != Color32::TRANSPARENT || border_col != Color32::TRANSPARENT {
+    let style = if show_unread_badge {
+        RowStyle::notification(palette, hovered, unread == UnreadState::Mention)
+    } else {
+        RowStyle {
+            fill: if hovered { palette.border } else { Color32::TRANSPARENT },
+            text: if hovered { palette.text_primary } else { palette.text_muted },
+            stroke: Stroke::NONE,
+        }
+    };
+    if drop_into_folder {
         painter.rect(
-            row_rect,
-            4.0,
-            fill,
-            Stroke::new(
-                if is_being_dragged || drop_into_folder {
-                    1.5_f32
-                } else {
-                    1.0_f32
-                },
-                border_col,
-            ),
-            egui::StrokeKind::Inside,
+            row_rect, 4.0, palette.accent.gamma_multiply(0.25),
+            Stroke::new(1.5_f32, palette.accent_hover), egui::StrokeKind::Inside,
         );
+    } else if hovered || is_being_dragged || show_unread_badge {
+        style.paint(painter, row_rect, 4, is_being_dragged.then_some(palette.accent));
     }
 
     // Disclosure triangle (▾ expanded, ▸ collapsed)
     let tri_cx = row_rect.min.x + 9.0;
     let tri_cy = row_rect.center().y;
     let tri_r = 3.5_f32;
-    let tri_col = if hovered {
-        palette.text_primary
-    } else {
-        palette.text_muted
-    };
+    let tri_col = style.text;
     let tri_pts = if collapsed {
         vec![
             egui::pos2(tri_cx - 2.0, tri_cy - tri_r),
@@ -206,11 +164,7 @@ pub fn render_sidebar_folder_header(
         } else {
             "•".to_string()
         };
-        let (badge_bg, badge_fg) = match unread {
-            UnreadState::Mention => (palette.warning, Color32::BLACK),
-            UnreadState::Unread => (palette.danger, Color32::WHITE),
-            UnreadState::None => (palette.accent, Color32::WHITE),
-        };
+        let (badge_bg, badge_fg) = notification_badge(palette);
         let badge_galley = painter.layout_no_wrap(
             badge_text,
             egui::FontId::proportional((font_size * 0.85).max(10.0)),
@@ -233,11 +187,7 @@ pub fn render_sidebar_folder_header(
 
     // Folder title + member count
     let label = format!("{name} ({member_count})");
-    let text_col = if hovered || show_unread_badge {
-        palette.text_primary
-    } else {
-        palette.text_muted
-    };
+    let text_col = style.text;
     let text_left = row_rect.min.x + 18.0;
     let text_rect = Rect::from_min_max(
         egui::pos2(text_left, row_rect.min.y),

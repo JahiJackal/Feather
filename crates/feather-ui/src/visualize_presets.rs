@@ -1,7 +1,7 @@
 //! Visualiser remote image fetching/decoding, transparent border trimming,
 //! and Share-to-Clipboard stage image capture helpers.
 
-use crate::svg_silhouettes::rasterize_svg_document;
+use crate::svg_silhouettes::{parse_document, Vector};
 use egui::{Color32, ColorImage, Rect};
 use image::{DynamicImage, RgbaImage};
 use std::borrow::Cow;
@@ -66,21 +66,24 @@ pub fn format_visualiser_bbcode(url: &str, height_cm: f64) -> Option<String> {
 
 /// Decode raw image bytes (PNG/WebP/JPEG/GIF/SVG) into an `egui::ColorImage`
 /// with transparent margins auto-trimmed for accurate height scaling.
-pub fn decode_preset_bytes(raw: &[u8], ext_hint: &str) -> Result<ColorImage, String> {
+pub fn decode_preset_bytes(raw: &[u8], ext_hint: &str) -> Result<DownloadedRemotePreset, String> {
     let looks_svg = ext_hint.eq_ignore_ascii_case("svg")
         || std::str::from_utf8(&raw[..raw.len().min(512)])
             .ok()
             .is_some_and(|s| s.to_ascii_lowercase().contains("<svg"));
 
     if looks_svg {
-        let svg_text = std::str::from_utf8(raw)
-            .map_err(|e| format!("Invalid UTF-8 in SVG: {e}"))?;
+        let svg_text =
+            std::str::from_utf8(raw).map_err(|e| format!("Invalid UTF-8 in SVG: {e}"))?;
         let ink = Color32::from_rgb(18, 20, 26);
-        return rasterize_svg_document(svg_text, 1024, ink);
+        let vector = parse_document(svg_text, ink)?;
+        return Ok(DownloadedRemotePreset {
+            image: vector.preview(1024),
+            vector: Some(std::sync::Arc::new(vector)),
+        });
     }
 
-    let decoded =
-        image::load_from_memory(raw).map_err(|e| format!("Invalid image file: {e}"))?;
+    let decoded = image::load_from_memory(raw).map_err(|e| format!("Invalid image file: {e}"))?;
     let rgba = decoded.to_rgba8();
     let trimmed = trim_transparent_borders(&rgba);
     // Downscale very large images so GPU texture uploads stay fast and crisp
@@ -92,13 +95,14 @@ pub fn decode_preset_bytes(raw: &[u8], ext_hint: &str) -> Result<ColorImage, Str
         trimmed
     };
     let size = [final_rgba.width() as usize, final_rgba.height() as usize];
-    Ok(ColorImage::from_rgba_unmultiplied(
-        size,
-        final_rgba.as_raw(),
-    ))
+    Ok(DownloadedRemotePreset {
+        image: ColorImage::from_rgba_unmultiplied(size, final_rgba.as_raw()),
+        vector: None,
+    })
 }
 
 pub struct DownloadedRemotePreset {
+    pub vector: Option<std::sync::Arc<Vector>>,
     pub image: ColorImage,
 }
 
@@ -161,8 +165,7 @@ pub fn spawn_remote_preset_fetch(
                 } else {
                     "png".to_string()
                 };
-                let image = decode_preset_bytes(&bytes, &ext)?;
-                Ok(DownloadedRemotePreset { image })
+                decode_preset_bytes(&bytes, &ext)
             })
         })();
         let _ = tx.send(res);
@@ -331,7 +334,9 @@ mod tests {
                 <path d="M 35 80 A 15 15 0 0 0 65 80 Z"/>
             </svg>
         "##;
-        let img = rasterize_svg_document(svg, 128, Color32::BLACK).expect("should rasterize");
+        let img = parse_document(svg, Color32::BLACK)
+            .expect("should rasterize")
+            .preview(128);
         assert_eq!(img.size[1], 128);
         assert!(img.size[0] >= 32);
         let filled = img.pixels.iter().filter(|c| c.a() > 128).count();

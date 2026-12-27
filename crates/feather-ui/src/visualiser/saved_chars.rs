@@ -13,13 +13,13 @@ use crate::profile::measurements::{ProfileCompareEntry, ProfileVolumeEntry};
 use crate::theme::ThemePalette;
 use crate::visualiser::stage::{format_short_imperial, format_short_metric};
 use crate::visualiser::volume::{format_container_summary, VolumeAmount};
-use egui::{Color32, RichText, Sense, Stroke, TextureHandle, Ui, Vec2};
+use egui::{Color32, RichText, Sense, Stroke, Ui, Vec2};
 use fchat_storage::{GeneralSettings, SavedVisualiserCharacter};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// Assumed default foot length in cm until per-profile foot measurements are added.
-pub const DEFAULT_FOOT_CM: f64 = 30.0;
+/// Default average foot length in cm when a character does not specify one.
+pub const DEFAULT_FOOT_CM: f64 = 28.2;
 
 /// Resolved per-view parameters for rendering a `SavedVisualiserCharacter` on the stage.
 #[derive(Debug, Clone)]
@@ -82,6 +82,10 @@ pub fn saved_character_from_entries(
         penis_side_image_url: penis.and_then(|p| p.side_image_url.clone()),
         foot_length_cm: penis.or(height).and_then(|entry| entry.foot_length_cm),
         foot_label: penis.or(height).and_then(|entry| entry.foot_label.clone()),
+        sizes: height
+            .or(penis)
+            .map(|entry| entry.sizes.clone())
+            .unwrap_or_default(),
         volume_liters,
         volume_infinite,
         volume_tier,
@@ -265,10 +269,10 @@ pub fn clear_saved_char_cache(ctx: &egui::Context) {
 }
 
 /// Lazily fetch and cache a saved character's remote FPM image URL (with `OutlineProfile`).
-pub fn get_or_load_saved_char_image(
+pub(super) fn get_or_load_saved_char_image(
     ctx: &egui::Context,
     url: &str,
-) -> Option<(TextureHandle, f32)> {
+) -> Option<(super::artwork::Artwork, f32)> {
     let trimmed = url.trim();
     if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
         return None;
@@ -427,6 +431,7 @@ mod tests {
             penis_side_image_url: Some("https://example.com/ps.png".into()),
             foot_length_cm: Some(26.5),
             foot_label: Some("26.5cm".into()),
+            sizes: Vec::new(),
             volume_liters: Some(2.0),
             volume_infinite: false,
             volume_tier: Some("Excessive".into()),

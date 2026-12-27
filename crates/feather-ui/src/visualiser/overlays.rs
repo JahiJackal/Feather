@@ -202,7 +202,11 @@ pub(crate) fn render_stage_overlays(
         );
         let fab_rect = Rect::from_center_size(fab_center, Vec2::splat(fab_size));
 
-        // Status toast directly to the left of the Share FAB
+        // Bottom-right Zoom slider pill directly to the left of the Share FAB
+        let zoom_rect =
+            super::zoom::render_zoom_controls(ui, stage_rect, fab_rect, vis, palette);
+
+        // Status toast directly above the Zoom pill / Share FAB
         if let Some((ref msg, is_err, _)) = vis.share_status {
             let toast_col = if is_err {
                 Color32::from_rgb(235, 95, 95)
@@ -210,8 +214,8 @@ pub(crate) fn render_stage_overlays(
                 Color32::from_rgb(46, 170, 102)
             };
             let toast_rect = Rect::from_min_max(
-                Pos2::new(fab_rect.min.x - 280.0, fab_rect.min.y + 8.0),
-                Pos2::new(fab_rect.min.x - 10.0, fab_rect.max.y - 8.0),
+                Pos2::new(zoom_rect.min.x - 40.0, fab_rect.min.y - 34.0),
+                Pos2::new(fab_rect.max.x, fab_rect.min.y - 6.0),
             );
             ui.allocate_new_ui(egui::UiBuilder::new().max_rect(toast_rect), |ui| {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -321,7 +325,7 @@ pub(crate) fn render_stage_overlays(
                         .stroke(egui::Stroke::new(1.0_f32, palette.border))
                         .corner_radius(6.0)
                         .min_size(Vec2::new(ui.available_width(), 38.0));
-                        if ui.add(opt2).clicked() {
+                        if ui.add(opt2).on_hover_text("Includes the colors of visible 3D models.").clicked() {
                             let bb =
                                 crate::visualiser::share::encode_visualiser_bbcode(vis, general);
                             ui.ctx().copy_text(bb);
@@ -341,7 +345,7 @@ pub(crate) fn render_stage_overlays(
         } else {
             stage_rect.min.x + 12.0
         };
-        let max_right = (stage_rect.max.x - 74.0).max(left + 220.0);
+        let max_right = (stage_rect.max.x - 288.0).max(left + 220.0);
         let card_w = 324.0_f32.min(max_right - left);
         let top = (stage_rect.max.y - 280.0).max(stage_rect.min.y + 46.0);
         let editor_rect = Rect::from_min_max(

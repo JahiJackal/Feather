@@ -47,10 +47,7 @@ fn visualiser_bbcode_roundtrips_full_state_and_parses_in_bbcode() {
         restored.remote_image_url.as_deref(),
         Some("https://iili.io/side.png")
     );
-    assert_eq!(
-        restored.selected_refs,
-        HashSet::from(["soda_bottle_2l"])
-    );
+    assert_eq!(restored.selected_refs, HashSet::from(["soda_bottle_2l"]));
 }
 
 fn saved(name: &str) -> SavedVisualiserCharacter {
@@ -236,10 +233,11 @@ fn local_models_replace_only_phallic_images_and_keep_their_urls_private() {
 }
 
 #[test]
-fn profile_colors_stay_independent_and_local() {
+fn model_colors_roundtrip_independently_for_targets_inputs_and_saved_characters() {
     let mut general = GeneralSettings::default();
     let mut vis = VisualizeState::default();
     let mut target = saved("Target");
+    vis.selected_refs.clear();
     target.skin_tone = Some([245, 220, 185]);
     vis.set_target_view(CharacterViewKind::Penis, target);
     vis.use_remote_image = false;
@@ -250,9 +248,11 @@ fn profile_colors_stay_independent_and_local() {
         .push(CustomStageInput::from_character(own, CharacterViewKind::Penis).unwrap());
     let mut other = saved("Other");
     other.skin_tone = Some([135, 80, 45]);
+    other.penis_image_url = None;
     vis.selected_saved_chars.insert(other.name.clone());
     general.saved_visualiser_characters.push(other);
     general.visualiser_tip_tone = Some([180, 110, 95]);
+    general.visualiser_base_tone = Some([40, 12, 17]);
     let scene = Comparison::for_dialog(&vis, &general);
     for (figure, color) in scene
         .figures
@@ -264,10 +264,63 @@ fn profile_colors_stay_independent_and_local() {
         assert_eq!(Some(tones[1]), general.visualiser_tip_tone);
     }
     let restored = roundtrip(&vis, &general);
-    let scene = Comparison::for_dialog(&restored, &general);
-    assert!(scene.figures.iter().all(|f| f
-        .model_tones
-        .is_none_or(|t| t[0] == general.visualiser_skin_tone)));
+    let receiver = GeneralSettings::default();
+    for preview in [
+        Comparison::for_inline(&restored),
+        Comparison::for_dialog(&restored, &receiver),
+    ] {
+        assert_eq!(preview.figures.len(), 3);
+        for (before, after) in scene.figures.iter().zip(preview.figures) {
+            assert_eq!(before.model_tones, after.model_tones);
+        }
+    }
+    assert_eq!(
+        snapshot_from_state(&vis, &general).rgb,
+        snapshot_from_state(&restored, &receiver).rgb
+    );
+}
+
+#[test]
+fn foot_colors_survive_sharing_but_unused_colors_are_omitted() {
+    let mut vis = VisualizeState::default();
+    let mut ch = saved("Target");
+    ch.skin_tone = Some([65, 32, 0]);
+    ch.nail_color = Some([255, 0, 192]);
+    vis.set_target_view(CharacterViewKind::FootTop, ch);
+    let mut general = GeneralSettings::default();
+    general.visualiser_tip_tone = Some([11, 22, 33]);
+    vis.custom_inputs
+        .push(CustomStageInput::from_character(saved("Friend"), CharacterViewKind::Penis).unwrap());
+    let snap = snapshot_from_state(&vis, &general);
+    assert!(snap.rgb.is_some());
+    assert!(snap.inps[0].url.is_some() && snap.inps[0].rgb.is_none());
+    let restored = roundtrip(&vis, &general);
+    let expected = super::super::model::foot_tones_from_skin([65, 32, 0], Some([255, 0, 192]));
+    for preview in [
+        Comparison::for_inline(&restored),
+        Comparison::for_dialog(&restored, &GeneralSettings::default()),
+    ] {
+        assert_eq!(preview.figures[0].model_tones, Some(expected));
+        assert_eq!(preview.figures[0].foot_pose, FootPose::Top);
+        assert!(preview.figures[1].model_tones.is_none());
+    }
+}
+
+#[test]
+fn legacy_model_snapshots_get_default_colors() {
+    for shape in [TargetShape::Phallic, TargetShape::Foot] {
+        let snap = serde_json::from_value(serde_json::json!({
+            "m":0,"lbl":"A","cm":20,"sh":shape_to_u8(shape)
+        }))
+        .unwrap();
+        let mut vis = VisualizeState::default();
+        apply_snapshot_to_state(&mut vis, snap);
+        let scene = Comparison::for_inline(&vis);
+        assert_eq!(
+            scene.figures[0].model_tones.unwrap()[0],
+            GeneralSettings::default().visualiser_skin_tone
+        );
+    }
 }
 
 #[test]
@@ -276,7 +329,7 @@ fn foot_views_and_side_toggle_roundtrip_cleanly() {
     let mut vis = VisualizeState::default();
     vis.set_target_view(CharacterViewKind::Foot, saved("Target"));
     assert_eq!(vis.target_shape, TargetShape::Foot);
-    assert_eq!(vis.target_cm, 30.0);
+    assert_eq!(vis.target_cm, super::super::saved_chars::DEFAULT_FOOT_CM);
     assert!(!vis.target_view.is_horizontal_source());
 
     vis.set_penis_side_view(true);
@@ -285,7 +338,10 @@ fn foot_views_and_side_toggle_roundtrip_cleanly() {
     let restored = roundtrip(&vis, &general);
     assert_eq!(restored.target_shape, TargetShape::Foot);
     assert_eq!(restored.target_view, CharacterViewKind::FootSide);
-    assert_eq!(restored.target_cm, 30.0);
+    assert_eq!(
+        restored.target_cm,
+        super::super::saved_chars::DEFAULT_FOOT_CM
+    );
 
     // SideDown (flat on the ground) roundtrips cleanly for both target and inputs
     vis.set_target_view(CharacterViewKind::FootSideDown, saved("Target"));

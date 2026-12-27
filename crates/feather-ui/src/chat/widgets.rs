@@ -26,75 +26,142 @@ pub fn clickable_character_name(
     italics: bool,
     always_underline: bool,
 ) -> egui::Response {
-    let font_id = egui::FontId::new(font_size, bold_font_family());
-    let text_size = crate::emoji::render::measure_single_line_with_emojis(
-        ui.ctx(),
-        display_text,
-        &font_id,
-        color,
-        italics,
-    );
-    let pad = Vec2::new(4.0, 1.5);
-    let desired = text_size + pad * 2.0;
-    let (rect, resp) = ui.allocate_exact_size(desired, Sense::click());
+    let name = CharacterName::new(ui, display_text, color, font_size, italics);
+    let (rect, resp) = ui.allocate_exact_size(name.size(), Sense::click());
+    name.paint(ui, rect, resp, always_underline)
+}
 
-    let hovered = resp.hovered();
-    let pressed = resp.is_pointer_button_down_on();
-    let hov_t = ui
-        .ctx()
-        .animate_bool_with_time(resp.id.with("char_name_hov"), hovered || pressed, 0.11);
+const NAME_PAD: Vec2 = Vec2::new(4.0, 1.5);
 
-    if hov_t > 0.01 {
-        let alpha = if pressed {
-            (62.0 * hov_t) as u8
-        } else {
-            (38.0 * hov_t) as u8
-        };
-        let pill_fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha);
-        let pill_stroke = Color32::from_rgba_unmultiplied(
-            color.r(),
-            color.g(),
-            color.b(),
-            (90.0 * hov_t) as u8,
+/// Classic chat reserves the width first, then positions the name and its
+/// interaction rectangle once the message has supplied its first baseline.
+pub(super) struct CharacterName<'a> {
+    display_text: &'a str,
+    font_id: egui::FontId,
+    color: Color32,
+    italics: bool,
+    text_size: Vec2,
+    baseline: f32,
+}
+
+impl<'a> CharacterName<'a> {
+    pub fn new(
+        ui: &Ui,
+        display_text: &'a str,
+        color: Color32,
+        font_size: f32,
+        italics: bool,
+    ) -> Self {
+        let font_id = egui::FontId::new(font_size, bold_font_family());
+        let (text_size, baseline) = crate::emoji::render::single_line_metrics(
+            ui.ctx(),
+            display_text,
+            &font_id,
+            color,
+            italics,
         );
-        ui.painter().rect(
-            rect,
-            4.5,
-            pill_fill,
-            Stroke::new(1.0_f32, pill_stroke),
-            egui::StrokeKind::Inside,
-        );
+        Self {
+            display_text,
+            font_id,
+            color,
+            italics,
+            text_size,
+            baseline,
+        }
     }
 
-    let text_pos = Pos2::new(rect.min.x + pad.x, rect.center().y - text_size.y * 0.5);
-    let painted_sz = crate::emoji::render::paint_single_line_with_emojis(
-        ui.ctx(),
-        ui.painter(),
-        text_pos,
-        display_text,
-        &font_id,
-        color,
-        italics,
-    );
-
-    if always_underline || hov_t > 0.05 {
-        let u_alpha = if always_underline {
-            210u8
-        } else {
-            (225.0 * hov_t) as u8
-        };
-        let u_col = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), u_alpha);
-        let y = (text_pos.y + painted_sz.y - 1.0).min(rect.max.y - 1.0);
-        ui.painter().line_segment(
-            [
-                Pos2::new(text_pos.x, y),
-                Pos2::new(text_pos.x + painted_sz.x, y),
-            ],
-            Stroke::new(1.2_f32, u_col),
-        );
+    pub fn size(&self) -> Vec2 {
+        self.text_size + NAME_PAD * 2.0
     }
 
-    resp.on_hover_cursor(CursorIcon::PointingHand)
+    pub fn text_padding(&self) -> f32 {
+        NAME_PAD.y
+    }
+
+    pub fn baseline(&self) -> f32 {
+        self.baseline + NAME_PAD.y
+    }
+
+    pub fn show_at(self, ui: &Ui, id: egui::Id, pos: Pos2) -> egui::Response {
+        let rect = Rect::from_min_size(pos, self.size());
+        let resp = ui.interact(rect, id, Sense::click());
+        self.paint(ui, rect, resp, false)
+    }
+
+    fn paint(
+        self,
+        ui: &Ui,
+        rect: Rect,
+        resp: egui::Response,
+        always_underline: bool,
+    ) -> egui::Response {
+        let Self {
+            display_text,
+            font_id,
+            color,
+            italics,
+            ..
+        } = self;
+        let hovered = resp.hovered();
+        let pressed = resp.is_pointer_button_down_on();
+        let hov_t = ui.ctx().animate_bool_with_time(
+            resp.id.with("char_name_hov"),
+            hovered || pressed,
+            0.11,
+        );
+
+        if hov_t > 0.01 {
+            let alpha = if pressed {
+                (62.0 * hov_t) as u8
+            } else {
+                (38.0 * hov_t) as u8
+            };
+            let pill_fill = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), alpha);
+            let pill_stroke = Color32::from_rgba_unmultiplied(
+                color.r(),
+                color.g(),
+                color.b(),
+                (90.0 * hov_t) as u8,
+            );
+            ui.painter().rect(
+                rect,
+                4.5,
+                pill_fill,
+                Stroke::new(1.0_f32, pill_stroke),
+                egui::StrokeKind::Inside,
+            );
+        }
+
+        let text_pos = rect.min + NAME_PAD;
+        let painted_sz = crate::emoji::render::paint_single_line_with_emojis(
+            ui.ctx(),
+            ui.painter(),
+            text_pos,
+            display_text,
+            &font_id,
+            color,
+            italics,
+        );
+
+        if always_underline || hov_t > 0.05 {
+            let u_alpha = if always_underline {
+                210u8
+            } else {
+                (225.0 * hov_t) as u8
+            };
+            let u_col = Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), u_alpha);
+            let y = (text_pos.y + painted_sz.y - 1.0).min(rect.max.y - 1.0);
+            ui.painter().line_segment(
+                [
+                    Pos2::new(text_pos.x, y),
+                    Pos2::new(text_pos.x + painted_sz.x, y),
+                ],
+                Stroke::new(1.2_f32, u_col),
+            );
+        }
+
+        resp.on_hover_cursor(CursorIcon::PointingHand)
+    }
 }
 
 /// Format the inline sender prefix for a `/me` action message.
@@ -168,44 +235,45 @@ pub fn render_typing_gradient_bar(
     };
 
     let accent = palette.accent;
-    let base = palette.sidebar_bg;
+    let accent_hi = palette.accent_hover;
+    let body = palette.body_bg;
     let panel = palette.panel_bg;
 
-    // Subtle theme-harmonized blend (mostly surface tone with a whisper of the theme accent)
-    let mix_accent = |a: Color32, b: Color32, ratio: f32, alpha: u8| -> Color32 {
+    let mix = |a: Color32, b: Color32, ratio: f32, alpha: u8| -> Color32 {
         let r = (a.r() as f32 * (1.0 - ratio) + b.r() as f32 * ratio).round() as u8;
         let g = (a.g() as f32 * (1.0 - ratio) + b.g() as f32 * ratio).round() as u8;
         let bl = (a.b() as f32 * (1.0 - ratio) + b.b() as f32 * ratio).round() as u8;
         Color32::from_rgba_unmultiplied(r, g, bl, alpha)
     };
 
-    let top_left = mix_accent(base, accent, 0.12, 0);
-    let top_right = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), 0);
-    let mid_left = mix_accent(base, accent, 0.18, (48.0 * fade * pulse) as u8);
-    let mid_center = mix_accent(panel, accent, 0.08, (36.0 * fade * pulse) as u8);
-    let mid_right = Color32::from_rgba_unmultiplied(base.r(), base.g(), base.b(), (28.0 * fade) as u8);
-    let bot_left = mix_accent(base, accent, 0.24, (190.0 * fade * pulse) as u8);
-    let bot_mid = mix_accent(panel, accent, 0.10, (170.0 * fade * pulse) as u8);
-    let bot_right = Color32::from_rgba_unmultiplied(
-        base.r(),
-        base.g(),
-        base.b(),
-        (140.0 * fade) as u8,
-    );
+    // Soft bottom fade in body_bg so scrolling messages stay clean behind the floating pill
+    let fade_top = Color32::from_rgba_unmultiplied(body.r(), body.g(), body.b(), 0);
+    let fade_mid = Color32::from_rgba_unmultiplied(body.r(), body.g(), body.b(), (110.0 * fade) as u8);
+    let fade_bot = Color32::from_rgba_unmultiplied(body.r(), body.g(), body.b(), (215.0 * fade) as u8);
 
-    let text_a = (215.0 * fade) as u8;
+    // High-contrast, theme-aware pill colors that clearly separate from DefaultNavy & all themes
+    let pill_fill = if palette.dark {
+        mix(panel, palette.text_primary, 0.08, (235.0 * fade) as u8)
+    } else {
+        mix(panel, body, 0.25, (242.0 * fade) as u8)
+    };
+    let pill_border = mix(
+        palette.border,
+        accent_hi,
+        if palette.dark { 0.45 } else { 0.35 },
+        (210.0 * fade * pulse) as u8,
+    );
     let text_col = Color32::from_rgba_unmultiplied(
-        palette.text_muted.r(),
-        palette.text_muted.g(),
-        palette.text_muted.b(),
-        text_a,
+        palette.text_primary.r(),
+        palette.text_primary.g(),
+        palette.text_primary.b(),
+        (240.0 * fade) as u8,
     );
-    let dot_col = Color32::from_rgba_unmultiplied(
-        accent.r(),
-        accent.g(),
-        accent.b(),
-        (200.0 * fade) as u8,
-    );
+    let dot_col = if palette.dark {
+        mix(accent_hi, Color32::WHITE, 0.38, (245.0 * fade) as u8)
+    } else {
+        Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), (235.0 * fade) as u8)
+    };
 
     egui::Area::new(scroll_id.with("typing_gradient_area"))
         .order(egui::Order::Foreground)
@@ -216,49 +284,19 @@ pub fn render_typing_gradient_bar(
             let (rect, _) = ui.allocate_exact_size(band_rect.size(), Sense::empty());
             let painter = ui.painter();
 
-            // 9-vertex quadratic-eased GPU gradient mesh so there is no hard Mach-band line at the top
-            let mid_x = rect.min.x + rect.width() * 0.42;
+            // Subtle quadratic-eased bottom fade so messages glide cleanly under the pill
             let mid_y = rect.min.y + rect.height() * 0.45;
             let mut mesh = Mesh::default();
             mesh.vertices = vec![
-                // Top row (alpha = 0)
-                Vertex { pos: Pos2::new(rect.min.x, rect.min.y), uv: WHITE_UV, color: top_left },
-                Vertex { pos: Pos2::new(mid_x, rect.min.y), uv: WHITE_UV, color: top_right },
-                Vertex { pos: Pos2::new(rect.max.x, rect.min.y), uv: WHITE_UV, color: top_right },
-                // Middle row (gentle ease-in)
-                Vertex { pos: Pos2::new(rect.min.x, mid_y), uv: WHITE_UV, color: mid_left },
-                Vertex { pos: Pos2::new(mid_x, mid_y), uv: WHITE_UV, color: mid_center },
-                Vertex { pos: Pos2::new(rect.max.x, mid_y), uv: WHITE_UV, color: mid_right },
-                // Bottom row
-                Vertex { pos: Pos2::new(rect.min.x, rect.max.y), uv: WHITE_UV, color: bot_left },
-                Vertex { pos: Pos2::new(mid_x, rect.max.y), uv: WHITE_UV, color: bot_mid },
-                Vertex { pos: Pos2::new(rect.max.x, rect.max.y), uv: WHITE_UV, color: bot_right },
+                Vertex { pos: Pos2::new(rect.min.x, rect.min.y), uv: WHITE_UV, color: fade_top },
+                Vertex { pos: Pos2::new(rect.max.x, rect.min.y), uv: WHITE_UV, color: fade_top },
+                Vertex { pos: Pos2::new(rect.min.x, mid_y), uv: WHITE_UV, color: fade_mid },
+                Vertex { pos: Pos2::new(rect.max.x, mid_y), uv: WHITE_UV, color: fade_mid },
+                Vertex { pos: Pos2::new(rect.min.x, rect.max.y), uv: WHITE_UV, color: fade_bot },
+                Vertex { pos: Pos2::new(rect.max.x, rect.max.y), uv: WHITE_UV, color: fade_bot },
             ];
-            mesh.indices = vec![
-                0, 1, 3, 1, 4, 3,
-                1, 2, 4, 2, 5, 4,
-                3, 4, 6, 4, 7, 6,
-                4, 5, 7, 5, 8, 7,
-            ];
+            mesh.indices = vec![0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4];
             painter.add(egui::Shape::mesh(mesh));
-
-            // Animated typing dots + subtle italic label tucked cleanly at the bottom
-            let slide_y = (1.0 - fade) * 4.0;
-            let center_y = rect.max.y - 11.0 + slide_y;
-            let dots_start_x = rect.min.x + 14.0;
-            for i in 0..3 {
-                let bob = if animate_dots {
-                    ((t * 6.0 - i as f32 * 0.9).sin().max(0.0)) * 2.8
-                } else {
-                    0.0
-                };
-                let cx = dots_start_x + i as f32 * 6.5;
-                let cy = center_y + 1.0 - bob;
-                painter.circle_filled(Pos2::new(cx, cy), 2.1, dot_col);
-            }
-            if animate_dots {
-                ctx.request_repaint();
-            }
 
             let mut job = egui::text::LayoutJob::default();
             job.append(
@@ -272,7 +310,46 @@ pub fn render_typing_gradient_bar(
                 },
             );
             let italic_galley = ui.fonts(|f| f.layout_job(job));
-            let label_pos = Pos2::new(dots_start_x + 24.0, center_y - italic_galley.size().y * 0.5);
+
+            // Elevated rounded pill wrapping the animated dots + typing label
+            let slide_y = (1.0 - fade) * 4.0;
+            let pill_h = (italic_galley.size().y + 7.0).max(20.0);
+            let dots_w = 24.0_f32;
+            let pad_x = 10.0_f32;
+            let pill_w = (pad_x * 2.0 + dots_w + italic_galley.size().x)
+                .min((rect.width() - 20.0).max(60.0));
+            let pill_rect = Rect::from_min_size(
+                Pos2::new(rect.min.x + 10.0, rect.max.y - pill_h - 3.0 + slide_y),
+                Vec2::new(pill_w, pill_h),
+            );
+            painter.rect(
+                pill_rect,
+                pill_h * 0.5,
+                pill_fill,
+                Stroke::new(1.0_f32, pill_border),
+                egui::StrokeKind::Inside,
+            );
+
+            let center_y = pill_rect.center().y;
+            let dots_start_x = pill_rect.min.x + pad_x + 2.0;
+            for i in 0..3 {
+                let bob = if animate_dots {
+                    ((t * 6.0 - i as f32 * 0.9).sin().max(0.0)) * 2.6
+                } else {
+                    0.0
+                };
+                let cx = dots_start_x + i as f32 * 6.5;
+                let cy = center_y + 1.0 - bob;
+                painter.circle_filled(Pos2::new(cx, cy), 2.1, dot_col);
+            }
+            if animate_dots {
+                ctx.request_repaint();
+            }
+
+            let label_pos = Pos2::new(
+                dots_start_x + dots_w - 2.0,
+                center_y - italic_galley.size().y * 0.5,
+            );
             painter.galley(label_pos, italic_galley, text_col);
         });
 }

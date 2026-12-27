@@ -4,6 +4,31 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.0] - 2026-12-26
+
+### Added
+- **Visualiser Zoom, Pan & Tiled Deep-Zoom Rendering**:
+  - Added a translucent bottom-right **Zoom** slider pill (`1.0x–16.0x` logarithmic slider, `−`/`+` step buttons, and clickable `1.0x` reset readout), smooth cursor-anchored mouse-wheel zooming, and click-and-drag panning across all stage modes (Length, Weight, Horizontal/Opposite, and Volume) as well as screenshot capture.
+  - Added on-demand screen-resolution tiled detail rendering (`512×512` visible tiles with a bounded 48 MB cache) for built-in SVGs, remote SVGs, and 3D models so zoomed-in figures stay razor-sharp without stalling the UI.
+- **Visualiser Figure Unit Selector, Synced `Scale` & Cross-View Scaling**:
+  - Added a unit selector dropdown (`cm`, `m`, `ft`, `in`) next to the Height/Length input in the floating figure editor card (with imperial/metric hover tooltips and matching `in`/`cm` Girth units).
+  - Added a bidirectionally synced **Scale** field (`1.00x` with quick `1x` reset) that persists per character across **Person**, **Foot**, **Penis**, and **Volume** views (and is also editable directly on Saved Characters).
+- **Named Character Sizes in Profile Metadata (`feathersizes`)**:
+  - Added the `feathersizes` FPM extension (`Name:Height|Name:Height...`, supporting `cm`, `mm`, `m`, `km`, `in`, `ft`, and compound `5'10"` up to `10 km`) with a **Character sizes** editor card in **Settings → Profile Metadata** (unlimited rows, `Default` badge, `↑`/`↓` reordering, live validation, and detection report).
+  - The first listed size acts as the character's default `1.0x` height (enabling Visualiser comparisons even when a profile has no Height infotag), and selecting any size from the Visualiser's **Size** dropdown scales their height, feet, penis, and volume together.
+- **Compact Friends & Member List Option**: Added an **Appearance** toggle to display Character Friends as regular name rows instead of avatar cards with tighter row and section spacing across **Friends**, **All Friends**, and **Members**.
+- **Compact Chat Line Break Spacing Option**: Added an **Appearance** toggle to remove extra inter-line padding on single `\n` breaks, tighten `\n\n` paragraph gaps, and reduce message card spacing (with instant feed height cache invalidation).
+
+### Changed
+- **Default Average Foot Length**: Updated the default foot length for characters without a custom `featherfootlen` from `30.0 cm` to **`28.2 cm`**.
+- **Stronger `[sup]` & `[sub]` Formatting**: Reduced superscript/subscript scale from `0.8×` to `0.62×` (distinct from `[small]`), separated vertical alignment (`TOP` / `Center` / `BOTTOM`), and preserved full base-font row height on wrapped `[sub]`/`[sup]` lines so wrapped subtext stays anchored at the bottom baseline.
+- **High-Contrast Typing Indicator Pill**: Redesigned the `<x is typing>` indicator as an elevated, theme-aware rounded pill with crisp border, primary-contrast text, and brightened accent dots so it stands out cleanly on `DefaultNavy` and every other theme.
+- **Unified Unread & Mention Sidebar Styling**: Standardized theme-harmonized unread/mention row tints, outlines, and high-contrast count badges across PMs, channels, folders, character tabs, and console alerts.
+- **Shared Visualiser 3D Model Colors**: Preserved per-figure 3D model skin and nail colors in shared `[i=fvis1://...]` BBCode snapshots and inline previews while omitting unused colors.
+
+### Fixed
+- **Classic Message Layout Baseline Alignment**: Aligned `[timestamp]`, optional message tags, and clickable sender names to the exact first rendered text baseline across all font sizes (`12–24 pt`), display scales (`1×–2×`), wrapped messages, and leading/inline eicons without laying out message bodies twice.
+
 ## [0.11.1] - 2026-12-26
 
 ### Added

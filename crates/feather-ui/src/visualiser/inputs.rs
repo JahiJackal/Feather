@@ -193,6 +193,8 @@ pub(super) fn render_add_input_section(
                     character: false,
                     label: lbl,
                     height_cm: cm,
+                    base_height_cm: cm,
+                    scale: 1.0,
                     width_cm: None,
                     weight_kg,
                     shape: draft.shape,
@@ -201,6 +203,7 @@ pub(super) fn render_add_input_section(
                     image_url: image_url.clone(),
                     front_image_url: image_url,
                     side_image_url: None,
+                    shared_tones: None,
                     force_model: false,
                     remote_state: RemoteImageState::None,
                 });

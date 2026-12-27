@@ -201,6 +201,7 @@ pub struct ProfileCompareEntry {
     pub nail_color: Option<[u8; 3]>,
     pub foot_length_cm: Option<f64>,
     pub foot_label: Option<String>,
+    pub sizes: Vec<fchat_storage::SavedVisualiserSize>,
     pub label: String,
     pub cm: f64,
     pub width_cm: Option<f64>,
@@ -272,7 +273,8 @@ pub fn extract_profile_compare_entries(
         || fpm.feather_cum_vol.is_some()
         || fpm.feather_foot_len.is_some()
         || fpm.feather_skin_color.is_some()
-        || fpm.feather_nail_color.is_some();
+        || fpm.feather_nail_color.is_some()
+        || !fpm.feather_sizes.is_empty();
 
     let effective_gender = if gender != fchat_protocol::Gender::None {
         gender
@@ -306,11 +308,36 @@ pub fn extract_profile_compare_entries(
     let foot_length_cm = foot_label
         .as_deref()
         .and_then(fchat_protocol::parse_fpm_length_cm);
-    let height_entry = resolved_items.iter().find_map(|(l, v)| {
-        if is_height_field(l) {
-            find_measurements(v)
-                .into_iter()
-                .find_map(|m| {
+    let sizes: Vec<fchat_storage::SavedVisualiserSize> = fpm
+        .feather_sizes
+        .iter()
+        .filter_map(|p| {
+            let cm = fchat_protocol::parse_fpm_length_cm(&p.height)?;
+            Some(fchat_storage::SavedVisualiserSize {
+                name: p.name.clone(),
+                height_cm: cm,
+                label: p.height.clone(),
+            })
+        })
+        .collect();
+    let height_entry = if let Some(first_size) = sizes.first() {
+        Some(ProfileCompareEntry {
+            skin_tone,
+            nail_color,
+            foot_length_cm,
+            foot_label: foot_label.clone(),
+            sizes: sizes.clone(),
+            label: first_size.label.clone(),
+            cm: first_size.height_cm,
+            width_cm: None,
+            shape: human_shape,
+            image_url: fpm.feather_height_img.clone(),
+            side_image_url: None,
+        })
+    } else {
+        resolved_items.iter().find_map(|(l, v)| {
+            if is_height_field(l) {
+                find_measurements(v).into_iter().find_map(|m| {
                     m.length_cm
                         .filter(|c| *c > 0.0)
                         .map(|cm| ProfileCompareEntry {
@@ -318,6 +345,7 @@ pub fn extract_profile_compare_entries(
                             nail_color,
                             foot_length_cm,
                             foot_label: foot_label.clone(),
+                            sizes: sizes.clone(),
                             label: m.original,
                             cm,
                             width_cm: None,
@@ -326,10 +354,11 @@ pub fn extract_profile_compare_entries(
                             side_image_url: None,
                         })
                 })
-        } else {
-            None
-        }
-    });
+            } else {
+                None
+            }
+        })
+    };
 
     let penis_entry = if let Some(comb) = extract_combined_penis_measurement(&resolved_items) {
         Some(ProfileCompareEntry {
@@ -337,6 +366,7 @@ pub fn extract_profile_compare_entries(
             nail_color,
             foot_length_cm,
             foot_label: foot_label.clone(),
+            sizes: sizes.clone(),
             label: format!("{} × {}", comb.length_label, comb.girth_or_dia_label),
             cm: comb.length_cm,
             width_cm: Some(comb.diameter_cm),
@@ -352,6 +382,7 @@ pub fn extract_profile_compare_entries(
                     nail_color,
                     foot_length_cm,
                     foot_label: foot_label.clone(),
+                    sizes: sizes.clone(),
                     label: lbl,
                     cm,
                     width_cm: None,
@@ -546,5 +577,23 @@ mod tests {
         assert_eq!(h.nail_color, Some([0xff, 0x11, 0x66]));
         assert_eq!(h.foot_label.as_deref(), Some("12in"));
         assert!((h.foot_length_cm.unwrap() - 30.48).abs() < 0.01);
+    }
+
+    #[test]
+    fn fpm_sizes_provide_default_height_without_height_infotag() {
+        let prof = fchat_protocol::CharacterProfile {
+            name: "SizeShifter".into(),
+            description: "[i=fpm1://feathersizes=Normal size:170cm|Giant Size:340cm|Mega:10m][/i]"
+                .into(),
+            ..Default::default()
+        };
+        let ext = extract_profile_compare_entries(&prof, None, fchat_protocol::Gender::Female);
+        assert!(ext.has_fpm_custom);
+        let h = ext.height.expect("first FPM size should provide default height");
+        assert!((h.cm - 170.0).abs() < 1e-6);
+        assert_eq!(h.sizes.len(), 3);
+        assert_eq!(h.sizes[0].name, "Normal size");
+        assert_eq!(h.sizes[1].name, "Giant Size");
+        assert!((h.sizes[1].height_cm / h.sizes[0].height_cm - 2.0).abs() < 1e-6);
     }
 }

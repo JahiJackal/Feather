@@ -297,17 +297,40 @@ pub(super) fn render_stage_editor(
                                 .get(name)
                                 .copied()
                                 .unwrap_or(vis.target_view);
-                            if resolve_character_view(ch, view)
-                                .is_some_and(|(v, r)| v.is_penis() && r.image_url.is_some())
-                            {
-                                ui.add_space(6.0);
-                                let mut enabled = vis.saved_char_models.contains(name);
-                                if model_toggle(ui, &mut enabled) {
-                                    if enabled {
-                                        vis.saved_char_models.insert(name.clone());
-                                    } else {
-                                        vis.saved_char_models.remove(name);
+                            if let Some((v, r)) = resolve_character_view(ch, view) {
+                                if v.is_penis() && r.image_url.is_some() {
+                                    ui.add_space(6.0);
+                                    let mut enabled = vis.saved_char_models.contains(name);
+                                    if model_toggle(ui, &mut enabled) {
+                                        if enabled {
+                                            vis.saved_char_models.insert(name.clone());
+                                        } else {
+                                            vis.saved_char_models.remove(name);
+                                        }
                                     }
+                                }
+                                ui.add_space(6.0);
+                                let mut scale =
+                                    vis.saved_char_scales.get(name).copied().unwrap_or(1.0);
+                                let mut length = (r.height_cm * scale).clamp(0.5, 1_000_000.0);
+                                edit_measurements_grid(
+                                    ui,
+                                    "stage_editor_saved_grid",
+                                    palette,
+                                    false,
+                                    v.is_penis() || v.is_foot(),
+                                    &mut vis.editor_unit,
+                                    &ch.sizes,
+                                    r.height_cm,
+                                    &mut scale,
+                                    &mut length,
+                                    None,
+                                    None,
+                                );
+                                if (scale - 1.0).abs() > 1e-6 {
+                                    vis.saved_char_scales.insert(name.clone(), scale);
+                                } else {
+                                    vis.saved_char_scales.remove(name);
                                 }
                             }
                         }
@@ -321,24 +344,40 @@ pub(super) fn render_stage_editor(
                             }
                         }
                         ui.add_space(6.0);
+                        let phallic_model = vis.is_penis_subject() && !vis.use_remote_image;
+                        let length_label = vis.is_penis_subject() || vis.is_foot_subject();
+                        let target_sizes = switch_ctx
+                            .as_ref()
+                            .map(|(ch, _)| ch.sizes.as_slice())
+                            .unwrap_or(&[]);
                         edit_measurements_grid(
                             ui,
                             "stage_editor_target_grid",
                             palette,
-                            vis.is_penis_subject() && !vis.use_remote_image,
-                            vis.is_penis_subject() || vis.is_foot_subject(),
+                            phallic_model,
+                            length_label,
+                            &mut vis.editor_unit,
+                            target_sizes,
+                            vis.target_base_cm,
+                            &mut vis.target_scale,
                             &mut vis.target_cm,
-                            &mut vis.target_width_cm,
-                            &mut vis.target_kg,
+                            Some(&mut vis.target_width_cm),
+                            Some(&mut vis.target_kg),
                         );
                     }
                     ItemRef::Input(idx) => {
+                        let editor_unit = &mut vis.editor_unit;
                         if let Some(inp) = vis.custom_inputs.get_mut(*idx) {
                             if inp.view_kind.is_penis() && inp.image_url.is_some() {
                                 ui.add_space(6.0);
                                 model_toggle(ui, &mut inp.force_model);
                             }
                             ui.add_space(6.0);
+                            let inp_sizes = inp
+                                .character_data
+                                .as_ref()
+                                .map(|ch| ch.sizes.as_slice())
+                                .unwrap_or(&[]);
                             edit_measurements_grid(
                                 ui,
                                 "stage_editor_input_grid",
@@ -346,9 +385,13 @@ pub(super) fn render_stage_editor(
                                 inp.view_kind.is_penis()
                                     && (inp.force_model || inp.image_url.is_none()),
                                 inp.view_kind.is_penis() || inp.view_kind.is_foot(),
+                                editor_unit,
+                                inp_sizes,
+                                inp.base_height_cm,
+                                &mut inp.scale,
                                 &mut inp.height_cm,
-                                &mut inp.width_cm,
-                                &mut inp.weight_kg,
+                                Some(&mut inp.width_cm),
+                                Some(&mut inp.weight_kg),
                             );
                         }
                     }

@@ -59,6 +59,7 @@ struct Geometry {
     avatars: bool,
     embeds: bool,
     gender: bool,
+    compact_line_breaks: bool,
     clock: (bool, bool),
     today: NaiveDate,
 }
@@ -245,6 +246,7 @@ impl FeedCache {
             avatars: general.show_avatars,
             embeds,
             gender: general.show_gender_markers,
+            compact_line_breaks: general.compact_chat_line_breaks,
             clock: (general.use_12_hour_time, general.show_seconds),
             today,
         };

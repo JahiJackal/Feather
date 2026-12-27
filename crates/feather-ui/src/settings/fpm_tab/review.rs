@@ -124,6 +124,7 @@ impl FpmSettingsUiState {
             (1, "Height image", !d.feather_height_img.trim().is_empty()),
             (1, "Front view", !d.feather_penis_img.trim().is_empty()),
             (1, "Side view", !d.feather_penis_side_img.trim().is_empty()),
+            (2, "Sizes", !d.feather_sizes.is_empty()),
             (2, "Volume", !d.feather_cum_vol.trim().is_empty()),
             (2, "Foot length", !d.feather_foot_len.trim().is_empty()),
             (2, "Skin color", d.include_skin_color),

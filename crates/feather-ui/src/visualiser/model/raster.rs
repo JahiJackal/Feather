@@ -1,13 +1,11 @@
-//! Orthographic depth pass. Axial and radial scaling leave visibility and UVs
-//! unchanged, so both views can be projected once and relit at different sizes.
+//! Orthographic depth pass for both full previews and cropped zoom tiles.
+use super::super::detail::Region;
 use egui::Vec2;
 use image::RgbaImage;
 
 pub const SIZE: [usize; 2] = [384, 1024];
 // Calibrated from the bottom of the original OBJ, including its attachment geometry.
 const BASE_CUTOFF: f32 = 0.25;
-const W: usize = 2 * SIZE[0];
-const H: usize = 2 * SIZE[1];
 
 #[derive(Clone, Copy, Default)]
 pub struct Sample {
@@ -57,7 +55,17 @@ struct Vertex {
     screen: Vec2,
 }
 
-pub fn project() -> [Surface; 2] {
+pub(super) struct Mesh {
+    positions: Vec<V>,
+    normals: Vec<V>,
+    uvs: Vec<Vec2>,
+    faces: Vec<[usize; 3]>,
+    map: RgbaImage,
+    top: f32,
+    start: f32,
+}
+
+pub(super) fn load() -> Mesh {
     // This export has matching position, UV and normal indices at every corner.
     let (mut positions, mut normals, mut uvs, mut faces) = (vec![], vec![], vec![], vec![]);
     for line in include_str!("../../../assets/visualiser/johnson.obj").lines() {
@@ -94,10 +102,36 @@ pub fn project() -> [Surface; 2] {
             (lo.min(z), hi.max(z))
         });
     let start = bottom + (top - bottom) * BASE_CUTOFF;
-    // The raster's bottom edge clips triangles exactly at the measurement start.
-    let length = top - start;
-    [false, true].map(|side| {
-        let (left, right) = visible_bounds(&positions, &faces, side, start);
+    Mesh {
+        positions,
+        normals,
+        uvs,
+        faces,
+        map,
+        top,
+        start,
+    }
+}
+
+#[cfg(test)]
+pub fn project() -> [Surface; 2] {
+    let mesh = load();
+    [false, true].map(|side| mesh.project(side, Region::whole(SIZE)))
+}
+
+impl Mesh {
+    pub(super) fn project(&self, side: bool, region: Region) -> Surface {
+        let Self {
+            positions,
+            normals,
+            uvs,
+            faces,
+            map,
+            top,
+            start,
+        } = self;
+        let length = top - start;
+        let (left, right) = visible_bounds(positions, faces, side, *start);
         let width = right - left;
         let vertices: Vec<_> = positions
             .iter()
@@ -108,26 +142,31 @@ pub fn project() -> [Surface; 2] {
                     pos,
                     normal: normals[i].view(side),
                     uv: uvs[i],
-                    screen: Vec2::new(
-                        (pos.0 - left) / width * W as f32,
-                        (top - pos.2) / length * H as f32,
-                    ),
+                    screen: region.screen((pos.0 - left) / width, (top - pos.2) / length),
                 }
             })
             .collect();
-        let mut depth = vec![f32::NEG_INFINITY; W * H];
-        let mut pixels = vec![Sample::default(); W * H];
-        for face in &faces {
-            triangle(face.map(|i| vertices[i]), &map, &mut depth, &mut pixels);
+        let size = region.size;
+        let [w, h] = size.map(|x| x * 2);
+        let mut depth = vec![f32::NEG_INFINITY; w * h];
+        let mut pixels = vec![Sample::default(); w * h];
+        for face in faces {
+            triangle(
+                face.map(|i| vertices[i]),
+                map,
+                [w, h],
+                &mut depth,
+                &mut pixels,
+            );
         }
         drop(depth);
         Surface {
-            size: SIZE,
+            size,
             width,
             length,
-            pixels: resolve_samples(&pixels, SIZE),
+            pixels: resolve_samples(&pixels, size),
         }
-    })
+    }
 }
 
 // Include cut-plane intersections so the visible base fits tightly even
@@ -158,7 +197,13 @@ fn cross(a: Vec2, b: Vec2) -> f32 {
     a.x * b.y - a.y * b.x
 }
 
-fn triangle([a, b, c]: [Vertex; 3], map: &RgbaImage, depth: &mut [f32], pixels: &mut [Sample]) {
+fn triangle(
+    [a, b, c]: [Vertex; 3],
+    map: &RgbaImage,
+    [w, h]: [usize; 2],
+    depth: &mut [f32],
+    pixels: &mut [Sample],
+) {
     let origin = a.screen;
     let ab = b.screen - origin;
     let ac = c.screen - origin;
@@ -168,6 +213,9 @@ fn triangle([a, b, c]: [Vertex; 3], map: &RgbaImage, depth: &mut [f32], pixels: 
     }
     let min = origin.min(b.screen).min(c.screen);
     let max = origin.max(b.screen).max(c.screen);
+    if max.x <= 0. || max.y <= 0. || min.x >= w as f32 || min.y >= h as f32 {
+        return;
+    }
     let u = b.uv - a.uv;
     let v = c.uv - a.uv;
     let e = b.pos.add(a.pos, -1.);
@@ -176,24 +224,29 @@ fn triangle([a, b, c]: [Vertex; 3], map: &RgbaImage, depth: &mut [f32], pixels: 
     let sign = if det.abs() < 1e-10 { 0. } else { det.signum() };
     let tangent = V(0., 0., 0.).add(e, v.y).add(f, -u.y).unit();
     let bitangent = V(0., 0., 0.).add(f, u.x).add(e, -v.x).unit();
-    for y in min.y as usize..(max.y.ceil() as usize).min(H) {
-        for x in min.x as usize..(max.x.ceil() as usize).min(W) {
+    for y in min.y as usize..(max.y.ceil() as usize).min(h) {
+        for x in min.x as usize..(max.x.ceil() as usize).min(w) {
             let delta = Vec2::new(x as f32 + 0.5, y as f32 + 0.5) - origin;
             let s = cross(delta, ac) / area;
             let t = cross(ab, delta) / area;
             if s.min(t).min(1. - s - t) < -1e-5 {
                 continue;
             }
-            let i = y * W + x;
+            let i = y * w + x;
             let z = a.pos.1 + s * e.1 + t * f.1;
             if z <= depth[i] {
                 continue;
             }
             depth[i] = z;
             let uv = a.uv + u * s + v * t;
-            let texel = |v: f32, n: u32| (v.clamp(0., 1.) * (n - 1) as f32).round() as u32;
-            let [r, g, tip, base] =
-                map[(texel(uv.x, map.width()), texel(1. - uv.y, map.height()))].0;
+            // Smooth the material map independently of the projected geometry.
+            let [r, g, tip, base] = image::imageops::sample_bilinear(
+                map,
+                uv.x.clamp(0., 1.),
+                (1. - uv.y).clamp(0., 1.),
+            )
+            .expect("embedded material has nonzero dimensions")
+            .0;
             let nx = (r as f32 - 127.5) / 127.5;
             let ny = (g as f32 - 127.5) / 127.5;
             let nz = (1. - nx * nx - ny * ny).max(0.).sqrt();
@@ -276,6 +329,9 @@ pub(super) fn rasterize_flat_triangle(
     let y1 = (max.y.ceil() as usize).min(ss_h);
     let x0 = (min.x.floor() as isize).max(0) as usize;
     let x1 = (max.x.ceil() as usize).min(ss_w);
+    if x0 >= x1 || y0 >= y1 {
+        return;
+    }
     let d_ab = depths[1] - depths[0];
     let d_ac = depths[2] - depths[0];
     let n_ab = normals[1].add(normals[0], -1.0);

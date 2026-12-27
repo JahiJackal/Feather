@@ -3,6 +3,7 @@ use crate::modals::{show_centered_modal, ModalAction, ModalStates};
 use crate::theme::ThemePalette;
 use crate::visualiser::{
     comparison::Comparison,
+    detail,
     overlays::render_stage_overlays,
     saved_chars::clear_saved_char_cache,
     stage::{
@@ -132,24 +133,74 @@ pub fn show_visualize_modal(
             let total_w = ui.available_width();
             let total_h = ui.available_height();
 
-            // Full-window stage.
+            // Full-window stage (click to select figures, drag to pan when zoomed, scroll to zoom).
             let (stage_rect, stage_resp) =
-                ui.allocate_exact_size(Vec2::new(total_w, total_h), Sense::click());
+                ui.allocate_exact_size(Vec2::new(total_w, total_h), Sense::click_and_drag());
+
+            if !vis.is_capturing() {
+                if stage_resp.hovered() {
+                    let scroll_y = ctx.input(|i| i.smooth_scroll_delta.y);
+                    if scroll_y.abs() > 0.1 {
+                        let old_zoom = vis.stage_zoom;
+                        let factor = (scroll_y * 0.0025).exp();
+                        let new_zoom = (old_zoom * factor).clamp(
+                            crate::visualiser::zoom::STAGE_ZOOM_MIN,
+                            crate::visualiser::zoom::STAGE_ZOOM_MAX,
+                        );
+                        if (new_zoom - old_zoom).abs() > 1e-4 {
+                            let anchor = ctx
+                                .input(|i| i.pointer.hover_pos())
+                                .unwrap_or_else(|| {
+                                    crate::visualiser::zoom::default_zoom_anchor(stage_rect, vis)
+                                });
+                            vis.stage_pan = crate::visualiser::zoom::zoom_around_anchor(
+                                stage_rect,
+                                old_zoom,
+                                new_zoom,
+                                vis.stage_pan,
+                                anchor,
+                            );
+                            vis.stage_zoom = new_zoom;
+                        }
+                    }
+                }
+                if vis.stage_zoom > 1.0001 {
+                    if stage_resp.dragged() {
+                        vis.stage_pan = crate::visualiser::zoom::clamp_stage_pan(
+                            stage_rect,
+                            vis.stage_zoom,
+                            vis.stage_pan + stage_resp.drag_delta(),
+                        );
+                        ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
+                    } else if stage_resp.hovered() {
+                        ctx.set_cursor_icon(egui::CursorIcon::Grab);
+                    }
+                } else {
+                    vis.stage_pan = Vec2::ZERO;
+                }
+            }
 
             let painter = ui.painter_at(stage_rect);
+            detail::begin(ctx, vis.is_capturing());
             let mut build = |vis: &VisualizeState| {
                 Comparison::for_dialog(vis, general).prepare(ctx, images, Some(vis), own_character)
             };
             if vis.is_capturing() {
                 vis.capture_frame(&painter, stage_rect, now_secs, general, &mut build);
                 if vis.is_capturing() {
+                    detail::finish(ctx);
                     return;
                 }
                 ctx.request_repaint();
             }
             {
+                let paint_rect = crate::visualiser::zoom::virtual_stage_rect(
+                    stage_rect,
+                    vis.stage_zoom,
+                    vis.stage_pan,
+                );
                 let stage = build(vis);
-                let hit_rects = stage.paint(&painter, stage_rect, vis.selected.as_ref(), None);
+                let hit_rects = stage.paint(&painter, paint_rect, vis.selected.as_ref(), None);
                 if stage_resp.clicked() {
                     let hit = stage_resp
                         .interact_pointer_pos()
@@ -157,6 +208,7 @@ pub fn show_visualize_modal(
                     vis.selected = hit.and_then(|i| stage.ids.get(i).cloned());
                 }
             }
+            detail::finish(ctx);
             // Draw the controls on top of the graph (omitted during canvas capture so saved PNGs have zero UI).
             if !vis.is_capturing()
                 && render_stage_overlays(ui, stage_rect, now_secs, vis, general, palette, actions)

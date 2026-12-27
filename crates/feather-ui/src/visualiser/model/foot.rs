@@ -1,6 +1,7 @@
 //! 3D Foot OBJ parser, live alignment parameters, and orthographic projection reusing
 //! the shared `raster` depth pass and `shade` pipeline.
 
+use super::super::detail::Region;
 use super::raster::{rasterize_flat_triangle, resolve_samples, Sample, Surface, V};
 use egui::{Context, Id, Vec2};
 use std::sync::OnceLock;
@@ -251,10 +252,24 @@ fn rotate_view(v: V, pitch_deg: f32, yaw_deg: f32, roll_deg: f32) -> V {
     V(x, d, u)
 }
 
-pub(super) fn project_foot(proj: FootProjection, align: FootViewAlign) -> Surface {
+pub(super) fn project_foot(proj: FootProjection, align: FootViewAlign, inline: bool) -> Surface {
+    let size = if proj == FootProjection::Side {
+        SIDE_SIZE
+    } else {
+        SOLE_SIZE
+    };
+    let size = super::projection_size(size, inline);
+    project_region(proj, align, Region::whole(size))
+}
+
+pub(super) fn project_region(
+    proj: FootProjection,
+    align: FootViewAlign,
+    region: Region,
+) -> Surface {
     let mesh = parsed_mesh();
     let is_side = proj == FootProjection::Side;
-    let size = if is_side { SIDE_SIZE } else { SOLE_SIZE };
+    let size = region.size;
     let ss_w = size[0] * 2;
     let ss_h = size[1] * 2;
     let z_cut = if align.ankle_cut > 1e-4 {
@@ -314,23 +329,14 @@ pub(super) fn project_foot(proj: FootProjection, align: FootViewAlign) -> Surfac
 
     let screens: Vec<Vec2> = transformed_pos
         .iter()
-        .map(|p| {
-            Vec2::new(
-                (p.0 - left) / box_w * ss_w as f32,
-                (top - p.2) / box_h * ss_h as f32,
-            )
-        })
+        .map(|p| region.screen((p.0 - left) / box_w, (top - p.2) / box_h))
         .collect();
 
     let mut depth = vec![f32::NEG_INFINITY; ss_w * ss_h];
     let mut pixels = vec![Sample::default(); ss_w * ss_h];
 
     for &(face, is_nail) in &mesh.faces {
-        if z_cut.is_finite()
-            && face
-                .iter()
-                .all(|&idx| mesh.positions[idx].2 > z_cut)
-        {
+        if z_cut.is_finite() && face.iter().all(|&idx| mesh.positions[idx].2 > z_cut) {
             continue;
         }
         // Group 1 is toenails (`weights[0]` = full nail color), subtle sole tint (`weights[1]`) where raw normal points down (-Z).
@@ -356,7 +362,11 @@ pub(super) fn project_foot(proj: FootProjection, align: FootViewAlign) -> Surfac
     }
 
     // Convention shared with `Model` and `Artwork`: `length` is heel-to-toe, `width` is cross-thickness.
-    let (width, length) = if is_side { (box_h, box_w) } else { (box_w, box_h) };
+    let (width, length) = if is_side {
+        (box_h, box_w)
+    } else {
+        (box_w, box_h)
+    };
     Surface {
         size,
         width,

@@ -252,6 +252,10 @@ impl ChatView<'_> {
                                     .max_height(list_h)
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {
+                                        let compact = general.compact_friends_list;
+                                        if compact {
+                                            ui.spacing_mut().item_spacing.y = 0.0;
+                                        }
                                         if !char_friend_names.is_empty() {
                                             ui.label(
                                                 RichText::new(format!(
@@ -262,25 +266,38 @@ impl ChatView<'_> {
                                                 .strong()
                                                 .color(palette.text_muted),
                                             );
-                                            ui.add_space(3.0);
+                                            ui.add_space(if compact { 1.0 } else { 3.0 });
                                             for name in &char_friend_names {
                                                 let rank = chan.member_rank(name);
                                                 if let Some(c) = chars.get(&name.to_lowercase()) {
-                                                    let resp = render_featured_friend_card(
-                                                        ui,
-                                                        c,
-                                                        Some((rank, chan.is_private())),
-                                                        general,
-                                                        palette,
-                                                        images,
-                                                    );
+                                                    let resp = if compact {
+                                                        render_user_list_row(
+                                                            ui,
+                                                            c,
+                                                            Some((rank, chan.is_private())),
+                                                            false,
+                                                            general,
+                                                            palette,
+                                                            images,
+                                                        )
+                                                    } else {
+                                                        let r = render_featured_friend_card(
+                                                            ui,
+                                                            c,
+                                                            Some((rank, chan.is_private())),
+                                                            general,
+                                                            palette,
+                                                            images,
+                                                        );
+                                                        ui.add_space(3.0);
+                                                        r
+                                                    };
                                                     if resp.clicked() {
                                                         left_clicked_member = Some((*name).clone());
                                                     } else if resp.secondary_clicked() {
                                                         right_clicked_member =
                                                             Some((*name).clone());
                                                     }
-                                                    ui.add_space(3.0);
                                                 }
                                             }
                                             if !other_member_names.is_empty() {
@@ -294,7 +311,7 @@ impl ChatView<'_> {
                                                     .strong()
                                                     .color(palette.text_muted),
                                                 );
-                                                ui.add_space(2.0);
+                                                ui.add_space(if compact { 1.0 } else { 2.0 });
                                             }
                                         }
                                         for name in &other_member_names {

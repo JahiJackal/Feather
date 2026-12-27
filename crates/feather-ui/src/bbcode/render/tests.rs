@@ -387,6 +387,7 @@ fn visualiser_model_is_drawn_in_every_stage_layout() {
                 vis.use_remote_image = use_image;
                 vis.remote_image_state = if has_image {
                     crate::visualiser::RemoteImageState::Ready {
+                        vector: None,
                         texture: linked.clone(),
                         aspect: 0.5,
                     }
@@ -425,6 +426,35 @@ fn visualiser_model_is_drawn_in_every_stage_layout() {
                     assert!((ratio - 0.25 * 0.08251998 / 0.063966106).abs() < 0.001);
                 }
             }
+        }
+    });
+}
+
+#[test]
+fn shared_models_draw_in_live_bbcode_previews() {
+    use crate::visualiser::{share::encode_visualiser_bbcode, TargetShape, VisualizeState};
+    with_renderer(|ctx, rctx| {
+        rctx.allow_visualiser_embeds = true;
+        for (shape, expected_size) in [
+            (TargetShape::Foot, [192, 384]),
+            (TargetShape::Phallic, [144, 384]),
+        ] {
+            let mut vis = VisualizeState::default();
+            vis.open_for("Model".into(), 20., None, None, Some(shape), None);
+            vis.selected_refs.clear();
+            let bb = encode_visualiser_bbcode(&vis, &Default::default());
+            let nodes = BBCodeParser::chat().parse(&bb);
+            let out = ctx.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    render_bbcode(ui, &nodes, rctx);
+                });
+            });
+            let texture = out.textures_delta.set.iter()
+                .find(|(_, delta)| delta.image.size() == expected_size)
+                .expect("uploaded a chat-sized 3D projection").0;
+            assert!(out.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == texture)
+            }));
         }
     });
 }

@@ -225,7 +225,7 @@ pub fn parse_svg_path(d: &str) -> Vec<Vec<[f32; 2]>> {
 }
 
 fn flatten_cubic(out: &mut Vec<[f32; 2]>, p0: [f32; 2], p1: [f32; 2], p2: [f32; 2], p3: [f32; 2]) {
-    const STEPS: usize = 32;
+    const STEPS: usize = 96;
     for s in 1..=STEPS {
         let t = s as f32 / STEPS as f32;
         let mt = 1.0 - t;
@@ -242,7 +242,7 @@ fn flatten_cubic(out: &mut Vec<[f32; 2]>, p0: [f32; 2], p1: [f32; 2], p2: [f32; 
 }
 
 fn flatten_quad(out: &mut Vec<[f32; 2]>, p0: [f32; 2], p1: [f32; 2], p2: [f32; 2]) {
-    const STEPS: usize = 24;
+    const STEPS: usize = 64;
     for s in 1..=STEPS {
         let t = s as f32 / STEPS as f32;
         let mt = 1.0 - t;
@@ -317,7 +317,7 @@ fn flatten_arc(
         dtheta += std::f32::consts::TAU;
     }
 
-    let steps = ((dtheta.abs() / (std::f32::consts::PI / 12.0)).ceil() as usize).clamp(4, 48);
+    let steps = ((dtheta.abs() / (std::f32::consts::PI / 256.0)).ceil() as usize).clamp(4, 512);
     for s in 1..=steps {
         let a = theta1 + dtheta * (s as f32 / steps as f32);
         let (sa, ca) = a.sin_cos();

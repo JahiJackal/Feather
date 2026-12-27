@@ -37,6 +37,13 @@ pub struct FpmCandidateDiagnostic {
     pub reason: String,
 }
 
+/// Named size preset stored in Feather's `feathersizes` FPM extension.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct FpmSizePreset {
+    pub name: String,
+    pub height: String,
+}
+
 /// Resolved FPM metadata extracted from a character's profile description after the cascade (3.4).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FpmMetadata {
@@ -60,6 +67,9 @@ pub struct FpmMetadata {
     pub feather_skin_color: Option<[u8; 3]>,
     /// Feather Visualiser extension: explicit RGB nail color for 3D foot models (`#rrggbb`).
     pub feather_nail_color: Option<[u8; 3]>,
+    /// Feather Visualiser extension: ordered list of named character heights (`feathersizes`).
+    /// The first entry acts as the default height (`1.0x` scale).
+    pub feather_sizes: Vec<FpmSizePreset>,
     /// Total valid/candidate FPM records examined.
     pub records_found: usize,
     /// Per-pair trace (accepted and rejected pairs) for Settings self-check diagnostics.
@@ -82,6 +92,7 @@ pub struct FpmGeneratorInput {
     pub feather_skin_color: [u8; 3],
     pub include_nail_color: bool,
     pub feather_nail_color: [u8; 3],
+    pub feather_sizes: Vec<FpmSizePreset>,
 }
 
 impl Default for FpmGeneratorInput {
@@ -100,6 +111,7 @@ impl Default for FpmGeneratorInput {
             feather_skin_color: [194, 133, 103],
             include_nail_color: false,
             feather_nail_color: [216, 72, 104],
+            feather_sizes: Vec::new(),
         }
     }
 }
@@ -329,9 +341,10 @@ pub fn validate_fpm_length_value(decoded: &str) -> Result<(String, f64), String>
         "cm" | "centimeter" | "centimeters" | "centimetre" | "centimetres" => ("cm", 1.0),
         "mm" | "millimeter" | "millimeters" | "millimetre" | "millimetres" => ("mm", 0.1),
         "m" | "meter" | "meters" | "metre" | "metres" => ("m", 100.0),
+        "km" | "kilometer" | "kilometers" | "kilometre" | "kilometres" => ("km", 100_000.0),
         "ft" | "foot" | "feet" | "'" | "′" => ("ft", 30.48),
-        "" => return Err("Missing length unit (use in, cm, or m — e.g. 11.5in, 28cm, 0.3m)".into()),
-        _ => return Err(format!("Unsupported length unit '{unit}' (use in, cm, or m)")),
+        "" => return Err("Missing length unit (use in, cm, m, ft, or km — e.g. 11.5in, 28cm, 0.3m)".into()),
+        _ => return Err(format!("Unsupported length unit '{unit}' (use in, cm, m, ft, or km)")),
     };
     let cm = num * factor_cm;
     if !cm.is_finite() || cm < 0.5 || cm > 1_000_000.0 {
@@ -340,9 +353,109 @@ pub fn validate_fpm_length_value(decoded: &str) -> Result<(String, f64), String>
     Ok((format!("{num_str}{canonical_unit}"), cm))
 }
 
-/// Parse a validated FPM length string (`28cm`, `11.5in`, `0.3m`, etc.) into centimeters.
+/// Parse a validated FPM length string (`28cm`, `11.5in`, `0.3m`, `5'10"`, etc.) into centimeters.
 pub fn parse_fpm_length_cm(val: &str) -> Option<f64> {
-    validate_fpm_length_value(val).ok().map(|(_, cm)| cm)
+    validate_fpm_size_height_value(val).ok().map(|(_, cm)| cm)
+}
+
+/// Validate a height string for `feathersizes`, supporting both compound feet+inches
+/// (`5'10"`, `5'10`, `6'2.5"`) and all standard `validate_fpm_length_value` units
+/// (`cm`, `mm`, `m`, `km`, `in`, `ft`).
+pub fn validate_fpm_size_height_value(decoded: &str) -> Result<(String, f64), String> {
+    let trimmed = decoded.trim();
+    if trimmed.is_empty() || trimmed.len() > 32 {
+        return Err("Expected a height + unit (e.g. 170cm, 5'10\", 10m, 50ft)".into());
+    }
+    // Check compound feet + inches (e.g. 5'10" or 5'10 or 5′10″).
+    if let Some((ft_raw, in_raw)) = trimmed.split_once('\'').or_else(|| trimmed.split_once('′')) {
+        let in_clean = in_raw
+            .trim()
+            .trim_end_matches(['"', '″'])
+            .trim();
+        if !in_clean.is_empty() {
+            let ft: f64 = ft_raw
+                .trim()
+                .replace(',', ".")
+                .parse()
+                .map_err(|_| "Invalid feet value (e.g. 5'10\")".to_string())?;
+            let inches: f64 = in_clean
+                .replace(',', ".")
+                .parse()
+                .map_err(|_| "Invalid inches value (e.g. 5'10\")".to_string())?;
+            if !ft.is_finite() || !inches.is_finite() || ft < 0.0 || inches < 0.0 || inches >= 12.0
+            {
+                return Err("Feet must be ≥ 0 and inches must be between 0 and 12".into());
+            }
+            let cm = (ft * 12.0 + inches) * 2.54;
+            if cm < 0.5 || cm > 1_000_000.0 {
+                return Err("Height is out of supported range (0.5 cm – 10 km)".into());
+            }
+            return Ok((format!("{}'{}\"", ft_raw.trim(), in_clean), cm));
+        }
+    }
+    validate_fpm_length_value(trimmed)
+}
+
+/// Validate a single named size preset (`name` + `height`).
+pub fn validate_fpm_size_preset(name: &str, height: &str) -> Result<(FpmSizePreset, f64), String> {
+    let clean_name = name.trim();
+    if clean_name.is_empty() {
+        return Err("Size name cannot be empty".into());
+    }
+    if clean_name.chars().count() > 48 {
+        return Err("Size name must be at most 48 characters".into());
+    }
+    if clean_name.contains('|') {
+        return Err("Size name cannot contain '|'".into());
+    }
+    let (norm_height, cm) = validate_fpm_size_height_value(height)?;
+    Ok((
+        FpmSizePreset {
+            name: clean_name.to_string(),
+            height: norm_height,
+        },
+        cm,
+    ))
+}
+
+/// Parse and validate `feathersizes=<name>:<height>|<name>:<height>...`.
+pub fn validate_fpm_sizes_value(decoded: &str) -> Result<Vec<FpmSizePreset>, String> {
+    let trimmed = decoded.trim();
+    if trimmed.is_empty() {
+        return Err("Size list is empty".into());
+    }
+    let mut out = Vec::new();
+    for raw_entry in trimmed.split('|') {
+        let entry = raw_entry.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        let Some((name, height)) = entry.rsplit_once(':') else {
+            return Err(format!(
+                "Invalid size entry '{entry}' (expected Name:Height, e.g. Normal size:170cm)"
+            ));
+        };
+        let (preset, _) = validate_fpm_size_preset(name, height)?;
+        out.push(preset);
+    }
+    if out.is_empty() {
+        return Err("Size list must contain at least one valid Name:Height entry".into());
+    }
+    Ok(out)
+}
+
+/// Format a list of `FpmSizePreset` entries for the `feathersizes` FPM value.
+pub fn format_fpm_sizes_value(sizes: &[FpmSizePreset]) -> Result<String, String> {
+    let mut parts = Vec::with_capacity(sizes.len());
+    for (idx, preset) in sizes.iter().enumerate() {
+        if preset.name.trim().is_empty() && preset.height.trim().is_empty() {
+            continue;
+        }
+        let (norm, _) = validate_fpm_size_preset(&preset.name, &preset.height)
+            .map_err(|e| format!("Size #{}: {e}", idx + 1))?;
+        parts.push(format!("{}:{}", norm.name, norm.height));
+    }
+    Ok(parts.join("|"))
 }
 
 /// Format an RGB color as canonical 6-digit lowercase hex (`#rrggbb`).
@@ -742,6 +855,32 @@ fn apply_fpm_pair(meta: &mut FpmMetadata, format: u32, key: &str, decoded: &str)
                 });
             }
         },
+        "feathersizes" => match validate_fpm_sizes_value(decoded) {
+            Ok(sizes) => {
+                let summary = sizes
+                    .iter()
+                    .map(|s| format!("{}: {}", s.name, s.height))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                meta.feather_sizes = sizes;
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: summary,
+                    accepted: true,
+                    reason: "Accepted Feather named character sizes".into(),
+                });
+            }
+            Err(reason) => {
+                meta.diagnostics.push(FpmCandidateDiagnostic {
+                    format,
+                    key: key.to_string(),
+                    raw_value: decoded.to_string(),
+                    accepted: false,
+                    reason,
+                });
+            }
+        },
         _ => {
             meta.diagnostics.push(FpmCandidateDiagnostic {
                 format,
@@ -841,6 +980,13 @@ pub fn generate_fpm1_record(input: &FpmGeneratorInput) -> Result<String, String>
         ));
     }
 
+    if !input.feather_sizes.is_empty() {
+        let encoded_sizes = format_fpm_sizes_value(&input.feather_sizes)?;
+        if !encoded_sizes.is_empty() {
+            pairs.push(format!("feathersizes={}", encode_fpm_value(&encoded_sizes)));
+        }
+    }
+
     if pairs.is_empty() {
         return Err("Fill in at least one field to generate FPM BBCode.".into());
     }
@@ -935,6 +1081,20 @@ mod tests {
             feather_skin_color: [164, 100, 75],
             include_nail_color: true,
             feather_nail_color: [30, 30, 35],
+            feather_sizes: vec![
+                FpmSizePreset {
+                    name: "Normal size".into(),
+                    height: "5'10\"".into(),
+                },
+                FpmSizePreset {
+                    name: "Giant Size".into(),
+                    height: "10m".into(),
+                },
+                FpmSizePreset {
+                    name: "Even bigger giant size".into(),
+                    height: "1km".into(),
+                },
+            ],
         })
         .unwrap();
         assert!(bbcode.starts_with("[i=fpm1://"));
@@ -962,5 +1122,13 @@ mod tests {
         assert_eq!(parsed.feather_foot_len.as_deref(), Some("10.5in"));
         assert_eq!(parsed.feather_skin_color, Some([164, 100, 75]));
         assert_eq!(parsed.feather_nail_color, Some([30, 30, 35]));
+        assert_eq!(parsed.feather_sizes.len(), 3);
+        assert_eq!(parsed.feather_sizes[0].name, "Normal size");
+        assert_eq!(parsed.feather_sizes[0].height, "5'10\"");
+        assert!((parse_fpm_length_cm(&parsed.feather_sizes[0].height).unwrap() - 177.8).abs() < 0.01);
+        assert_eq!(parsed.feather_sizes[1].name, "Giant Size");
+        assert!((parse_fpm_length_cm(&parsed.feather_sizes[1].height).unwrap() - 1000.0).abs() < 0.01);
+        assert_eq!(parsed.feather_sizes[2].name, "Even bigger giant size");
+        assert!((parse_fpm_length_cm(&parsed.feather_sizes[2].height).unwrap() - 100_000.0).abs() < 0.01);
     }
 }

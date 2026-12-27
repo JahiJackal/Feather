@@ -117,6 +117,40 @@ impl PreparedText {
     pub fn render(&self, ui: &mut Ui, rctx: &mut BBCodeRenderCtx<'_>) -> Option<BBCodeAction> {
         Renderer::new(rctx, false).render(ui, self, None)
     }
+
+    /// Read the first baseline from the selectable text already laid out.
+    pub(crate) fn render_with_baseline(
+        &self,
+        ui: &mut Ui,
+        rctx: &mut BBCodeRenderCtx<'_>,
+    ) -> (Option<BBCodeAction>, Option<f32>) {
+        let mut renderer = Renderer::new(rctx, false);
+        let action = renderer.render(ui, self, None);
+        (action, first_baseline(&renderer.atoms))
+    }
+}
+
+fn first_baseline(atoms: &[SelectableAtom]) -> Option<f32> {
+    // A leading emoji, eicon or link can precede the text. Stop at the
+    // first wrap so later lines cannot pull the sender down.
+    let mut bottom = f32::INFINITY;
+    for atom in atoms {
+        match atom {
+            SelectableAtom::Atomic { rect, .. } if rect.top() < bottom => {
+                bottom = bottom.min(rect.bottom());
+            }
+            SelectableAtom::RichText {
+                galley_pos,
+                galley: Some(galley),
+                ..
+            } if galley_pos.y < bottom => {
+                let glyph = galley.rows.first()?.glyphs.first()?;
+                return Some(galley_pos.y + glyph.pos.y);
+            }
+            _ => break,
+        }
+    }
+    None
 }
 
 /// Render a `/me` action message with `<sender>` prepended inline in bold italic `sender_color`,
@@ -162,14 +196,14 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
     }
 
     fn render(
-        mut self,
+        &mut self,
         ui: &mut Ui,
         doc: &PreparedText,
         prefix: Prefix<'_>,
     ) -> Option<BBCodeAction> {
         let rect = self.lines(ui, doc, egui::Align::Min, prefix);
         finish_bbcode_selection(ui, self.ctx.scope_id, rect, &self.atoms, self.ctx.palette);
-        self.action
+        self.action.take()
     }
 
     fn lines(
@@ -179,9 +213,10 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
         align: egui::Align,
         mut prefix: Prefix<'_>,
     ) -> egui::Rect {
+        let compact_breaks = ui.spacing().item_spacing.y <= 0.5;
         ui.vertical(|ui| {
-            // Adjacent mosaic rows must touch.
-            if doc.has_eicon {
+            // Adjacent mosaic rows (and compact chat line breaks) must touch.
+            if doc.has_eicon || compact_breaks {
                 ui.spacing_mut().item_spacing.y = 0.;
             }
             for (index, line) in doc.lines.iter().enumerate() {
@@ -189,7 +224,12 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
                     self.atoms.push(SelectableAtom::Newline);
                 }
                 if line.items.is_empty() && prefix.is_none() {
-                    ui.add_space((self.ctx.base_font_size * 0.65).max(8.));
+                    let blank_h = if compact_breaks {
+                        (self.ctx.base_font_size * 0.30).max(4.)
+                    } else {
+                        (self.ctx.base_font_size * 0.65).max(8.)
+                    };
+                    ui.add_space(blank_h);
                     continue;
                 }
                 ui.scope(|ui| {

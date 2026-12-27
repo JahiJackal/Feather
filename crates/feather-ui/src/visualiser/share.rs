@@ -80,6 +80,9 @@ pub struct VisualiserSnapshot {
     pub kg: f64,
     /// TargetShape index
     pub sh: u8,
+    /// Nine RGB bytes for the three visible model regions, packed for chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rgb: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -115,6 +118,9 @@ pub struct SnapInput {
     #[serde(default, skip_serializing_if = "is_zero_weight")]
     pub kg: f64,
     pub sh: u8,
+    /// Nine RGB bytes for the three visible model regions, packed for chat.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rgb: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -215,6 +221,7 @@ pub fn snapshot_from_state(vis: &VisualizeState, general: &GeneralSettings) -> V
                 0.0
             },
             sh: shape_to_u8(f.shape),
+            rgb: f.model_tones.map(|t| b64url_encode(t.as_flattened())),
             url: f.url.clone().filter(|_| !f.side),
             surl: f.url.clone().filter(|_| f.side),
             side: ((f.shape == TargetShape::Phallic || f.shape == TargetShape::Foot)
@@ -260,6 +267,7 @@ pub fn snapshot_from_state(vis: &VisualizeState, general: &GeneralSettings) -> V
             .filter(|_| vis.mode == VisualizeMode::Weight)
             .map_or(0.0, |f| f.kg),
         sh: target.map_or(0, |f| shape_to_u8(f.shape)),
+        rgb: target.and_then(|f| f.model_tones).map(|t| b64url_encode(t.as_flattened())),
         url: target.filter(|f| !f.side).and_then(|f| f.url.clone()),
         surl: target.filter(|f| f.side).and_then(|f| f.url.clone()),
         vt: volume.map(|v| v.tier_label.clone()).unwrap_or_default(),
@@ -367,12 +375,15 @@ pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapsho
     vis.subject = snap.sub;
     if snap.cm > 0.0 {
         vis.target_cm = snap.cm.max(0.5);
+        vis.target_base_cm = vis.target_cm;
+        vis.target_scale = 1.0;
     }
     vis.target_width_cm = snap.w.filter(|v| *v > 0.1);
     if snap.kg > 0.0 {
         vis.target_kg = snap.kg.clamp(MIN_KG, MAX_KG);
     }
     vis.target_shape = u8_to_shape(snap.sh);
+    vis.target_shared_tones = snap.rgb.as_deref().and_then(super::encoding::decode_tones);
     vis.target_view =
         CharacterViewKind::for_shape_pose(vis.target_shape, snap.sv, snap.fd, snap.ft);
     vis.front_image_url = snap.url.filter(|u| !u.trim().is_empty());
@@ -411,10 +422,13 @@ pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapsho
             } else {
                 front.clone()
             };
+            let cm = i.cm.max(0.5);
             CustomStageInput {
                 character: i.character,
                 label: i.lbl,
-                height_cm: i.cm.max(0.5),
+                height_cm: cm,
+                base_height_cm: cm,
+                scale: 1.0,
                 width_cm: i.w.filter(|v| *v > 0.1),
                 weight_kg: if i.kg > 0.0 {
                     i.kg.clamp(MIN_KG, MAX_KG)
@@ -427,6 +441,7 @@ pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapsho
                 image_url: active_url,
                 front_image_url: front,
                 side_image_url: side,
+                shared_tones: i.rgb.as_deref().and_then(super::encoding::decode_tones),
                 force_model: false,
                 remote_state: RemoteImageState::None,
             }

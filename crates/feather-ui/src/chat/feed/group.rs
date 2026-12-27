@@ -59,6 +59,8 @@ pub(super) fn render_chat_message_group(
     };
     let card_margin = if is_console {
         egui::Margin::symmetric(10, 6)
+    } else if general.compact_chat_line_breaks {
+        egui::Margin::symmetric(8, 2)
     } else {
         egui::Margin::symmetric(8, 4)
     };
@@ -122,6 +124,9 @@ pub(super) fn render_chat_message_group(
         .corner_radius(5.0)
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if !is_console && general.compact_chat_line_breaks {
+                ui.spacing_mut().item_spacing.y = 0.0;
+            }
 
             match general.layout_mode {
                 ChatLayoutMode::Classic => {
@@ -129,86 +134,31 @@ pub(super) fn render_chat_message_group(
                         let ts = &first_ts;
                         let body = bodies.get(msg, expanded_ads.contains(&msg.id));
                         let scope = format!("m:{}", msg.id);
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label(
-                                RichText::new(format!("[{ts}]"))
-                                    .small()
-                                    .background_color(palette.timestamp_bg)
-                                    .color(palette.timestamp_fg),
-                            );
-                            if !matches!(
-                                msg.msg_type,
-                                LogMessageType::Event | LogMessageType::Action
-                            ) {
-                                if !msg.sender.is_empty() {
-                                    let prefix = match msg.msg_type {
-                                        LogMessageType::Ad => "[AD] ",
-                                        LogMessageType::Warn => "[WARN] ",
-                                        LogMessageType::Roll => "[ROLL] ",
-                                        LogMessageType::Bcast => "[BROADCAST] ",
-                                        _ => "",
-                                    };
-                                    if !prefix.is_empty() {
-                                        ui.label(
-                                            RichText::new(prefix)
-                                                .small()
-                                                .strong()
-                                                .color(palette.warning),
-                                        );
-                                    }
-                                    let resp = crate::chat::widgets::clickable_character_name(
-                                        ui,
-                                        &format!("{sender_display}:"),
-                                        sender_color,
-                                        general.font_size,
-                                        false,
-                                        false,
-                                    );
-                                    check_character_hover(ui, &resp, &msg.sender);
-                                    if resp.clicked() {
-                                        actions.push(ModalAction::OpenProfile(msg.sender.clone()));
-                                    } else if resp.secondary_clicked() {
-                                        actions.push(ModalAction::OpenUserMenu(msg.sender.clone()));
-                                    }
-                                }
-                            }
-                            let mut rctx = BBCodeRenderCtx {
-                                palette,
-                                colorblind: general.colorblind_mode,
-                                show_gender_markers: general.show_gender_markers,
-                                animated_eicons: general.animated_eicons,
-                                base_font_size: if msg.msg_type == LogMessageType::Event {
-                                    general.font_size * 0.92
-                                } else {
-                                    general.font_size
-                                },
-                                characters: chars,
-                                images,
-                                revealed_spoilers,
-                                scope_id: &scope,
-                                hover_preview_links: !allow_dm_embeds,
-                                allow_visualiser_embeds: allow_dm_embeds && msg.msg_type != LogMessageType::Event,
-                                inlines: None,
-                                underline_users: !is_console,
-                                pinned_eicons: &general.pinned_eicons,
-                                char_pinned_eicons: &sess.char_settings.favorite_eicons,
-                            };
-                            let act = if msg.msg_type == LogMessageType::Action {
-                                crate::bbcode_render::render_action_bbcode(
-                                    ui,
-                                    &sender_display,
-                                    sender_color,
-                                    &msg.text,
-                                    &body.text,
-                                    &mut rctx,
-                                )
+                        let mut rctx = BBCodeRenderCtx {
+                            palette,
+                            colorblind: general.colorblind_mode,
+                            show_gender_markers: general.show_gender_markers,
+                            animated_eicons: general.animated_eicons,
+                            base_font_size: if msg.msg_type == LogMessageType::Event {
+                                general.font_size * 0.92
                             } else {
-                                body.text.render(ui, &mut rctx)
-                            };
-                            if let Some(act) = act {
-                                actions.push(act.into());
-                            }
-                        });
+                                general.font_size
+                            },
+                            characters: chars,
+                            images,
+                            revealed_spoilers,
+                            scope_id: &scope,
+                            hover_preview_links: !allow_dm_embeds,
+                            allow_visualiser_embeds: allow_dm_embeds
+                                && msg.msg_type != LogMessageType::Event,
+                            inlines: None,
+                            underline_users: !is_console,
+                            pinned_eicons: &general.pinned_eicons,
+                            char_pinned_eicons: &sess.char_settings.favorite_eicons,
+                        };
+                        super::classic::render(
+                            ui, ts, msg, &sender_display, sender_color, &body.text, &mut rctx, actions,
+                        );
                         render_extras(
                             ui,
                             body,
@@ -336,7 +286,9 @@ pub(super) fn render_chat_message_group(
                                 // Every consecutive message from this sender fused into the same card
                                 for (idx, msg) in group.iter().enumerate() {
                                     if idx > 0 {
-                                        ui.add_space(2.0);
+                                        if !general.compact_chat_line_breaks {
+                                            ui.add_space(2.0);
+                                        }
                                         let prev_ts_secs = group[idx - 1].time.timestamp();
                                         if (msg.time.timestamp() - prev_ts_secs).abs() >= 300 {
                                             let sub_ts =

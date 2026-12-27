@@ -8,8 +8,7 @@ use crate::visualiser::{
     ui_options::StageUiOptions,
     volume::{format_short_volume_metric, CumshotTier, VolumeAmount, VolumeStageEntry},
 };
-use crate::visualize_presets::DownloadedRemotePreset;
-use egui::TextureHandle;
+pub use super::remote::RemoteImageState;
 use fchat_storage::SavedVisualiserCharacter;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Receiver;
@@ -23,51 +22,70 @@ pub(crate) enum ItemRef {
     Builtin(RefObjectKind),
 }
 
-pub enum RemoteImageState {
-    None,
-    Loading(Receiver<Result<DownloadedRemotePreset, String>>),
-    Ready { texture: TextureHandle, aspect: f32 },
-    Error(String),
+/// Display/editing unit selected in the floating figure editor card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum EditorLengthUnit {
+    #[default]
+    Cm,
+    M,
+    Ft,
+    In,
 }
 
-impl RemoteImageState {
-    pub(super) fn ready(&self) -> Option<(TextureHandle, f32)> {
+impl EditorLengthUnit {
+    pub const ALL: &'static [Self] = &[Self::Cm, Self::M, Self::Ft, Self::In];
+
+    pub fn label(self) -> &'static str {
         match self {
-            Self::Ready { texture, aspect } => Some((texture.clone(), *aspect)),
-            _ => None,
+            Self::Cm => "cm",
+            Self::M => "m",
+            Self::Ft => "ft",
+            Self::In => "in",
         }
     }
-    pub(crate) fn poll(&mut self, ctx: &egui::Context, url: &str) {
-        use egui::TextureOptions;
-        if matches!(self, Self::None) {
-            *self = Self::Loading(crate::visualize_presets::spawn_remote_preset_fetch(
-                url.to_owned(),
-                ctx.clone(),
-            ));
+
+    pub fn is_imperial(self) -> bool {
+        matches!(self, Self::Ft | Self::In)
+    }
+
+    pub fn from_cm(self, cm: f64) -> f64 {
+        match self {
+            Self::Cm => cm,
+            Self::M => cm / 100.0,
+            Self::Ft => cm / 30.48,
+            Self::In => cm / 2.54,
         }
-        let Self::Loading(rx) = self else { return };
-        *self = match rx.try_recv() {
-            Ok(Ok(dl)) => {
-                let aspect = dl.image.size[0].max(1) as f32 / dl.image.size[1].max(1) as f32;
-                let outline =
-                    crate::visualiser::outline::OutlineProfile::from_color_image(&dl.image);
-                let texture = ctx.load_texture(
-                    format!("vis_remote_{url}"),
-                    dl.image,
-                    TextureOptions::LINEAR,
-                );
-                crate::visualiser::outline::record_outline_profile(ctx, texture.id(), outline);
-                RemoteImageState::Ready { texture, aspect }
-            }
-            Ok(Err(err)) => RemoteImageState::Error(err),
-            Err(std::sync::mpsc::TryRecvError::Empty) => {
-                ctx.request_repaint_after(std::time::Duration::from_millis(80));
-                return;
-            }
-            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                RemoteImageState::Error("Image download cancelled.".into())
-            }
-        };
+    }
+
+    pub fn to_cm(self, value: f64) -> f64 {
+        match self {
+            Self::Cm => value,
+            Self::M => value * 100.0,
+            Self::Ft => value * 30.48,
+            Self::In => value * 2.54,
+        }
+    }
+
+    pub fn speed(self, length_label: bool) -> f64 {
+        match (self, length_label) {
+            (Self::Cm, true) => 0.1,
+            (Self::Cm, false) => 1.0,
+            (Self::M, true) => 0.005,
+            (Self::M, false) => 0.01,
+            (Self::Ft, true) => 0.01,
+            (Self::Ft, false) => 0.05,
+            (Self::In, true) => 0.1,
+            (Self::In, false) => 0.5,
+        }
+    }
+
+    pub fn max_decimals(self) -> usize {
+        match self {
+            Self::Cm => 1,
+            Self::M => 3,
+            Self::Ft => 2,
+            Self::In => 2,
+        }
     }
 }
 
@@ -75,6 +93,10 @@ pub struct VisualizeState {
     pub label: String,
     pub subject: Option<String>,
     pub target_cm: f64,
+    /// Unscaled base length (cm) for the target's active view, used to compute `target_scale`.
+    pub target_base_cm: f64,
+    /// Uniform linear scale multiplier applied across all views of the target character.
+    pub target_scale: f64,
     /// Optional explicit real-world width/diameter in cm (e.g. Penis Length × Diameter compare).
     pub target_width_cm: Option<f64>,
     /// Comparison axis (length vs weight).
@@ -95,6 +117,7 @@ pub struct VisualizeState {
     pub target_shape: TargetShape,
     /// Active anatomical view (`Person` / `Penis` / `PenisSide`) of the target figure.
     pub target_view: CharacterViewKind,
+    pub(super) target_shared_tones: Option<super::model::Tones>,
     /// Full character profile measurements for the target (for Save Character & click-to-switch).
     pub target_character_data: Option<SavedVisualiserCharacter>,
     /// When opened from a `[url=...]Visualiser: <size>[/url]` link, holds the remote image URL.
@@ -109,6 +132,10 @@ pub struct VisualizeState {
     /// Per-saved-character view override (`Person` / `Penis` / `PenisSide`).
     pub saved_char_models: HashSet<String>,
     pub saved_char_views: HashMap<String, CharacterViewKind>,
+    /// Per-saved-character linear scale multiplier preserved across Person / Foot / Penis views.
+    pub saved_char_scales: HashMap<String, f64>,
+    /// Selected measurement unit in the floating figure editor card.
+    pub editor_unit: EditorLengthUnit,
     /// Ad-hoc comparison inputs added via the collapsible "Add Input" sidebar menu.
     pub custom_inputs: Vec<CustomStageInput>,
     pub new_input_draft: NewInputDraft,
@@ -127,6 +154,10 @@ pub struct VisualizeState {
     pub sidebar_open: bool,
     /// Currently selected stage figure (for inline edit / view switching / reorder).
     pub selected: Option<ItemRef>,
+    /// Stage zoom multiplier (`1.0` = fit all, up to `16.0`).
+    pub stage_zoom: f32,
+    /// Stage pan offset in screen points when zoomed in (`stage_zoom > 1.0`).
+    pub stage_pan: egui::Vec2,
 }
 
 impl Default for VisualizeState {
@@ -135,6 +166,8 @@ impl Default for VisualizeState {
             label: "5'10\"".to_string(),
             subject: None,
             target_cm: 177.8,
+            target_base_cm: 177.8,
+            target_scale: 1.0,
             target_width_cm: None,
             mode: VisualizeMode::Length,
             penis_layout: StageLayoutMode::Vertical,
@@ -149,6 +182,7 @@ impl Default for VisualizeState {
             volume_draft_value: "2L".to_string(),
             target_shape: TargetShape::Male,
             target_view: CharacterViewKind::Person,
+            target_shared_tones: None,
             target_character_data: None,
             remote_image_url: None,
             front_image_url: None,
@@ -159,6 +193,8 @@ impl Default for VisualizeState {
             selected_saved_chars: HashSet::new(),
             saved_char_models: HashSet::new(),
             saved_char_views: HashMap::new(),
+            saved_char_scales: HashMap::new(),
+            editor_unit: EditorLengthUnit::Cm,
             custom_inputs: Vec::new(),
             new_input_draft: NewInputDraft::default(),
             profile_compare: None,
@@ -170,6 +206,8 @@ impl Default for VisualizeState {
             initialized: false,
             sidebar_open: false,
             selected: None,
+            stage_zoom: 1.0,
+            stage_pan: egui::Vec2::ZERO,
         };
         s.apply_smart_defaults();
         s
@@ -191,11 +229,14 @@ impl VisualizeState {
         *self = Self {
             ui_options,
             penis_layout: self.penis_layout,
+            editor_unit: self.editor_unit,
             ..Self::default()
         };
         self.label = label;
         self.subject = subject.filter(|s| !s.trim().is_empty());
         self.target_cm = cm.max(0.5);
+        self.target_base_cm = self.target_cm;
+        self.target_scale = 1.0;
         self.target_width_cm = width_cm.filter(|w| *w > 0.1);
         self.mode = VisualizeMode::Length;
         self.remote_image_url = image_url.filter(|u| !u.trim().is_empty());
@@ -220,7 +261,17 @@ impl VisualizeState {
         if mode == Mode::Volume {
             self.switch_mode(VisualizeMode::Volume);
         } else if let Some(pc) = self.profile_compare.take() {
+            let prev_target_scale = self.target_scale;
+            let prev_own_scale = self.custom_inputs.first().map(|i| i.scale).unwrap_or(1.0);
             self.load_profile(pc, mode);
+            if (prev_target_scale - 1.0).abs() > 1e-6 {
+                self.apply_target_scale(prev_target_scale);
+            }
+            if (prev_own_scale - 1.0).abs() > 1e-6 {
+                if let Some(own) = self.custom_inputs.first_mut() {
+                    own.apply_scale(prev_own_scale);
+                }
+            }
         }
     }
 
@@ -305,6 +356,8 @@ impl VisualizeState {
 
     pub fn switch_mode(&mut self, mode: VisualizeMode) {
         self.selected = None;
+        self.stage_zoom = 1.0;
+        self.stage_pan = egui::Vec2::ZERO;
         self.mode = mode;
         self.sync_profile_mode();
         if mode == VisualizeMode::Weight {
@@ -372,6 +425,7 @@ mod tests {
             nail_color: None,
             foot_length_cm: None,
             foot_label: None,
+            sizes: Vec::new(),
             cm,
             shape,
             label: format!("{cm} cm"),

@@ -232,6 +232,88 @@ fn measurements(ui: &mut Ui, d: &mut FpmGeneratorInput, p: &ThemePalette) {
     card(
         ui,
         p,
+        "Character sizes",
+        "Add named heights (e.g. Normal size, Giant size). The first size is your default height (1.0x); switching sizes scales your height, feet, and penis together. Works even if your profile has no Height field.",
+        Example::Image(ImageField::Height),
+        |ui| {
+            let mut move_up: Option<usize> = None;
+            let mut move_down: Option<usize> = None;
+            let mut remove_idx: Option<usize> = None;
+            let count = d.feather_sizes.len();
+            for (idx, preset) in d.feather_sizes.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.add(
+                        egui::TextEdit::singleline(&mut preset.name)
+                            .desired_width(150.0)
+                            .hint_text(if idx == 0 {
+                                "Normal size"
+                            } else {
+                                "Giant size"
+                            }),
+                    );
+                    ui.add(
+                        egui::TextEdit::singleline(&mut preset.height)
+                            .desired_width(96.0)
+                            .hint_text("170cm / 5'10\" / 10m"),
+                    );
+                    if idx == 0 {
+                        ui.label(
+                            RichText::new("Default")
+                                .small()
+                                .color(p.accent_hover),
+                        );
+                    }
+                    if count > 1 {
+                        if ui
+                            .add_enabled(idx > 0, egui::Button::new("↑").small())
+                            .on_hover_text("Move up (first size is default)")
+                            .clicked()
+                        {
+                            move_up = Some(idx);
+                        }
+                        if ui
+                            .add_enabled(idx + 1 < count, egui::Button::new("↓").small())
+                            .on_hover_text("Move down")
+                            .clicked()
+                        {
+                            move_down = Some(idx);
+                        }
+                    }
+                    if ui
+                        .small_button("✕")
+                        .on_hover_text("Remove this size")
+                        .clicked()
+                    {
+                        remove_idx = Some(idx);
+                    }
+                });
+                if !preset.name.trim().is_empty() || !preset.height.trim().is_empty() {
+                    if let Err(err) =
+                        fchat_protocol::validate_fpm_size_preset(&preset.name, &preset.height)
+                    {
+                        ui.colored_label(p.warning, err);
+                    }
+                }
+            }
+            if let Some(i) = move_up {
+                d.feather_sizes.swap(i, i - 1);
+            } else if let Some(i) = move_down {
+                d.feather_sizes.swap(i, i + 1);
+            } else if let Some(i) = remove_idx {
+                d.feather_sizes.remove(i);
+            }
+            if ui.button("+ Add size").clicked() {
+                d.feather_sizes.push(fchat_protocol::FpmSizePreset {
+                    name: String::new(),
+                    height: String::new(),
+                });
+            }
+        },
+    );
+    card(
+        ui,
+        p,
         "Cum output",
         "Set the volume used in comparisons. This takes priority over the profile’s size category.",
         Example::Volume,

@@ -105,7 +105,8 @@ impl VisualizeState {
         } else {
             Color32::BLACK
         });
-        pending.stage.paint(painter, rect, None, matte);
+        let paint_rect = super::zoom::virtual_stage_rect(rect, self.stage_zoom, self.stage_pan);
+        pending.stage.paint(painter, paint_rect, None, matte);
         if request {
             ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(pending.token.clone()));
             ctx.request_repaint();

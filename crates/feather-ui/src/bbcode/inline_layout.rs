@@ -85,13 +85,13 @@ pub fn flatten_inline_items<'a>(
             BBCodeNode::Sub(c) => {
                 let mut s = style;
                 s.tags.sub = true;
-                s.scale *= 0.8;
+                s.scale *= 0.62;
                 flatten_inline_items(c, s, out);
             }
             BBCodeNode::Sup(c) => {
                 let mut s = style;
                 s.tags.sup = true;
-                s.scale *= 0.8;
+                s.scale *= 0.62;
                 flatten_inline_items(c, s, out);
             }
             BBCodeNode::Small(c) => {
@@ -123,7 +123,7 @@ pub(crate) fn text_format_for_style(
     palette: &ThemePalette,
     base_size: f32,
 ) -> TextFormat {
-    let size = (base_size * style.scale).max(9.0);
+    let size = (base_size * style.scale).max(8.5);
     let family = if style.tags.bold || style.tags.heading {
         crate::fonts::bold_font_family()
     } else {
@@ -139,8 +139,10 @@ pub(crate) fn text_format_for_style(
     };
     let valign = if style.tags.sup {
         Align::TOP
-    } else {
+    } else if style.tags.sub {
         Align::BOTTOM
+    } else {
+        Align::Center
     };
     TextFormat {
         font_id: FontId::new(size, family),
@@ -251,10 +253,17 @@ fn render_plain_styled_text_run(
     let mut spans: Vec<(usize, usize, StyleTags)> = Vec::with_capacity(run.len());
     let mut char_cursor = 0usize;
 
+    let mut has_script = false;
+    let mut section_is_sub: Vec<bool> = Vec::with_capacity(run.len());
+    let mut section_is_sup: Vec<bool> = Vec::with_capacity(run.len());
+
     for &(text, style) in run {
         if text.is_empty() {
             continue;
         }
+        has_script |= style.tags.sub || style.tags.sup;
+        section_is_sub.push(style.tags.sub);
+        section_is_sup.push(style.tags.sup);
         let fmt = text_format_for_style(style, palette, base_font_size);
         job.append(text, 0.0, fmt);
         combined.push_str(text);
@@ -263,7 +272,11 @@ fn render_plain_styled_text_run(
         char_cursor += len_ch;
     }
 
-    let galley = ui.fonts(|f| f.layout_job(job));
+    let mut galley = ui.fonts(|f| f.layout_job(job));
+    if has_script {
+        let base_row_h = ui.fonts(|f| f.row_height(&FontId::proportional(base_font_size)));
+        normalize_script_rows(&mut galley, base_row_h, &section_is_sub, &section_is_sup);
+    }
     let sense = Sense::click();
     let alloc_size = match halign {
         egui::Align::Center | egui::Align::Max => {
@@ -296,6 +309,87 @@ fn render_plain_styled_text_run(
     });
 
     lbl_resp
+}
+
+/// Ensure rows containing `[sub]` or `[sup]` without normal-sized text still reserve a full
+/// `base_row_h` line box, keeping wrapped `[sub]` lines anchored at the bottom (and `[sup]` at
+/// the top) as if normal text were present on that line.
+fn normalize_script_rows(
+    galley: &mut std::sync::Arc<egui::Galley>,
+    base_row_h: f32,
+    section_is_sub: &[bool],
+    section_is_sup: &[bool],
+) {
+    let row_flags = |row: &egui::epaint::text::Row| -> (bool, bool) {
+        let mut has_sub = false;
+        let mut has_sup = false;
+        for g in &row.glyphs {
+            let idx = g.section_index as usize;
+            if *section_is_sub.get(idx).unwrap_or(&false) {
+                has_sub = true;
+            }
+            if *section_is_sup.get(idx).unwrap_or(&false) {
+                has_sup = true;
+            }
+        }
+        if row.glyphs.is_empty() {
+            let idx = row.section_index_at_start as usize;
+            has_sub = *section_is_sub.get(idx).unwrap_or(&false);
+            has_sup = *section_is_sup.get(idx).unwrap_or(&false);
+        }
+        (has_sub, has_sup)
+    };
+
+    let needs_adjust = galley.rows.iter().any(|row| {
+        let (has_sub, has_sup) = row_flags(row);
+        (has_sub || has_sup) && row.rect.height() < base_row_h - 0.5
+    });
+    if !needs_adjust {
+        return;
+    }
+
+    let g = std::sync::Arc::make_mut(galley);
+    let mut cursor_y = g.rows.first().map(|r| r.rect.min.y).unwrap_or(0.0);
+    let mut mesh_bounds = egui::Rect::NOTHING;
+
+    for row in &mut g.rows {
+        let (has_sub, has_sup) = row_flags(row);
+        let old_top = row.rect.min.y;
+        let old_h = row.rect.height();
+        let target_h = if has_sub || has_sup {
+            old_h.max(base_row_h)
+        } else {
+            old_h
+        };
+        let extra_h = (target_h - old_h).max(0.0);
+        // Subscript sits at the bottom of the full-height row; superscript stays at the top.
+        let inner_dy = if has_sub && !has_sup { extra_h } else { 0.0 };
+        let total_dy = (cursor_y - old_top) + inner_dy;
+
+        if total_dy.abs() > 1e-4 {
+            for glyph in &mut row.glyphs {
+                glyph.pos.y += total_dy;
+            }
+            row.visuals.mesh.translate(egui::Vec2::new(0.0, total_dy));
+            if row.visuals.mesh_bounds.is_positive() {
+                row.visuals.mesh_bounds = row
+                    .visuals
+                    .mesh_bounds
+                    .translate(egui::Vec2::new(0.0, total_dy));
+            }
+        }
+        row.rect.min.y = cursor_y;
+        row.rect.max.y = cursor_y + target_h;
+        if row.visuals.mesh_bounds.is_positive() {
+            mesh_bounds = mesh_bounds.union(row.visuals.mesh_bounds);
+        }
+        cursor_y += target_h;
+    }
+
+    g.rect.max.y = cursor_y;
+    if mesh_bounds.is_positive() {
+        g.mesh_bounds = mesh_bounds;
+    }
 }
 
 /// Build a wrapped `LayoutJob` galley for a single line of inline BBCode (e.g. a collapse
@@ -416,6 +510,53 @@ mod tests {
                         .iter()
                         .any(|r| r.trim() == r#""Maybe I can give it a chance""#),
                     "Middle quote should NOT be isolated on its own line! Rows: {row_texts:?}"
+                );
+            });
+        });
+    }
+
+    #[test]
+    fn test_wrapped_subtext_keeps_full_line_height_and_bottom_alignment() {
+        let input = "Normal [sub]this is a long subscript phrase that wraps onto a second line[/sub]";
+        let nodes = fchat_bbcode::BBCodeParser::chat().parse(input);
+        let mut items = Vec::new();
+        flatten_inline_items(&nodes, TextStyleState::default(), &mut items);
+
+        let ctx = egui::Context::default();
+        let palette = ThemePalette::for_theme(fchat_storage::ThemeKind::DefaultNavy);
+        let _ = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let base_row_h = ui.fonts(|f| f.row_height(&FontId::proportional(14.0)));
+                let mut job = LayoutJob::default();
+                job.wrap.max_width = 160.0;
+                let mut is_sub = Vec::new();
+                let mut is_sup = Vec::new();
+                for item in &items {
+                    if let InlineItem::TextSpan { text, style } = item {
+                        is_sub.push(style.tags.sub);
+                        is_sup.push(style.tags.sup);
+                        job.append(text, 0.0, text_format_for_style(*style, &palette, 14.0));
+                    }
+                }
+                let mut galley = ui.fonts(|f| f.layout_job(job));
+                assert!(galley.rows.len() >= 2, "expected wrapped subscript rows");
+                normalize_script_rows(&mut galley, base_row_h, &is_sub, &is_sup);
+                for row in &galley.rows {
+                    assert!(
+                        row.rect.height() >= base_row_h - 0.5,
+                        "wrapped subscript row height {} < base_row_h {}",
+                        row.rect.height(),
+                        base_row_h
+                    );
+                }
+                // On wrapped row 1 (pure subscript), glyphs should sit at the bottom of the row,
+                // not flush against row.rect.min.y.
+                let row1 = &galley.rows[1];
+                let first_glyph_top = row1.visuals.mesh_bounds.min.y;
+                assert!(
+                    first_glyph_top > row1.rect.min.y + 3.0,
+                    "wrapped subscript should sit near bottom of full-height row (top={first_glyph_top}, row_min={})",
+                    row1.rect.min.y
                 );
             });
         });

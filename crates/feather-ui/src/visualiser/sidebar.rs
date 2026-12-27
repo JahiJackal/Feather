@@ -24,6 +24,8 @@ pub struct CustomStageInput {
     pub character: bool,
     pub label: String,
     pub height_cm: f64,
+    pub base_height_cm: f64,
+    pub scale: f64,
     pub width_cm: Option<f64>,
     pub weight_kg: f64,
     pub shape: TargetShape,
@@ -32,6 +34,7 @@ pub struct CustomStageInput {
     pub image_url: Option<String>,
     pub front_image_url: Option<String>,
     pub side_image_url: Option<String>,
+    pub(super) shared_tones: Option<super::model::Tones>,
     pub force_model: bool,
     pub remote_state: RemoteImageState,
 }

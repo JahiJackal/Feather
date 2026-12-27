@@ -139,7 +139,11 @@ pub fn paint_volume_stage(
         egui::StrokeKind::Inside,
     );
 
-    let ruler_w = if ui_opts.show_ruler { 108.0_f32 } else { 20.0_f32 };
+    let ruler_w = if ui_opts.show_ruler {
+        108.0_f32
+    } else {
+        20.0_f32
+    };
     let pad_top = 56.0_f32;
     let pad_right = 24.0_f32;
     let legend_h = 24.0_f32;
@@ -228,7 +232,11 @@ pub fn paint_volume_stage(
                 let g = painter.layout_no_wrap(
                     tick_lbl,
                     egui::FontId::proportional(10.5),
-                    if is_ground { colors.ink } else { colors.sub_ink },
+                    if is_ground {
+                        colors.ink
+                    } else {
+                        colors.sub_ink
+                    },
                 );
                 painter.galley(
                     Pos2::new(
@@ -244,7 +252,10 @@ pub fn paint_volume_stage(
     }
     if ui_opts.show_ruler {
         painter.line_segment(
-            [Pos2::new(plot_left, plot_top), Pos2::new(plot_left, ground_y)],
+            [
+                Pos2::new(plot_left, plot_top),
+                Pos2::new(plot_left, ground_y),
+            ],
             Stroke::new(1.0_f32, colors.axis),
         );
     }
@@ -254,7 +265,6 @@ pub fn paint_volume_stage(
     let mut cur_x = plot_left + ((plot_w - total_w).max(0.0) * 0.5);
     let mut group_bounds: Vec<(f32, f32, f32)> = Vec::with_capacity(groups.len());
     let mut active_units: Vec<VolumeUnit> = Vec::new();
-    let uv = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
 
     for (idx, (entry, grp)) in entries.iter().zip(groups.iter()).enumerate() {
         if idx > 0 {
@@ -268,7 +278,10 @@ pub fn paint_volume_stage(
         let base_cols = grp.rows.first().copied().unwrap_or(1) as f32;
         let grp_w = base_cols * draw_w + (base_cols - 1.0).max(0.0) * ICON_GAP_X_PX;
         let grp_cx = cur_x + grp_w * 0.5;
-        let tex = get_or_rasterize_silhouette(painter.ctx(), grp.unit.svg());
+        let art = super::artwork::Artwork::Silhouette(get_or_rasterize_silhouette(
+            painter.ctx(),
+            grp.unit.svg(),
+        ));
         let fill_tint = if entry.is_target {
             colors.target_accent
         } else {
@@ -291,14 +304,14 @@ pub fn paint_volume_stage(
                 let x = row_left + (c as f32) * (draw_w + ICON_GAP_X_PX);
                 let r = Rect::from_min_size(Pos2::new(x, row_top), Vec2::new(draw_w, draw_h));
                 if fill_ratio <= 0.001 {
-                    painter.image(tex.id(), r, uv, colors.ghost_tint);
+                    art.paint(painter, r, None, false, colors.ghost_tint);
                 } else if fill_ratio < 0.995 {
-                    painter.image(tex.id(), r, uv, colors.ghost_tint);
+                    art.paint(painter, r, None, false, colors.ghost_tint);
                     let fill_h = (draw_h * fill_ratio).max(2.0);
                     let clip = Rect::from_min_max(Pos2::new(r.min.x, r.max.y - fill_h), r.max);
-                    painter.with_clip_rect(clip).image(tex.id(), r, uv, fill_tint);
+                    art.paint(&painter.with_clip_rect(clip), r, None, false, fill_tint);
                 } else {
-                    painter.image(tex.id(), r, uv, fill_tint);
+                    art.paint(painter, r, None, false, fill_tint);
                 }
             }
         }
@@ -369,7 +382,10 @@ pub fn paint_volume_stage(
                     (card_rect.max.x - 8.0).max(card_rect.min.x + 8.0),
                 );
                 painter.line_segment(
-                    [Pos2::new(anchor_x, card_rect.max.y), Pos2::new(cx, top_y - 2.0)],
+                    [
+                        Pos2::new(anchor_x, card_rect.max.y),
+                        Pos2::new(cx, top_y - 2.0),
+                    ],
                     Stroke::new(1.0_f32, colors.connector),
                 );
             }

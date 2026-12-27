@@ -63,8 +63,19 @@ pub fn measure_single_line_with_emojis(
     color: Color32,
     italics: bool,
 ) -> Vec2 {
-    let style = current_emoji_style(ctx);
-    if style.uses_font_only() || !contains_emoji(text) {
+    single_line_metrics(ctx, text, font_id, color, italics).0
+}
+
+/// Return the line size and the baseline of its final text segment. Emoji
+/// prefixes can be taller than the font, so account for the painter's centering.
+pub(crate) fn single_line_metrics(
+    ctx: &egui::Context,
+    text: &str,
+    font_id: &FontId,
+    color: Color32,
+    italics: bool,
+) -> (Vec2, f32) {
+    let measure = |text: &str| {
         let mut job = egui::text::LayoutJob::default();
         job.append(
             text,
@@ -76,54 +87,35 @@ pub fn measure_single_line_with_emojis(
                 ..Default::default()
             },
         );
-        let g = ctx.fonts(|f| f.layout_job(job));
-        return g.size();
+        let galley = ctx.fonts(|f| f.layout_job(job));
+        let baseline = galley
+            .rows
+            .first()
+            .and_then(|row| row.glyphs.last())
+            .map_or(0., |glyph| glyph.pos.y);
+        (galley.size(), baseline)
+    };
+    if current_emoji_style(ctx).uses_font_only() || !contains_emoji(text) {
+        return measure(text);
     }
 
     let emoji_px = emoji_px_for_font(font_id.size);
-    let mut total_w = 0.0_f32;
-    let mut max_h = emoji_px;
+    let mut size = Vec2::new(0., emoji_px);
+    let mut baseline_from_center = 0.;
     for part in split_text_and_emojis(text) {
-        match part {
-            TextOrEmoji::Text(t) => {
-                let mut job = egui::text::LayoutJob::default();
-                job.append(
-                    t,
-                    0.0,
-                    egui::text::TextFormat {
-                        font_id: font_id.clone(),
-                        color,
-                        italics,
-                        ..Default::default()
-                    },
-                );
-                let g = ctx.fonts(|f| f.layout_job(job));
-                total_w += g.size().x;
-                max_h = max_h.max(g.size().y);
+        let segment = match part {
+            TextOrEmoji::Emoji(em) if lookup_emoji_texture(ctx, em).is_some() => {
+                size.x += emoji_px + 1.;
+                continue;
             }
-            TextOrEmoji::Emoji(em) => {
-                if lookup_emoji_texture(ctx, em).is_some() {
-                    total_w += emoji_px + 1.0;
-                } else {
-                    let mut job = egui::text::LayoutJob::default();
-                    job.append(
-                        em,
-                        0.0,
-                        egui::text::TextFormat {
-                            font_id: font_id.clone(),
-                            color,
-                            italics,
-                            ..Default::default()
-                        },
-                    );
-                    let g = ctx.fonts(|f| f.layout_job(job));
-                    total_w += g.size().x;
-                    max_h = max_h.max(g.size().y);
-                }
-            }
-        }
+            TextOrEmoji::Text(t) | TextOrEmoji::Emoji(t) => t,
+        };
+        let (part_size, baseline) = measure(segment);
+        size.x += part_size.x;
+        size.y = size.y.max(part_size.y);
+        baseline_from_center = baseline - part_size.y * 0.5;
     }
-    Vec2::new(total_w, max_h)
+    (size, size.y * 0.5 + baseline_from_center)
 }
 
 /// Paint a single-line string containing optional inline emojis at `origin` using `painter`.

@@ -448,6 +448,15 @@ impl Default for SpellcheckLanguage {
     }
 }
 
+/// A named character height preset extracted from FPM `feathersizes`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SavedVisualiserSize {
+    pub name: String,
+    pub height_cm: f64,
+    pub label: String,
+}
+
 /// A saved character snapshot for quick side-by-side comparison in the Visualiser.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -467,6 +476,7 @@ pub struct SavedVisualiserCharacter {
     pub penis_side_image_url: Option<String>,
     pub foot_length_cm: Option<f64>,
     pub foot_label: Option<String>,
+    pub sizes: Vec<SavedVisualiserSize>,
     pub volume_liters: Option<f64>,
     pub volume_infinite: bool,
     pub volume_tier: Option<String>,
@@ -514,6 +524,8 @@ pub struct GeneralSettings {
     pub show_join_messages: bool,
     pub show_gender_markers: bool,
     pub use_status_symbols: bool,
+    pub compact_friends_list: bool,
+    pub compact_chat_line_breaks: bool,
     pub idle_timer_minutes: u32,
     pub font_size: f32,
     pub custom_font_path: Option<PathBuf>,
@@ -594,6 +606,8 @@ impl Default for GeneralSettings {
             show_join_messages: false,
             show_gender_markers: false,
             use_status_symbols: false,
+            compact_friends_list: false,
+            compact_chat_line_breaks: false,
             idle_timer_minutes: 0,
             font_size: 14.0,
             custom_font_path: None,

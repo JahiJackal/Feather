@@ -114,6 +114,14 @@ pub(super) fn render_fpm_detection_report(
             );
             resolved_rgb_row(ui, "featherskincolor", meta.feather_skin_color, palette);
             resolved_rgb_row(ui, "feathernailcolor", meta.feather_nail_color, palette);
+            let sizes_summary = (!meta.feather_sizes.is_empty()).then(|| {
+                meta.feather_sizes
+                    .iter()
+                    .map(|s| format!("{}: {}", s.name, s.height))
+                    .collect::<Vec<_>>()
+                    .join(" | ")
+            });
+            resolved_row(ui, "feathersizes", sizes_summary.as_deref(), palette);
         });
 
     if !meta.diagnostics.is_empty() {

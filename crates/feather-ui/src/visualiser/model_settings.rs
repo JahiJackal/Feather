@@ -1,4 +1,4 @@
-//! The model and skin tone are local display preferences.
+//! Local defaults for new visualiser comparisons.
 use super::model::Model;
 use crate::theme::ThemePalette;
 use egui::{Color32, RichText, Sense, Stroke, Ui, Vec2};
@@ -6,7 +6,7 @@ use fchat_storage::GeneralSettings;
 
 pub(crate) fn render(ui: &mut Ui, general: &mut GeneralSettings, palette: &ThemePalette) {
     ui.label(RichText::new("3D penis model").strong());
-    ui.small("The visualiser uses a linked image when available. Select the figure and check 3D to use the model instead. Chat previews stay in 2D.");
+    ui.small("The visualiser uses a linked image when available. Select the figure and check 3D to use the model instead. Shared BBCode includes the colors of visible 3D models.");
     ui.small("The first recognized skin color in a profile sets its model tone. These swatches are the fallback. Custom tip and base colors apply to all models.");
     ui.add_space(6.);
     tone_picker(ui, general, palette);

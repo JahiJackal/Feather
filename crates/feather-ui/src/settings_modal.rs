@@ -410,6 +410,14 @@ fn render_appearance_tab(
         "Show gender symbols next to names",
     );
     ui.checkbox(
+        &mut general.compact_friends_list,
+        "Compact friends & member list (show character friends as names with tighter spacing)",
+    );
+    ui.checkbox(
+        &mut general.compact_chat_line_breaks,
+        "Compact chat line break spacing (tighter spacing between lines and messages)",
+    );
+    ui.checkbox(
         &mut general.use_status_symbols,
         "Use status symbols instead of colored dots",
     );

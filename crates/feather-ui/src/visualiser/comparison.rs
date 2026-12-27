@@ -33,7 +33,6 @@ pub(super) struct Figure {
     pub url: Option<String>,
     pub character: bool,
     pub model_tones: Option<super::model::Tones>,
-    pub nail_color: Option<[u8; 3]>,
 }
 pub(crate) struct Comparison {
     pub(super) figures: Vec<Figure>,
@@ -45,20 +44,31 @@ pub(crate) struct Comparison {
 
 impl Comparison {
     pub fn for_dialog(vis: &VisualizeState, general: &GeneralSettings) -> Self {
-        Self::resolve(vis, Some(general))
+        Self::resolve(vis, general)
     }
 
     pub fn for_inline(vis: &VisualizeState) -> Self {
-        Self::resolve(vis, None)
+        Self::resolve(vis, &GeneralSettings::default())
     }
 
-    fn resolve(vis: &VisualizeState, general: Option<&GeneralSettings>) -> Self {
-        let saved = general
-            .map(|g| g.saved_visualiser_characters.as_slice())
-            .unwrap_or_default();
-        let model_tones = |ch: Option<&SavedVisualiserCharacter>| {
-            general.map(|g| super::model::character_tones(g, ch.and_then(|c| c.skin_tone)))
-        };
+    fn resolve(vis: &VisualizeState, general: &GeneralSettings) -> Self {
+        let saved = &general.saved_visualiser_characters;
+        let model_tones =
+            |shape, ch: Option<&SavedVisualiserCharacter>, shared: Option<super::model::Tones>| {
+                let skin = ch.and_then(|c| c.skin_tone);
+                match shape {
+                    TargetShape::Phallic => {
+                        Some(shared.unwrap_or_else(|| super::model::character_tones(general, skin)))
+                    }
+                    TargetShape::Foot => Some(shared.unwrap_or_else(|| {
+                        super::model::foot_tones_from_skin(
+                            skin.unwrap_or(general.visualiser_skin_tone),
+                            ch.and_then(|c| c.nail_color),
+                        )
+                    })),
+                    _ => None,
+                }
+            };
         let mut c = Self {
             figures: vec![],
             volumes: vec![],
@@ -74,10 +84,16 @@ impl Comparison {
             .iter()
             .filter(|ch| vis.selected_saved_chars.contains(&ch.name));
         if vis.mode == VisualizeMode::Volume {
+            let scale_vol = |amt: super::volume::VolumeAmount, scale: f64| match amt {
+                super::volume::VolumeAmount::Liters(l) if (scale - 1.0).abs() > 1e-6 => {
+                    super::volume::VolumeAmount::from_liters(l * scale.powi(3))
+                }
+                other => other,
+            };
             c.volumes.push(VolumeStageEntry {
                 title: volume_display_subject(vis).unwrap_or_else(|| "Cumshot".into()),
                 tier_label: vis.target_volume_tier.clone(),
-                amount: vis.target_volume,
+                amount: scale_vol(vis.target_volume, vis.target_scale),
                 is_target: true,
                 character: false,
                 avatar: None,
@@ -85,10 +101,11 @@ impl Comparison {
             c.volumes.extend(vis.volume_inputs.iter().cloned());
             c.volumes.extend(selected.filter_map(|ch| {
                 let (amount, tier_label) = saved_character_volume(ch)?;
+                let scale = vis.saved_char_scales.get(&ch.name).copied().unwrap_or(1.0);
                 Some(VolumeStageEntry {
                     title: ch.name.clone(),
                     tier_label,
-                    amount,
+                    amount: scale_vol(amount, scale),
                     is_target: false,
                     character: true,
                     avatar: None,
@@ -98,8 +115,11 @@ impl Comparison {
         }
         c.figures.push(Figure {
             id: ItemRef::Target,
-            model_tones: model_tones(vis.target_character_data.as_ref()),
-            nail_color: vis.target_character_data.as_ref().and_then(|c| c.nail_color),
+            model_tones: model_tones(
+                vis.target_shape,
+                vis.target_character_data.as_ref(),
+                vis.target_shared_tones,
+            ),
             title: vis.subject.clone().unwrap_or_else(|| vis.label.clone()),
             cm: vis.target_cm,
             width: vis.target_width_cm,
@@ -116,8 +136,7 @@ impl Comparison {
         for (idx, i) in vis.custom_inputs.iter().enumerate() {
             c.figures.push(Figure {
                 id: ItemRef::Input(idx),
-                model_tones: model_tones(i.character_data.as_ref()),
-                nail_color: i.character_data.as_ref().and_then(|c| c.nail_color),
+                model_tones: model_tones(i.shape, i.character_data.as_ref(), i.shared_tones),
                 title: i.label.clone(),
                 cm: i.height_cm,
                 width: i.width_cm,
@@ -136,14 +155,23 @@ impl Comparison {
                 .copied()
                 .unwrap_or(vis.target_view);
             if let Some((_, r)) = resolve_character_view(ch, requested) {
+                let scale = vis.saved_char_scales.get(&ch.name).copied().unwrap_or(1.0);
+                let cm = (r.height_cm * scale).clamp(0.5, 1_000_000.0);
+                let width = r.width_cm.map(|w| (w * scale).clamp(0.1, 1_000_000.0));
+                let kg = if r.shape == TargetShape::Phallic {
+                    super::views::estimate_phallic_weight_kg(cm, width)
+                } else if r.weight_kg > 0.0 {
+                    (r.weight_kg * scale.powi(3)).clamp(super::views::MIN_KG, super::views::MAX_KG)
+                } else {
+                    0.0
+                };
                 c.figures.push(Figure {
                     id: ItemRef::SavedChar(ch.name.clone()),
-                    model_tones: model_tones(Some(ch)),
-                    nail_color: ch.nail_color,
+                    model_tones: model_tones(r.shape, Some(ch), None),
                     title: ch.name.clone(),
-                    cm: r.height_cm,
-                    width: r.width_cm,
-                    kg: r.weight_kg,
+                    cm,
+                    width,
+                    kg,
                     shape: r.shape,
                     side: r.horizontal_source,
                     foot_pose: r.foot_pose,
@@ -161,7 +189,6 @@ impl Comparison {
             c.figures.push(Figure {
                 id: ItemRef::Builtin(spec.kind),
                 model_tones: None,
-                nail_color: None,
                 title: spec.name.into(),
                 cm: spec.height_cm,
                 width: None,
@@ -172,6 +199,12 @@ impl Comparison {
                 url: None,
                 character: false,
             });
+        }
+        // The same resolved appearance drives both painting and sharing.
+        for f in &mut c.figures {
+            if f.url.is_some() {
+                f.model_tones = None;
+            }
         }
         c
     }
@@ -200,9 +233,10 @@ impl Comparison {
         for f in &self.figures {
             let remote = f.url.as_deref().and_then(|url| match modal {
                 None => match images.get_or_load_media(ctx, url) {
-                    MediaStatus::Ready { texture, size, .. } => {
-                        Some((texture, size[0].max(1) as f32 / size[1].max(1) as f32))
-                    }
+                    MediaStatus::Ready { texture, size, .. } => Some((
+                        Artwork::Texture(texture, None),
+                        size[0].max(1) as f32 / size[1].max(1) as f32,
+                    )),
                     _ => None,
                 },
                 Some(vis) => match f.id {
@@ -220,14 +254,22 @@ impl Comparison {
                 } else {
                     f.foot_pose
                 };
-            let model = f.model_tones.and_then(|tone| {
-                if f.shape == TargetShape::Phallic && f.url.is_none() {
-                    Some(Model::new(ctx, f.cm, f.width, f.side, tone))
-                } else if f.shape == TargetShape::Foot && f.url.is_none() {
-                    Some(Model::new_foot(ctx, effective_foot_pose, tone, f.nail_color))
-                } else {
-                    None
-                }
+            let model = f.model_tones.and_then(|tones| match f.shape {
+                TargetShape::Phallic => Some(Model::projected(
+                    ctx,
+                    f.cm,
+                    f.width,
+                    f.side,
+                    tones,
+                    modal.is_none(),
+                )),
+                TargetShape::Foot => Some(Model::projected_foot(
+                    ctx,
+                    effective_foot_pose,
+                    tones,
+                    modal.is_none(),
+                )),
+                _ => None,
             });
             let stage_height_cm = match &model {
                 Some(m) => f.cm * m.height_scale() as f64,
@@ -240,9 +282,9 @@ impl Comparison {
             let (artwork, aspect) = if let Some(model) = model {
                 let aspect = model.aspect();
                 (Artwork::Model(model), aspect)
-            } else if let Some((texture, aspect)) = remote {
+            } else if let Some((art, aspect)) = remote {
                 (
-                    Artwork::Texture(texture),
+                    art,
                     if f.side {
                         1.0 / aspect.max(0.05)
                     } else {

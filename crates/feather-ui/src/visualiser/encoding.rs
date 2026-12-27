@@ -51,3 +51,11 @@ pub(super) fn b64url_decode(s: &str) -> Option<Vec<u8>> {
     }
     Some(out)
 }
+
+pub(super) fn decode_tones(value: &str) -> Option<super::model::Tones> {
+    if value.len() != 12 {
+        return None;
+    }
+    let [a, b, c, d, e, f, g, h, i]: [u8; 9] = b64url_decode(value)?.try_into().ok()?;
+    Some([[a, b, c], [d, e, f], [g, h, i]])
+}

@@ -145,6 +145,10 @@ fn render_categorized_sections(
 ) {
     let mut left_clicked_user: Option<String> = None;
     let mut right_clicked_user: Option<String> = None;
+    let compact = general.compact_friends_list;
+    if compact {
+        ui.spacing_mut().item_spacing.y = 0.0;
+    }
 
     if !char_friends.is_empty() {
         ui.label(
@@ -153,9 +157,9 @@ fn render_categorized_sections(
                 .strong()
                 .color(palette.text_muted),
         );
-        ui.add_space(3.0);
+        ui.add_space(if compact { 1.0 } else { 3.0 });
         for &c in char_friends {
-            let resp = if c.status != Status::Offline {
+            let resp = if !compact && c.status != Status::Offline {
                 let r = render_featured_friend_card(ui, c, None, general, palette, images);
                 ui.add_space(3.0);
                 r
@@ -168,7 +172,7 @@ fn render_categorized_sections(
                 right_clicked_user = Some(c.name.clone());
             }
         }
-        ui.add_space(6.0);
+        ui.add_space(if compact { 4.0 } else { 6.0 });
     }
 
     if !other_friends.is_empty() {
@@ -178,7 +182,7 @@ fn render_categorized_sections(
                 .strong()
                 .color(palette.text_muted),
         );
-        ui.add_space(2.0);
+        ui.add_space(if compact { 1.0 } else { 2.0 });
         for &c in other_friends {
             let resp = render_user_list_row(ui, c, None, false, general, palette, images);
             if resp.clicked() {
@@ -187,7 +191,7 @@ fn render_categorized_sections(
                 right_clicked_user = Some(c.name.clone());
             }
         }
-        ui.add_space(6.0);
+        ui.add_space(if compact { 4.0 } else { 6.0 });
     }
 
     if !bookmarks.is_empty() {
@@ -197,7 +201,7 @@ fn render_categorized_sections(
                 .strong()
                 .color(palette.text_muted),
         );
-        ui.add_space(2.0);
+        ui.add_space(if compact { 1.0 } else { 2.0 });
         for &c in bookmarks {
             let resp = render_user_list_row(ui, c, None, false, general, palette, images);
             if resp.clicked() {
@@ -410,17 +414,23 @@ pub fn render_user_list_row(
         Color32::TRANSPARENT
     };
 
+    let compact = general.compact_friends_list;
     let frame_resp = egui::Frame::new()
         .fill(fill)
-        .corner_radius(5.0)
-        .inner_margin(egui::Margin::symmetric(6, 3))
+        .corner_radius(if compact { 4.0 } else { 5.0 })
+        .inner_margin(if compact {
+            egui::Margin::symmetric(5, 1)
+        } else {
+            egui::Margin::symmetric(6, 3)
+        })
         .show(ui, |ui| {
             let row_w = ui.available_width();
             ui.set_width(row_w);
             let name_font_sz = (general.font_size * 0.94).max(11.5);
+            let min_row_h = if compact { 15.0 } else { 18.0 };
             let row_h = ui
                 .fonts(|f| f.row_height(&egui::FontId::proportional(name_font_sz)))
-                .max(18.0);
+                .max(min_row_h);
             ui.allocate_ui_with_layout(
                 Vec2::new(row_w, row_h),
                 egui::Layout::left_to_right(egui::Align::Center),

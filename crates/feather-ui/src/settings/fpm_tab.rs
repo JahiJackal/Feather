@@ -281,5 +281,6 @@ fn from_profile(prof: &CharacterProfile) -> FpmGeneratorInput {
         feather_nail_color: meta
             .feather_nail_color
             .unwrap_or(defaults.feather_nail_color),
+        feather_sizes: meta.feather_sizes,
     }
 }
