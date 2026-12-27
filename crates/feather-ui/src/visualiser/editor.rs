@@ -136,12 +136,11 @@ pub(super) fn render_stage_editor(
                     Pos2::new(hdr_rect.max.x, hdr_rect.max.y - 1.0),
                 );
                 ui.allocate_new_ui(egui::UiBuilder::new().max_rect(close_rect), |ui| {
-                    let close = egui::Button::new(
-                        RichText::new("✕").small().color(palette.text_muted),
-                    )
-                    .fill(Color32::TRANSPARENT)
-                    .stroke(Stroke::NONE)
-                    .min_size(Vec2::splat(20.0));
+                    let close =
+                        egui::Button::new(RichText::new("✕").small().color(palette.text_muted))
+                            .fill(Color32::TRANSPARENT)
+                            .stroke(Stroke::NONE)
+                            .min_size(Vec2::splat(20.0));
                     if ui.add(close).on_hover_text("Close").clicked() {
                         vis.selected = None;
                     }
@@ -158,8 +157,7 @@ pub(super) fn render_stage_editor(
                         let active_cat = active_view.category();
                         let sub_views = active_cat.sub_views();
                         let seg_w = 50.0_f32;
-                        let bar_w =
-                            seg_w * (CharacterViewCategory::ALL.len() as f32) + 4.0 + 6.0;
+                        let bar_w = seg_w * (CharacterViewCategory::ALL.len() as f32) + 4.0 + 6.0;
                         let row_w = if sub_views.is_empty() {
                             bar_w
                         } else {
@@ -184,16 +182,15 @@ pub(super) fn render_stage_editor(
                                             let enabled = character_supports_view(ch, default_vk);
                                             let active = active_cat == cat;
                                             let btn = egui::Button::new(
-                                                RichText::new(cat.label())
-                                                    .small()
-                                                    .strong()
-                                                    .color(if active {
+                                                RichText::new(cat.label()).small().strong().color(
+                                                    if active {
                                                         Color32::WHITE
                                                     } else if enabled {
                                                         palette.text_primary
                                                     } else {
                                                         palette.text_muted
-                                                    }),
+                                                    },
+                                                ),
                                             )
                                             .fill(if active {
                                                 palette.accent
@@ -312,7 +309,8 @@ pub(super) fn render_stage_editor(
                                 ui.add_space(6.0);
                                 let mut scale =
                                     vis.saved_char_scales.get(name).copied().unwrap_or(1.0);
-                                let mut length = (r.height_cm * scale).clamp(0.5, 1_000_000.0);
+                                let mut length =
+                                    super::measurements::scaled_length(r.height_cm, scale);
                                 edit_measurements_grid(
                                     ui,
                                     "stage_editor_saved_grid",
@@ -399,8 +397,7 @@ pub(super) fn render_stage_editor(
                 }
 
                 // Footer: reorder buttons (inputs) + Remove button (non-target items)
-                let show_reorder =
-                    matches!(sel, ItemRef::Input(_)) && vis.custom_inputs.len() > 1;
+                let show_reorder = matches!(sel, ItemRef::Input(_)) && vis.custom_inputs.len() > 1;
                 if !is_target || show_reorder {
                     ui.add_space(6.0);
                     ui.separator();

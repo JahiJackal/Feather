@@ -130,6 +130,10 @@ pub(crate) fn render_chat_bbcode_tab(
         "Show status, sign-in & sign-out messages in PM conversations (not logged)",
     );
     ui.checkbox(
+        &mut general.mark_awaiting_reply,
+        "Mark private conversations awaiting your reply (last message sent by the other person)",
+    );
+    ui.checkbox(
         &mut general.show_join_messages,
         "Show channel join/leave messages",
     );

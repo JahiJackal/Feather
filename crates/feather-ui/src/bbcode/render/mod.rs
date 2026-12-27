@@ -124,7 +124,26 @@ impl PreparedText {
         ui: &mut Ui,
         rctx: &mut BBCodeRenderCtx<'_>,
     ) -> (Option<BBCodeAction>, Option<f32>) {
-        let mut renderer = Renderer::new(rctx, false);
+        self.render_with_baseline_style(ui, rctx, false)
+    }
+
+    /// Italicized variant for Classic `/me` action messages (where the clickable sender name
+    /// sits beside the action body and aligns to its first baseline).
+    pub(crate) fn render_italic_with_baseline(
+        &self,
+        ui: &mut Ui,
+        rctx: &mut BBCodeRenderCtx<'_>,
+    ) -> (Option<BBCodeAction>, Option<f32>) {
+        self.render_with_baseline_style(ui, rctx, true)
+    }
+
+    fn render_with_baseline_style(
+        &self,
+        ui: &mut Ui,
+        rctx: &mut BBCodeRenderCtx<'_>,
+        italic: bool,
+    ) -> (Option<BBCodeAction>, Option<f32>) {
+        let mut renderer = Renderer::new(rctx, italic);
         let action = renderer.render(ui, self, None);
         (action, first_baseline(&renderer.atoms))
     }

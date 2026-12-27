@@ -4,6 +4,43 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.0] - 2026-12-27
+
+### Added
+- **Custom themes** — Edit colors with swatches or hex values and preview changes in **Settings → Theme**. The first edit creates a copy of the built-in theme. Rename or delete copies, reset individual colors, switch back to the original, or import and export themes as JSON. All characters share the theme library.
+
+  <img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.13.0/assets/changelog/v0.13.0/theme.png" width="660" alt="Theme editor with live chat preview, hex fields and color swatches">
+
+- **Profile matching** — Profile Overview now compares preferences in both directions across gender and orientation, human/anthro pairing, species, body type, dominance and submission, position, kinks, post length and age. Missing information stays unrated. Matching is on by default. **Settings → Matching** lets you choose categories, hide the summary, collapse the report or turn matching off.
+
+  <img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.13.0/assets/changelog/v0.13.0/matching.png" width="660" alt="Matching settings with nine selectable categories and complementary roles">
+
+- **Micro and Macro Visualiser references** — Added 15 silhouettes covering dust, hair, sand, rice, coins, an earbud, skyscrapers, mountains, the Moon and planets. For targets below 5 cm or at least 1 km tall, the Visualiser picks the closest reference by size ratio.
+
+  <img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.13.0/assets/changelog/v0.13.0/scale.png" width="660" alt="Two separate scales compare a dime, quarter and earbud, then the Moon, Mars and Earth">
+
+- **Awaiting Reply Marker for Private Conversations**: Added a **Chat** settings toggle (off by default). When it is on, PM sidebar cards whose last message, action or roll came from the other person show an accent reply-arrow (`↩`) badge. The badge sits on the avatar's top-left corner, or at the card's left edge when avatars are hidden. Status and sign-in events are ignored.
+
+  <img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.13.0/assets/changelog/v0.13.0/reply.png" width="310" alt="The reply arrow marks Robin’s conversation while River’s has no badge">
+
+### Changed
+- **Visualiser measurements** — Expanded the supported range to **0.01 mm–150,000 km** across profile size metadata, manual inputs, saved characters, measurement links and shared comparisons. Added millimeter and kilometer selectors and adjusted editor precision, ruler labels and stage layout for both extremes.
+- **Compare Kinks** — Matching and Compare Kinks now pair complementary roles by default. You can disable pairing in **Settings → Matching**. Both views account for inherited choices and explicit overrides. Feather caches comparisons and refreshes them when either profile, matching settings or F-List mappings change.
+- **Character tab alerts** — Inactive tabs now highlight PMs, mentions and configured highlights. Console events and ordinary channel messages counted by **Always notify** still contribute to sidebar and window totals without lighting up character tabs. Improved alert contrast on dark themes.
+- **Italic text and character names** — Chat, BBCode, profiles and dialogs now use dedicated italic and bold italic fonts. Feather looks for matching faces alongside custom fonts and bundles Noto Sans fallbacks. Character names and bold prefixes use consistent spacing with emoji and symbols.
+
+### Fixed
+- **Classic actions** — The sender of a `/me` action is now clickable and aligned with the first line of italic action text, without a trailing colon.
+- **Status confirmations** — The console reports your status or status message change once when the server confirms it, including changes sent through chat commands.
+- **Kink conflicts** — Compare Kinks now marks **Yes** or **Favorite** against **No** in red in either direction. Profile parsing also handles numeric parent links and alternate spellings of Favorite.
+- **Figure scaling** — Width and weight now follow the actual length change when a figure reaches a size limit. Saved and shared comparisons retain very small dimensions and the new reference objects.
+- **Unix activation** — Shortened the single-instance socket filename to avoid path-length failures in long temporary directories.
+
+### Development
+- Added a [developer index](https://github.com/JahiJackal/Feather/blob/v0.13.0/docs/INDEX.md), feature and platform guides, architecture decisions, and planning and troubleshooting notes. Updated contributor, agent and pull request instructions, including the Linux rebuild and release verification steps.
+- Added offline documentation checks and fixture tests to CI for local links, heading anchors and guide discoverability.
+- Split measurement parsing, theme palettes, hover-card text and several test suites into focused modules. Expanded regression coverage for matching, themes, chat, notifications, fonts and Visualiser scaling and sharing.
+
 ## [0.12.0] - 2026-12-26
 
 ### Added

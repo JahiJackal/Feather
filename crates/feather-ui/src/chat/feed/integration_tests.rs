@@ -178,9 +178,9 @@ fn cold_open_and_switch_back_settle_on_first_frame_with_pictures() {
     };
 
     let run_frame = |time: f64,
-                         sess: &ChatSession,
-                         cache: &mut FeedCache,
-                         images: &mut ImageCache|
+                     sess: &ChatSession,
+                     cache: &mut FeedCache,
+                     images: &mut ImageCache|
      -> (usize, Vec<(String, i32)>) {
         let mut passes = 0usize;
         let out = ctx.run(
@@ -377,6 +377,8 @@ fn classic_sender_aligns_with_first_message_baseline() {
             "Message [eicon]wave[/eicon]",
             "[eicon]wave[/eicon]Message",
             "Message\nAnother line [eicon]wave[/eicon]",
+            "[i]Message[/i] in italics",
+            "[i][b]Message[/b][/i] in bold italics",
         ]
         .into_iter()
         .enumerate()
@@ -469,4 +471,92 @@ fn classic_sender_aligns_with_first_message_baseline() {
         mismatches.is_empty(),
         "(font size, scale, case, offset in pixels) {mismatches:?}"
     );
+}
+
+#[test]
+fn classic_action_sender_is_clickable_and_aligned() {
+    let (ctx, _rt, _dir, mut images, sess) = make_feed_test_env();
+    let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
+    palette.apply_to_egui(&ctx, 14.0);
+    let msg = ChatMessage::new(
+        1,
+        LogMessageType::Action,
+        "Bob",
+        "waves enthusiastically.",
+        false,
+    );
+    let settings = GeneralSettings {
+        layout_mode: ChatLayoutMode::Classic,
+        font_size: 14.0,
+        ..Default::default()
+    };
+    let mut draw = |input, actions: &mut Vec<ModalAction>| {
+        ctx.run(input, |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.set_width(380.0);
+                group::render_chat_message_group(
+                    ui,
+                    &[&msg],
+                    Local::now().date_naive(),
+                    false,
+                    false,
+                    &mut Bodies::default(),
+                    &Default::default(),
+                    &sess,
+                    &settings,
+                    &palette,
+                    &mut images,
+                    &mut HashSet::new(),
+                    &mut HashSet::new(),
+                    &mut HashSet::new(),
+                    actions,
+                );
+            });
+        })
+    };
+
+    let out = draw(Default::default(), &mut vec![]);
+    let baseline = |prefix: &str| {
+        out.shapes
+            .iter()
+            .find_map(|s| {
+                let egui::Shape::Text(t) = &s.shape else {
+                    return None;
+                };
+                t.galley
+                    .text()
+                    .starts_with(prefix)
+                    .then(|| t.pos.y + t.galley.rows[0].glyphs[0].pos.y)
+            })
+            .unwrap()
+    };
+    assert!((baseline("Bob") - baseline("waves")).abs() < 0.01);
+
+    let pos = out
+        .shapes
+        .iter()
+        .find_map(|s| {
+            let egui::Shape::Text(t) = &s.shape else {
+                return None;
+            };
+            (t.galley.text() == "Bob").then(|| t.pos + t.galley.size() * 0.5)
+        })
+        .unwrap();
+    let mut actions = vec![];
+    for pressed in [true, false] {
+        let input = egui::RawInput {
+            events: vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                },
+            ],
+            ..Default::default()
+        };
+        let _ = draw(input, &mut actions);
+    }
+    assert!(matches!(actions.as_slice(), [ModalAction::OpenProfile(name)] if name == "Bob"));
 }

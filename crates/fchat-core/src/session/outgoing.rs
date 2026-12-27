@@ -90,18 +90,8 @@ impl ChatSession {
                 parse_slash_command(&raw_text, ctx, channel_id.as_deref(), partner.as_deref());
             match action {
                 ParsedCommandAction::SendProtocol(cmd) => {
-                    let status_update = match &cmd {
-                        ClientCommand::Sta { status, statusmsg } => {
-                            Some((*status, statusmsg.clone()))
-                        }
-                        _ => None,
-                    };
                     if !self.send_from_composer(conv_key, cmd) {
                         return;
-                    }
-                    if let Some((status, message)) = status_update {
-                        self.own_status = status;
-                        self.own_status_msg = message;
                     }
                     if let Some(conv) = self.conversation_mut(conv_key) {
                         conv.last_sent = raw_text;

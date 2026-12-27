@@ -11,6 +11,7 @@ mod results;
 mod session;
 mod shutdown;
 mod sync;
+mod themes;
 mod visualiser;
 
 pub(super) use results::BgResult;

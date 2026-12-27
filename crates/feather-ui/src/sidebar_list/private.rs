@@ -8,6 +8,8 @@ use fchat_core::UnreadState;
 use fchat_protocol::{Gender, Status, TypingStatus};
 use fchat_storage::{ChannelGroup, GeneralSettings};
 
+const AWAITING_BADGE_RADIUS: f32 = 8.0;
+
 pub enum PmRowEvent {
     None,
     Select,
@@ -30,6 +32,7 @@ pub fn render_pm_card(
     unread: UnreadState,
     unread_count: usize,
     typing_status: TypingStatus,
+    awaiting_reply: bool,
     general: &GeneralSettings,
     palette: &ThemePalette,
     images: &mut ImageCache,
@@ -105,7 +108,26 @@ pub fn render_pm_card(
             Some(style.fill),
             general.use_status_symbols,
         );
+        if awaiting_reply {
+            super::awaiting_reply::paint_awaiting_reply_badge(
+                ui.painter(),
+                egui::pos2(av_rect.min.x + 4.5, av_rect.min.y + 4.5),
+                AWAITING_BADGE_RADIUS,
+                palette.accent,
+                style.fill,
+            );
+        }
         text_left = av_rect.max.x + 8.0;
+    } else if awaiting_reply {
+        // Without avatars, the badge takes a slot at the left edge of the card.
+        super::awaiting_reply::paint_awaiting_reply_badge(
+            ui.painter(),
+            egui::pos2(text_left + AWAITING_BADGE_RADIUS, row_rect.center().y),
+            AWAITING_BADGE_RADIUS,
+            palette.accent,
+            style.fill,
+        );
+        text_left += AWAITING_BADGE_RADIUS * 2.0 + 6.0;
     }
 
     // Middle text block: bold gender-colored name + unread badge on top, status/typing below

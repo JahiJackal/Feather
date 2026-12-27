@@ -28,7 +28,8 @@ impl Signal {
             .truncate(false)
             .open(dir.join("launch.lock"))?;
         guard.lock()?;
-        let path = dir.join(format!("activate-{build_id}.sock"));
+        let short = &build_id[..build_id.len().min(16)];
+        let path = dir.join(format!("a-{short}.sock"));
         let sender = UnixDatagram::unbound()?;
         sender.set_nonblocking(true)?;
         match sender.send_to(&[1], &path) {
@@ -59,7 +60,15 @@ mod tests {
 
     #[test]
     fn launches_queue_by_build_id_and_recover_after_exit() {
-        let dir = tempfile::tempdir().unwrap();
+        let temp_dir = std::env::temp_dir();
+        let dir = tempfile::Builder::new()
+            .prefix("f-")
+            .tempdir_in(if cfg!(target_os = "macos") {
+                Path::new("/tmp")
+            } else {
+                &temp_dir
+            })
+            .unwrap();
         let claim = |v| Signal::claim_in(dir.path(), v).unwrap();
         let id = super::super::build_id(&b"binary one"[..]).unwrap();
         let first = claim(&id).unwrap();

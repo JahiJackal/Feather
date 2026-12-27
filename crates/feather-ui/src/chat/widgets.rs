@@ -4,7 +4,7 @@
 //! - Helper for `/me` action sender prefix formatting.
 //! - Smooth GPU-gradient typing indicator bar rendered inside the chat feed's bottom dead space.
 
-use crate::fonts::bold_font_family;
+use crate::fonts::{italic_font_family, text_family};
 use crate::theme::ThemePalette;
 use egui::epaint::{Mesh, Vertex, WHITE_UV};
 use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Ui, Vec2};
@@ -39,7 +39,6 @@ pub(super) struct CharacterName<'a> {
     display_text: &'a str,
     font_id: egui::FontId,
     color: Color32,
-    italics: bool,
     text_size: Vec2,
     baseline: f32,
 }
@@ -52,19 +51,13 @@ impl<'a> CharacterName<'a> {
         font_size: f32,
         italics: bool,
     ) -> Self {
-        let font_id = egui::FontId::new(font_size, bold_font_family());
-        let (text_size, baseline) = crate::emoji::render::single_line_metrics(
-            ui.ctx(),
-            display_text,
-            &font_id,
-            color,
-            italics,
-        );
+        let font_id = egui::FontId::new(font_size, text_family(true, italics));
+        let (text_size, baseline) =
+            crate::emoji::render::single_line_metrics(ui.ctx(), display_text, &font_id, color);
         Self {
             display_text,
             font_id,
             color,
-            italics,
             text_size,
             baseline,
         }
@@ -99,7 +92,6 @@ impl<'a> CharacterName<'a> {
             display_text,
             font_id,
             color,
-            italics,
             ..
         } = self;
         let hovered = resp.hovered();
@@ -140,7 +132,6 @@ impl<'a> CharacterName<'a> {
             display_text,
             &font_id,
             color,
-            italics,
         );
 
         if always_underline || hov_t > 0.05 {
@@ -206,9 +197,7 @@ pub fn render_typing_gradient_bar(
             TypingStatus::Paused => format!("{conv_name} has entered text"),
             TypingStatus::Clear => String::new(),
         };
-        ctx.data_mut(|d| {
-            d.insert_temp(last_label_id, (lbl, typing_state == TypingStatus::Typing))
-        });
+        ctx.data_mut(|d| d.insert_temp(last_label_id, (lbl, typing_state == TypingStatus::Typing)));
     }
 
     if fade <= 0.01 {
@@ -223,7 +212,10 @@ pub fn render_typing_gradient_bar(
     // gently feathers into the bottom of the newest message without obscuring it.
     let band_h = 38.0_f32;
     let band_rect = Rect::from_min_max(
-        Pos2::new(chat_rect.min.x, (chat_rect.max.y - band_h).max(chat_rect.min.y)),
+        Pos2::new(
+            chat_rect.min.x,
+            (chat_rect.max.y - band_h).max(chat_rect.min.y),
+        ),
         chat_rect.max,
     );
 
@@ -248,8 +240,10 @@ pub fn render_typing_gradient_bar(
 
     // Soft bottom fade in body_bg so scrolling messages stay clean behind the floating pill
     let fade_top = Color32::from_rgba_unmultiplied(body.r(), body.g(), body.b(), 0);
-    let fade_mid = Color32::from_rgba_unmultiplied(body.r(), body.g(), body.b(), (110.0 * fade) as u8);
-    let fade_bot = Color32::from_rgba_unmultiplied(body.r(), body.g(), body.b(), (215.0 * fade) as u8);
+    let fade_mid =
+        Color32::from_rgba_unmultiplied(body.r(), body.g(), body.b(), (110.0 * fade) as u8);
+    let fade_bot =
+        Color32::from_rgba_unmultiplied(body.r(), body.g(), body.b(), (215.0 * fade) as u8);
 
     // High-contrast, theme-aware pill colors that clearly separate from DefaultNavy & all themes
     let pill_fill = if palette.dark {
@@ -288,12 +282,36 @@ pub fn render_typing_gradient_bar(
             let mid_y = rect.min.y + rect.height() * 0.45;
             let mut mesh = Mesh::default();
             mesh.vertices = vec![
-                Vertex { pos: Pos2::new(rect.min.x, rect.min.y), uv: WHITE_UV, color: fade_top },
-                Vertex { pos: Pos2::new(rect.max.x, rect.min.y), uv: WHITE_UV, color: fade_top },
-                Vertex { pos: Pos2::new(rect.min.x, mid_y), uv: WHITE_UV, color: fade_mid },
-                Vertex { pos: Pos2::new(rect.max.x, mid_y), uv: WHITE_UV, color: fade_mid },
-                Vertex { pos: Pos2::new(rect.min.x, rect.max.y), uv: WHITE_UV, color: fade_bot },
-                Vertex { pos: Pos2::new(rect.max.x, rect.max.y), uv: WHITE_UV, color: fade_bot },
+                Vertex {
+                    pos: Pos2::new(rect.min.x, rect.min.y),
+                    uv: WHITE_UV,
+                    color: fade_top,
+                },
+                Vertex {
+                    pos: Pos2::new(rect.max.x, rect.min.y),
+                    uv: WHITE_UV,
+                    color: fade_top,
+                },
+                Vertex {
+                    pos: Pos2::new(rect.min.x, mid_y),
+                    uv: WHITE_UV,
+                    color: fade_mid,
+                },
+                Vertex {
+                    pos: Pos2::new(rect.max.x, mid_y),
+                    uv: WHITE_UV,
+                    color: fade_mid,
+                },
+                Vertex {
+                    pos: Pos2::new(rect.min.x, rect.max.y),
+                    uv: WHITE_UV,
+                    color: fade_bot,
+                },
+                Vertex {
+                    pos: Pos2::new(rect.max.x, rect.max.y),
+                    uv: WHITE_UV,
+                    color: fade_bot,
+                },
             ];
             mesh.indices = vec![0, 1, 2, 1, 3, 2, 2, 3, 4, 3, 5, 4];
             painter.add(egui::Shape::mesh(mesh));
@@ -303,9 +321,8 @@ pub fn render_typing_gradient_bar(
                 &label_text,
                 0.0,
                 egui::text::TextFormat {
-                    font_id: egui::FontId::proportional(12.0),
+                    font_id: egui::FontId::new(12.0, italic_font_family()),
                     color: text_col,
-                    italics: true,
                     ..Default::default()
                 },
             );

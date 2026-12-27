@@ -5,7 +5,7 @@
 
 use crate::fonts::bold_font_family;
 use crate::media::{add_avatar_image, ImageCache};
-use crate::modals::{FriendChange,ModalAction};
+use crate::modals::{FriendChange, ModalAction};
 use crate::theme::ThemePalette;
 use chrono::{DateTime, Local};
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
@@ -453,7 +453,7 @@ pub fn render_friend_modal(
                                         "None of your characters are friends with {} yet.",
                                         state.target_name
                                     ))
-                                    .italics()
+                                    .family(crate::fonts::italic_font_family())
                                     .color(palette.text_muted),
                                 );
                             }
@@ -479,7 +479,7 @@ pub fn render_friend_modal(
                                 "All of your characters are already friends or have a pending request with this user.",
                             )
                             .small()
-                            .italics()
+                            .family(crate::fonts::italic_font_family())
                             .color(palette.text_muted),
                         );
                     } else {

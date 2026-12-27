@@ -83,7 +83,7 @@ impl ProfileView<'_> {
                                         ui.label(
                                             RichText::new(&prof.custom_title)
                                                 .small()
-                                                .italics()
+                                                .family(crate::fonts::italic_font_family())
                                                 .color(palette.text_muted),
                                         );
                                     }

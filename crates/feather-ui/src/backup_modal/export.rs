@@ -132,7 +132,7 @@ pub(super) fn render_export_tab(
                 ui.label(
                     RichText::new("No local character data found yet.")
                         .small()
-                        .italics()
+                        .family(crate::fonts::italic_font_family())
                         .color(palette.text_muted),
                 );
             }

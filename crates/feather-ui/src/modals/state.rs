@@ -13,6 +13,7 @@ pub struct ModalStates {
     pub character: CharacterDialogs,
     // Settings
     pub settings_tab: usize,
+    pub theme_editor: crate::settings::theme::ThemeEditor,
     pub hl_words_buf: String,
     pub hl_users_buf: String,
     pub disallowed_tags_buf: String,

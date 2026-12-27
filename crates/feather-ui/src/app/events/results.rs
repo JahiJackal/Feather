@@ -62,6 +62,8 @@ pub(in crate::app) enum BgResult {
     PickedBackupFile(PathBuf),
     PickedLogDir(PathBuf),
     PickedFontFile(PathBuf),
+    ThemeImported(Option<Result<fchat_storage::CustomTheme, String>>),
+    ThemeExported(Option<Result<String, String>>),
     UploaderImported(Result<fchat_storage::ShareXUploaderConfig, String>),
     ImportedSpellcheckDict(Result<fchat_storage::SpellcheckLanguage, String>),
     BackupInventoryLoaded {
@@ -179,6 +181,11 @@ impl FeatherApp {
                 BgResult::PickedFontFile(path) => {
                     self.general.custom_font_path = Some(path);
                 }
+                BgResult::ThemeImported(result) => {
+                    self.modals.theme_editor.imported(&mut self.general, result);
+                    ctx.request_repaint();
+                }
+                BgResult::ThemeExported(result) => self.modals.theme_editor.finished(result),
                 BgResult::UploaderImported(result) => self.uploader_imported(result),
                 BgResult::ImportedSpellcheckDict(res) => self.imported_spellcheck_dict(ctx, res),
                 BgResult::BackupInventoryLoaded {

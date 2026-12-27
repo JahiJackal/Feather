@@ -1,3 +1,4 @@
+use super::references::{RefCategory, REF_OBJECTS};
 use super::stage::VisualizeMode;
 
 use super::{TargetShape, VisualizeState};
@@ -43,7 +44,24 @@ impl VisualizeState {
 
     fn apply_smart_length_defaults(&mut self) {
         let cm = self.target_cm;
-        if cm < 42.0 {
+        if cm < 5.0 || cm >= 100_000.0 {
+            let category = if cm < 5.0 {
+                self.target_shape = TargetShape::Cylinder;
+                RefCategory::Micro
+            } else {
+                self.target_shape = TargetShape::Male;
+                RefCategory::Macro
+            };
+            // Match by ratio so a default reference cannot dwarf a microscopic target.
+            let distance = |height: f64| (height / cm).max(cm / height);
+            if let Some(nearest) = REF_OBJECTS
+                .iter()
+                .filter(|spec| spec.category == category)
+                .min_by(|a, b| distance(a.height_cm).total_cmp(&distance(b.height_cm)))
+            {
+                self.selected_refs.insert(nearest.kind);
+            }
+        } else if cm < 42.0 {
             self.target_shape = TargetShape::Cylinder;
             self.selected_refs.insert("soda_can");
             self.selected_refs.insert("soda_bottle_500");

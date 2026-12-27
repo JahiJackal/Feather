@@ -59,7 +59,7 @@ pub(super) fn show_recent_conversations(
                         if filtered.is_empty() {
                             ui.label(
                                 RichText::new("No recent private conversations yet.")
-                                    .italics()
+                                    .family(crate::fonts::italic_font_family())
                                     .color(palette.text_muted),
                             );
                         } else {
@@ -197,7 +197,7 @@ pub(super) fn show_recent_conversations(
                         if filtered.is_empty() {
                             ui.label(
                                 RichText::new("No recent channels yet.")
-                                    .italics()
+                                    .family(crate::fonts::italic_font_family())
                                     .color(palette.text_muted),
                             );
                         } else {

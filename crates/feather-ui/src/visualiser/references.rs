@@ -38,14 +38,18 @@ impl TargetShape {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RefCategory {
+    Micro,
     Small,
     PeopleAndEveryday,
     Buildings,
+    Macro,
 }
 
 impl RefCategory {
     fn from_manifest(s: &str) -> Self {
         match s {
+            "micro" => Self::Micro,
+            "macro" => Self::Macro,
             "small" => Self::Small,
             "buildings" => Self::Buildings,
             _ => Self::PeopleAndEveryday,
@@ -165,5 +169,31 @@ pub fn infer_profile_shape(
         Some(human_shape)
     } else {
         Some(TargetShape::Cylinder)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn micro_and_macro_references_have_visible_artwork_at_the_declared_size() {
+        for spec in REF_OBJECTS
+            .iter()
+            .filter(|r| matches!(r.category, RefCategory::Micro | RefCategory::Macro))
+        {
+            let def = ref_object_svg(spec.kind);
+            let image = svg_silhouettes::rasterize_svg_silhouette(
+                def.svg_xml,
+                def.vb_w,
+                def.vb_h,
+                96,
+                egui::Color32::WHITE,
+            );
+            let mut rows = image.pixels.chunks_exact(image.width());
+            for row in [rows.next().unwrap(), rows.next_back().unwrap()] {
+                assert!(row.iter().any(|pixel| pixel.a() > 0), "{}", spec.kind);
+            }
+        }
     }
 }

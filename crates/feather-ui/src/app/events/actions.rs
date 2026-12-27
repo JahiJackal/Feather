@@ -136,6 +136,8 @@ impl FeatherApp {
                         BgResult::PickedFontFile,
                     );
                 }
+                ModalAction::ImportTheme => self.import_theme(),
+                ModalAction::ExportTheme => self.export_theme(),
                 ModalAction::PickSxcuFile => self.pick_uploader(),
                 ModalAction::PickSpellcheckDict => self.pick_spellcheck_dict(),
                 ModalAction::TestImageUploader(provider_override) => {

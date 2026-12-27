@@ -30,7 +30,22 @@
     { "key": "milk_jug", "vb_w": 180.0, "vb_h": 240.0 },
     { "key": "barrel", "vb_w": 160.0, "vb_h": 220.0 },
     { "key": "olympic_pool", "vb_w": 260.0, "vb_h": 130.0 },
-    { "key": "ocean", "vb_w": 260.0, "vb_h": 130.0 }
+    { "key": "ocean", "vb_w": 260.0, "vb_h": 130.0 },
+    { "key": "dust", "vb_w": 108, "vb_h": 100 },
+    { "key": "hair", "vb_w": 100, "vb_h": 100 },
+    { "key": "sand", "vb_w": 120, "vb_h": 100 },
+    { "key": "rice", "vb_w": 33, "vb_h": 100 },
+    { "key": "dime", "vb_w": 200, "vb_h": 200 },
+    { "key": "quarter", "vb_w": 200, "vb_h": 200 },
+    { "key": "earbud", "vb_w": 218, "vb_h": 309 },
+    { "key": "taipei_101", "vb_w": 60, "vb_h": 300 },
+    { "key": "shanghai_tower", "vb_w": 58, "vb_h": 300 },
+    { "key": "fuji", "vb_w": 420, "vb_h": 120 },
+    { "key": "everest", "vb_w": 300, "vb_h": 150 },
+    { "key": "moon", "vb_w": 200, "vb_h": 200 },
+    { "key": "mars", "vb_w": 200, "vb_h": 200 },
+    { "key": "earth", "vb_w": 200, "vb_h": 200 },
+    { "key": "jupiter", "vb_w": 200, "vb_h": 200 }
   ],
   "references": [
     {
@@ -203,6 +218,126 @@
       "height_cm": 82800.0,
       "weight_kg": 500000000.0,
       "category": "buildings"
+    },
+    {
+      "id": 21,
+      "key": "dust",
+      "name": "Dust particle",
+      "height_cm": 0.001,
+      "weight_kg": 0.0,
+      "category": "micro"
+    },
+    {
+      "id": 22,
+      "key": "hair",
+      "name": "Hair (diameter)",
+      "height_cm": 0.007,
+      "weight_kg": 0.0,
+      "category": "micro"
+    },
+    {
+      "id": 23,
+      "key": "sand",
+      "name": "Sand grain",
+      "height_cm": 0.05,
+      "weight_kg": 0.0,
+      "category": "micro"
+    },
+    {
+      "id": 24,
+      "key": "rice",
+      "name": "Rice grain",
+      "height_cm": 0.7,
+      "weight_kg": 0.0,
+      "category": "micro"
+    },
+    {
+      "id": 25,
+      "key": "dime",
+      "name": "US dime",
+      "height_cm": 1.791,
+      "weight_kg": 0.002268,
+      "category": "micro"
+    },
+    {
+      "id": 26,
+      "key": "quarter",
+      "name": "US quarter",
+      "height_cm": 2.426,
+      "weight_kg": 0.00567,
+      "category": "micro"
+    },
+    {
+      "id": 27,
+      "key": "earbud",
+      "name": "Wireless earbud",
+      "height_cm": 3.09,
+      "weight_kg": 0.0053,
+      "category": "micro"
+    },
+    {
+      "id": 28,
+      "key": "taipei_101",
+      "name": "Taipei 101",
+      "height_cm": 50800.0,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 29,
+      "key": "shanghai_tower",
+      "name": "Shanghai Tower",
+      "height_cm": 63200.0,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 30,
+      "key": "fuji",
+      "name": "Mt Fuji (elevation)",
+      "height_cm": 377600.0,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 31,
+      "key": "everest",
+      "name": "Everest (elevation)",
+      "height_cm": 884886.0,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 32,
+      "key": "moon",
+      "name": "Moon (diameter)",
+      "height_cm": 347500000.0,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 33,
+      "key": "mars",
+      "name": "Mars (diameter)",
+      "height_cm": 679200000.0,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 34,
+      "key": "earth",
+      "name": "Earth (diameter)",
+      "height_cm": 1275600000.0,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 35,
+      "key": "jupiter",
+      "name": "Jupiter (diameter)",
+      "height_cm": 14298400000.0,
+      "weight_kg": 0.0,
+      "category": "macro"
     }
   ]
 }

@@ -84,6 +84,7 @@ pub struct Conversation {
     pub last_sent: String,
     pub unread: UnreadState,
     pub unread_count: usize,
+    pub(crate) unread_mentions: usize,
     pub last_read_id: Option<u64>,
     pub typing_status: TypingStatus,
     pub own_typing_status: TypingStatus,
@@ -101,7 +102,13 @@ pub struct Conversation {
 
 impl Conversation {
     pub fn console() -> Self {
-        Self::new(CONSOLE_KEY, "Console", ConversationKind::Console, None, None)
+        Self::new(
+            CONSOLE_KEY,
+            "Console",
+            ConversationKind::Console,
+            None,
+            None,
+        )
     }
 
     pub fn channel(id: impl Into<String>, title: impl Into<String>, mode: ChannelMode) -> Self {
@@ -142,6 +149,7 @@ impl Conversation {
             last_sent: String::new(),
             unread: UnreadState::None,
             unread_count: 0,
+            unread_mentions: 0,
             last_read_id: None,
             typing_status: TypingStatus::Clear,
             own_typing_status: TypingStatus::Clear,
@@ -187,27 +195,43 @@ impl Conversation {
     pub fn push_message(&mut self, msg: ChatMessage) {
         self.last_activity = msg.time;
         match self.kind {
-            ConversationKind::Channel => {
-                match msg.msg_type {
-                    LogMessageType::Ad => {
-                        push_capped(&mut self.ad_messages, msg.clone());
-                        push_capped(&mut self.both_messages, msg);
-                    }
-                    LogMessageType::Warn | LogMessageType::Event => {
-                        push_capped(&mut self.chat_messages, msg.clone());
-                        push_capped(&mut self.ad_messages, msg.clone());
-                        push_capped(&mut self.both_messages, msg);
-                    }
-                    _ => {
-                        push_capped(&mut self.chat_messages, msg.clone());
-                        push_capped(&mut self.both_messages, msg);
-                    }
+            ConversationKind::Channel => match msg.msg_type {
+                LogMessageType::Ad => {
+                    push_capped(&mut self.ad_messages, msg.clone());
+                    push_capped(&mut self.both_messages, msg);
                 }
-            }
+                LogMessageType::Warn | LogMessageType::Event => {
+                    push_capped(&mut self.chat_messages, msg.clone());
+                    push_capped(&mut self.ad_messages, msg.clone());
+                    push_capped(&mut self.both_messages, msg);
+                }
+                _ => {
+                    push_capped(&mut self.chat_messages, msg.clone());
+                    push_capped(&mut self.both_messages, msg);
+                }
+            },
             _ => {
                 push_capped(&mut self.both_messages, msg);
             }
         }
+    }
+
+    /// For PMs: whether the latest chat line came from the partner, so the user still owes a reply.
+    /// Status, warning and broadcast events are skipped. Rolls count like regular messages.
+    pub fn awaiting_reply(&self) -> bool {
+        if self.kind != ConversationKind::Private {
+            return false;
+        }
+        self.both_messages
+            .iter()
+            .rev()
+            .find(|m| {
+                matches!(
+                    m.msg_type,
+                    LogMessageType::Message | LogMessageType::Action | LogMessageType::Roll
+                )
+            })
+            .is_some_and(|m| !m.is_own)
     }
 
     pub fn clear(&mut self) {
@@ -219,11 +243,18 @@ impl Conversation {
     pub fn mark_read(&mut self) {
         self.unread = UnreadState::None;
         self.unread_count = 0;
+        self.unread_mentions = 0;
         self.last_read_id = self.both_messages.back().map(|m| m.id);
     }
 
     pub fn mark_unread(&mut self, mention: bool) {
-        if mention {
+        self.mark_activity(mention, mention);
+    }
+
+    // "Notify always" raises the sidebar count without creating a mention.
+    pub(crate) fn mark_activity(&mut self, notify: bool, mention: bool) {
+        if notify {
+            self.unread_mentions += usize::from(mention);
             self.unread = UnreadState::Mention;
             self.unread_count += 1;
         } else if self.unread == UnreadState::None {
@@ -252,7 +283,10 @@ pub fn matches_highlight_words(text: &str, words: &[String]) -> bool {
     if non_empty.is_empty() {
         return false;
     }
-    let pattern = format!(r"(?i)(?:^|[^\p{{L}}\p{{N}}_])(?:{})(?:$|[^\p{{L}}\p{{N}}_])", non_empty.join("|"));
+    let pattern = format!(
+        r"(?i)(?:^|[^\p{{L}}\p{{N}}_])(?:{})(?:$|[^\p{{L}}\p{{N}}_])",
+        non_empty.join("|")
+    );
     Regex::new(&pattern)
         .map(|re| re.is_match(text))
         .unwrap_or(false)
@@ -268,6 +302,62 @@ mod tests {
         assert!(matches_highlight_words("Hey Alice, how are you?", &words));
         assert!(matches_highlight_words("A big DRAGON!", &words));
         assert!(!matches_highlight_words("Malice is not a match", &words));
+    }
+
+    #[test]
+    fn awaiting_reply_tracks_last_chat_line_in_pms() {
+        let mut pm = Conversation::private("Alice");
+        assert!(!pm.awaiting_reply(), "empty PM");
+
+        pm.push_message(ChatMessage::new(
+            1,
+            LogMessageType::Message,
+            "Alice",
+            "hi",
+            false,
+        ));
+        assert!(pm.awaiting_reply());
+
+        // Status events do not count as a reply or as a new partner message.
+        pm.push_message(ChatMessage::new(
+            2,
+            LogMessageType::Event,
+            "",
+            "Alice is away",
+            false,
+        ));
+        assert!(pm.awaiting_reply());
+
+        pm.push_message(ChatMessage::new(
+            3,
+            LogMessageType::Action,
+            "Me",
+            "waves",
+            true,
+        ));
+        assert!(!pm.awaiting_reply());
+
+        pm.push_message(ChatMessage::new(
+            4,
+            LogMessageType::Roll,
+            "Alice",
+            "rolls 6",
+            false,
+        ));
+        assert!(pm.awaiting_reply());
+    }
+
+    #[test]
+    fn awaiting_reply_ignores_channels() {
+        let mut ch = Conversation::channel("Frontpage", "Frontpage", ChannelMode::Both);
+        ch.push_message(ChatMessage::new(
+            1,
+            LogMessageType::Message,
+            "Alice",
+            "hi",
+            false,
+        ));
+        assert!(!ch.awaiting_reply());
     }
 
     #[test]

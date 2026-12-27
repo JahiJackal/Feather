@@ -78,7 +78,7 @@ pub struct FeatherApp {
     bg_rx: mpsc::UnboundedReceiver<BgResult>,
     egui_ctx: egui::Context,
     auto_login_triggered: bool,
-    last_theme: Option<(fchat_storage::ThemeKind, u32)>,
+    last_theme: Option<(ThemePalette, u32)>,
     last_font_path: Option<Option<PathBuf>>,
     ime_preedit_active: bool,
     last_auto_backup_check: Instant,
@@ -153,8 +153,9 @@ impl FeatherApp {
                 Some(e)
             }
         };
-        let init_theme_key = (general.theme, (general.font_size * 10.0) as u32);
-        ThemePalette::for_theme(general.theme).apply_to_egui(ctx, general.font_size);
+        let palette = ThemePalette::for_settings(&general);
+        let init_theme_key = (palette, (general.font_size * 10.0) as u32);
+        palette.apply_to_egui(ctx, general.font_size);
         let init_font_path = general.custom_font_path.clone();
 
         let (cached_eicon_as_of, cached_eicons) =

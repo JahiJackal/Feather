@@ -40,7 +40,7 @@ impl ProfileView<'_> {
         if grouped.is_empty() {
             ui.label(
                 RichText::new("No profile info fields set.")
-                    .italics()
+                    .family(crate::fonts::italic_font_family())
                     .color(palette.text_muted),
             );
         } else {

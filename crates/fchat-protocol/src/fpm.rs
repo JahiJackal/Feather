@@ -125,7 +125,10 @@ fn trim_fpm_ws(s: &str) -> &str {
 }
 
 fn is_valid_fpm_key(key: &str) -> bool {
-    !key.is_empty() && key.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
 }
 
 /// Decode ONLY the 4 FPM reserved escapes (`%25`, `%3B`, `%5D`, `%5B`, case-insensitive, single pass).
@@ -296,105 +299,16 @@ pub fn validate_fpm_volume_value(decoded: &str) -> Result<String, String> {
         "pool" | "pools" | "olympicpool" | "olympicpools" => "pools",
         "lake" | "lakes" => "lakes",
         "ocean" | "oceans" => "oceans",
-        "" => return Err("Missing volume unit (e.g. ml, L, tsp, cups, gal, barrels, pools)".into()),
+        "" => {
+            return Err("Missing volume unit (e.g. ml, L, tsp, cups, gal, barrels, pools)".into())
+        }
         _ => return Err(format!("Unsupported volume unit '{unit}'")),
     };
     Ok(format!("{}{canonical_unit}", &low[..i]))
 }
 
-/// Validate a Feather length value (`featherfootlen`), supporting inches (`in`, `"`),
-/// centimeters (`cm`), millimeters (`mm`), meters (`m`), or feet (`ft`).
-/// Returns `(canonical_string, length_in_cm)`.
-pub fn validate_fpm_length_value(decoded: &str) -> Result<(String, f64), String> {
-    let trimmed = decoded.trim();
-    if trimmed.is_empty() || trimmed.len() > 32 {
-        return Err("Expected a length + unit (e.g. 28cm, 11.5in, 0.3m)".into());
-    }
-    let normalized = trimmed.replace(',', ".");
-    let low = normalized.to_ascii_lowercase();
-    let bytes = low.as_bytes();
-    let mut i = 0usize;
-    let mut seen_dot = false;
-    while i < bytes.len() {
-        if bytes[i].is_ascii_digit() {
-            i += 1;
-        } else if bytes[i] == b'.' && !seen_dot {
-            seen_dot = true;
-            i += 1;
-        } else {
-            break;
-        }
-    }
-    if i == 0 {
-        return Err("Expected a positive number + unit (e.g. 28cm, 11.5in, 0.3m)".into());
-    }
-    let num_str = &low[..i];
-    let num: f64 = num_str
-        .parse()
-        .map_err(|_| "Invalid numeric length".to_string())?;
-    if !num.is_finite() || num <= 0.0 {
-        return Err("Length must be greater than zero".into());
-    }
-    let unit = low[i..].trim();
-    let (canonical_unit, factor_cm) = match unit {
-        "in" | "inch" | "inches" | "\"" | "″" => ("in", 2.54),
-        "cm" | "centimeter" | "centimeters" | "centimetre" | "centimetres" => ("cm", 1.0),
-        "mm" | "millimeter" | "millimeters" | "millimetre" | "millimetres" => ("mm", 0.1),
-        "m" | "meter" | "meters" | "metre" | "metres" => ("m", 100.0),
-        "km" | "kilometer" | "kilometers" | "kilometre" | "kilometres" => ("km", 100_000.0),
-        "ft" | "foot" | "feet" | "'" | "′" => ("ft", 30.48),
-        "" => return Err("Missing length unit (use in, cm, m, ft, or km — e.g. 11.5in, 28cm, 0.3m)".into()),
-        _ => return Err(format!("Unsupported length unit '{unit}' (use in, cm, m, ft, or km)")),
-    };
-    let cm = num * factor_cm;
-    if !cm.is_finite() || cm < 0.5 || cm > 1_000_000.0 {
-        return Err("Length is out of supported range (0.5 cm – 10 km)".into());
-    }
-    Ok((format!("{num_str}{canonical_unit}"), cm))
-}
-
-/// Parse a validated FPM length string (`28cm`, `11.5in`, `0.3m`, `5'10"`, etc.) into centimeters.
-pub fn parse_fpm_length_cm(val: &str) -> Option<f64> {
-    validate_fpm_size_height_value(val).ok().map(|(_, cm)| cm)
-}
-
-/// Validate a height string for `feathersizes`, supporting both compound feet+inches
-/// (`5'10"`, `5'10`, `6'2.5"`) and all standard `validate_fpm_length_value` units
-/// (`cm`, `mm`, `m`, `km`, `in`, `ft`).
-pub fn validate_fpm_size_height_value(decoded: &str) -> Result<(String, f64), String> {
-    let trimmed = decoded.trim();
-    if trimmed.is_empty() || trimmed.len() > 32 {
-        return Err("Expected a height + unit (e.g. 170cm, 5'10\", 10m, 50ft)".into());
-    }
-    // Check compound feet + inches (e.g. 5'10" or 5'10 or 5′10″).
-    if let Some((ft_raw, in_raw)) = trimmed.split_once('\'').or_else(|| trimmed.split_once('′')) {
-        let in_clean = in_raw
-            .trim()
-            .trim_end_matches(['"', '″'])
-            .trim();
-        if !in_clean.is_empty() {
-            let ft: f64 = ft_raw
-                .trim()
-                .replace(',', ".")
-                .parse()
-                .map_err(|_| "Invalid feet value (e.g. 5'10\")".to_string())?;
-            let inches: f64 = in_clean
-                .replace(',', ".")
-                .parse()
-                .map_err(|_| "Invalid inches value (e.g. 5'10\")".to_string())?;
-            if !ft.is_finite() || !inches.is_finite() || ft < 0.0 || inches < 0.0 || inches >= 12.0
-            {
-                return Err("Feet must be ≥ 0 and inches must be between 0 and 12".into());
-            }
-            let cm = (ft * 12.0 + inches) * 2.54;
-            if cm < 0.5 || cm > 1_000_000.0 {
-                return Err("Height is out of supported range (0.5 cm – 10 km)".into());
-            }
-            return Ok((format!("{}'{}\"", ft_raw.trim(), in_clean), cm));
-        }
-    }
-    validate_fpm_length_value(trimmed)
-}
+mod length;
+pub use length::*;
 
 /// Validate a single named size preset (`name` + `height`).
 pub fn validate_fpm_size_preset(name: &str, height: &str) -> Result<(FpmSizePreset, f64), String> {
@@ -497,7 +411,11 @@ pub fn validate_fpm_rgb_value(decoded: &str) -> Result<[u8; 3], String> {
                     .map_err(|_| "Invalid hex RGB color (expected #rrggbb)".to_string())?;
                 Ok((v << 4) | v)
             };
-            Ok([expand(&hex[0..1])?, expand(&hex[1..2])?, expand(&hex[2..3])?])
+            Ok([
+                expand(&hex[0..1])?,
+                expand(&hex[1..2])?,
+                expand(&hex[2..3])?,
+            ])
         }
         _ => Err("Expected hex #rrggbb (e.g. #e7b090) or r,g,b (0–255)".into()),
     }
@@ -512,7 +430,11 @@ fn parse_rgb_csv(s: &str) -> Result<[u8; 3], String> {
         p.parse::<u8>()
             .map_err(|_| format!("Invalid RGB channel '{p}' (must be 0–255)"))
     };
-    Ok([parse_ch(parts[0])?, parse_ch(parts[1])?, parse_ch(parts[2])?])
+    Ok([
+        parse_ch(parts[0])?,
+        parse_ch(parts[1])?,
+        parse_ch(parts[2])?,
+    ])
 }
 
 /// Basic syntactic validation of an IANA timezone name (e.g. `America/New_York`, `UTC`, `Etc/GMT+5`).
@@ -1040,7 +962,10 @@ mod tests {
     fn escaping_roundtrip_preserves_percent20_and_decodes_four_reserved() {
         let orig = "iili.io/weird;path%20name[1].png?size=full&x=%3B";
         let enc = encode_fpm_value(orig);
-        assert_eq!(enc, "iili.io/weird%3Bpath%20name%5B1%5D.png?size=full&x=%253B");
+        assert_eq!(
+            enc,
+            "iili.io/weird%3Bpath%20name%5B1%5D.png?size=full&x=%253B"
+        );
         assert_eq!(decode_fpm_value(&enc), orig);
     }
 
@@ -1125,10 +1050,17 @@ mod tests {
         assert_eq!(parsed.feather_sizes.len(), 3);
         assert_eq!(parsed.feather_sizes[0].name, "Normal size");
         assert_eq!(parsed.feather_sizes[0].height, "5'10\"");
-        assert!((parse_fpm_length_cm(&parsed.feather_sizes[0].height).unwrap() - 177.8).abs() < 0.01);
+        assert!(
+            (parse_fpm_length_cm(&parsed.feather_sizes[0].height).unwrap() - 177.8).abs() < 0.01
+        );
         assert_eq!(parsed.feather_sizes[1].name, "Giant Size");
-        assert!((parse_fpm_length_cm(&parsed.feather_sizes[1].height).unwrap() - 1000.0).abs() < 0.01);
+        assert!(
+            (parse_fpm_length_cm(&parsed.feather_sizes[1].height).unwrap() - 1000.0).abs() < 0.01
+        );
         assert_eq!(parsed.feather_sizes[2].name, "Even bigger giant size");
-        assert!((parse_fpm_length_cm(&parsed.feather_sizes[2].height).unwrap() - 100_000.0).abs() < 0.01);
+        assert!(
+            (parse_fpm_length_cm(&parsed.feather_sizes[2].height).unwrap() - 100_000.0).abs()
+                < 0.01
+        );
     }
 }

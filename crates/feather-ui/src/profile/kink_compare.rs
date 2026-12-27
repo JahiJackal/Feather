@@ -7,7 +7,7 @@ use egui::Color32;
 pub(crate) enum KinkCompare {
     BothFave,
     IWantTheyNo,
-    TheyFaveINo,
+    TheyWantINo,
 }
 
 /// Compare the viewer's own choice (`my`) against the profile's choice (`theirs`).
@@ -18,7 +18,7 @@ pub(crate) fn compare_kink_choice(my: Option<&str>, theirs: &str) -> Option<Kink
     match (mine, theirs) {
         ("fave", "fave") => Some(KinkCompare::BothFave),
         ("fave", "no") | ("yes", "no") => Some(KinkCompare::IWantTheyNo),
-        ("no", "fave") => Some(KinkCompare::TheyFaveINo),
+        ("no", "fave" | "yes") => Some(KinkCompare::TheyWantINo),
         _ => None,
     }
 }
@@ -26,7 +26,7 @@ pub(crate) fn compare_kink_choice(my: Option<&str>, theirs: &str) -> Option<Kink
 pub(crate) fn kink_compare_color(cmp: KinkCompare, palette: &ThemePalette) -> Color32 {
     match cmp {
         KinkCompare::BothFave => palette.success,
-        KinkCompare::IWantTheyNo | KinkCompare::TheyFaveINo => palette.danger,
+        KinkCompare::IWantTheyNo | KinkCompare::TheyWantINo => palette.danger,
     }
 }
 
@@ -55,10 +55,14 @@ mod tests {
     }
 
     #[test]
-    fn their_fave_vs_my_no_is_red() {
+    fn their_wants_vs_my_no_are_red() {
+        assert_eq!(
+            compare_kink_choice(Some("no"), "yes"),
+            Some(KinkCompare::TheyWantINo)
+        );
         assert_eq!(
             compare_kink_choice(Some("no"), "fave"),
-            Some(KinkCompare::TheyFaveINo)
+            Some(KinkCompare::TheyWantINo)
         );
     }
 

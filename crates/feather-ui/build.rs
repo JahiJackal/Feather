@@ -63,11 +63,7 @@ fn parse_viewbox_wh(svg: &str) -> Option<(f32, f32)> {
 }
 
 fn find_msvc_rc() -> Option<PathBuf> {
-    if Command::new("rc.exe")
-        .arg("/?")
-        .output()
-        .is_ok()
-    {
+    if Command::new("rc.exe").arg("/?").output().is_ok() {
         return Some(PathBuf::from("rc.exe"));
     }
     let kits_root = Path::new(r"C:\Program Files (x86)\Windows Kits\10\bin");
@@ -101,13 +97,13 @@ fn embed_windows_icon(manifest_dir: &str, out_dir: &str) {
     let ico_rc = ico_str.replace('\\', "/");
 
     let rc_path = Path::new(out_dir).join("feather_icon.rc");
-    fs::write(&rc_path, format!("1 ICON \"{ico_rc}\"\n"))
-        .expect("failed to write feather_icon.rc");
+    fs::write(&rc_path, format!("1 ICON \"{ico_rc}\"\n")).expect("failed to write feather_icon.rc");
 
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     if target_env == "msvc" {
-        let rc = find_msvc_rc()
-            .expect("rc.exe not found in PATH or Windows Kits 10 SDK (needed to embed Windows icon)");
+        let rc = find_msvc_rc().expect(
+            "rc.exe not found in PATH or Windows Kits 10 SDK (needed to embed Windows icon)",
+        );
         let res_path = Path::new(out_dir).join("feather_icon.res");
         let status = Command::new(&rc)
             .arg("/nologo")
@@ -130,7 +126,10 @@ fn embed_windows_icon(manifest_dir: &str, out_dir: &str) {
             .arg(&obj_path)
             .status()
             .unwrap_or_else(|e| panic!("failed to run {windres}: {e}"));
-        assert!(status.success(), "{windres} failed to compile feather_icon.rc");
+        assert!(
+            status.success(),
+            "{windres} failed to compile feather_icon.rc"
+        );
         println!("cargo:rustc-link-arg-bin=feather={}", obj_path.display());
     }
 }
@@ -252,9 +251,9 @@ fn main() {
         assert!(
             matches!(
                 r.category.as_str(),
-                "small" | "people_and_everyday" | "buildings"
+                "micro" | "small" | "people_and_everyday" | "buildings" | "macro"
             ),
-            "reference '{}' has unknown category '{}' (expected small, people_and_everyday, or buildings)",
+            "reference '{}' has unknown category '{}' (expected micro, small, people_and_everyday, buildings, or macro)",
             r.key,
             r.category
         );

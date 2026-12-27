@@ -1,3 +1,4 @@
+pub use super::remote::RemoteImageState;
 use crate::profile::measurements::{ProfileCompareContext, ProfileCompareMode as Mode};
 use crate::visualiser::{
     capture::ShareCapturePhase,
@@ -8,7 +9,6 @@ use crate::visualiser::{
     ui_options::StageUiOptions,
     volume::{format_short_volume_metric, CumshotTier, VolumeAmount, VolumeStageEntry},
 };
-pub use super::remote::RemoteImageState;
 use fchat_storage::SavedVisualiserCharacter;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::Receiver;
@@ -22,72 +22,7 @@ pub(crate) enum ItemRef {
     Builtin(RefObjectKind),
 }
 
-/// Display/editing unit selected in the floating figure editor card.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum EditorLengthUnit {
-    #[default]
-    Cm,
-    M,
-    Ft,
-    In,
-}
-
-impl EditorLengthUnit {
-    pub const ALL: &'static [Self] = &[Self::Cm, Self::M, Self::Ft, Self::In];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Cm => "cm",
-            Self::M => "m",
-            Self::Ft => "ft",
-            Self::In => "in",
-        }
-    }
-
-    pub fn is_imperial(self) -> bool {
-        matches!(self, Self::Ft | Self::In)
-    }
-
-    pub fn from_cm(self, cm: f64) -> f64 {
-        match self {
-            Self::Cm => cm,
-            Self::M => cm / 100.0,
-            Self::Ft => cm / 30.48,
-            Self::In => cm / 2.54,
-        }
-    }
-
-    pub fn to_cm(self, value: f64) -> f64 {
-        match self {
-            Self::Cm => value,
-            Self::M => value * 100.0,
-            Self::Ft => value * 30.48,
-            Self::In => value * 2.54,
-        }
-    }
-
-    pub fn speed(self, length_label: bool) -> f64 {
-        match (self, length_label) {
-            (Self::Cm, true) => 0.1,
-            (Self::Cm, false) => 1.0,
-            (Self::M, true) => 0.005,
-            (Self::M, false) => 0.01,
-            (Self::Ft, true) => 0.01,
-            (Self::Ft, false) => 0.05,
-            (Self::In, true) => 0.1,
-            (Self::In, false) => 0.5,
-        }
-    }
-
-    pub fn max_decimals(self) -> usize {
-        match self {
-            Self::Cm => 1,
-            Self::M => 3,
-            Self::Ft => 2,
-            Self::In => 2,
-        }
-    }
-}
+use super::measurements::LengthUnit;
 
 pub struct VisualizeState {
     pub label: String,
@@ -135,7 +70,7 @@ pub struct VisualizeState {
     /// Per-saved-character linear scale multiplier preserved across Person / Foot / Penis views.
     pub saved_char_scales: HashMap<String, f64>,
     /// Selected measurement unit in the floating figure editor card.
-    pub editor_unit: EditorLengthUnit,
+    pub editor_unit: LengthUnit,
     /// Ad-hoc comparison inputs added via the collapsible "Add Input" sidebar menu.
     pub custom_inputs: Vec<CustomStageInput>,
     pub new_input_draft: NewInputDraft,
@@ -194,7 +129,7 @@ impl Default for VisualizeState {
             saved_char_models: HashSet::new(),
             saved_char_views: HashMap::new(),
             saved_char_scales: HashMap::new(),
-            editor_unit: EditorLengthUnit::Cm,
+            editor_unit: LengthUnit::Cm,
             custom_inputs: Vec::new(),
             new_input_draft: NewInputDraft::default(),
             profile_compare: None,
@@ -234,10 +169,10 @@ impl VisualizeState {
         };
         self.label = label;
         self.subject = subject.filter(|s| !s.trim().is_empty());
-        self.target_cm = cm.max(0.5);
+        self.target_cm = cm.clamp(super::measurements::MIN_CM, super::measurements::MAX_CM);
         self.target_base_cm = self.target_cm;
         self.target_scale = 1.0;
-        self.target_width_cm = width_cm.filter(|w| *w > 0.1);
+        self.target_width_cm = width_cm.filter(|w| w.is_finite() && *w > 0.0);
         self.mode = VisualizeMode::Length;
         self.remote_image_url = image_url.filter(|u| !u.trim().is_empty());
         self.front_image_url = self.remote_image_url.clone();

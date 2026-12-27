@@ -147,7 +147,7 @@ pub(super) fn render_ad_launcher_tab(
                         ui.horizontal(|ui| {
                             ui.label(
                                 RichText::new("No enabled ads yet.")
-                                    .italics()
+                                    .family(crate::fonts::italic_font_family())
                                     .color(palette.text_muted),
                             );
                             if ui.small_button("Create ads in Ad Center →").clicked() {
@@ -258,7 +258,7 @@ pub(super) fn render_ad_launcher_tab(
                             RichText::new(
                                 "Join at least one channel that allows RP ads to launch a campaign.",
                             )
-                            .italics()
+                            .family(crate::fonts::italic_font_family())
                             .color(palette.text_muted),
                         );
                     } else {

@@ -1,5 +1,6 @@
 //! Sidebar conversation list cards (Private Messages & Channels) with drag-and-drop reordering.
 
+mod awaiting_reply;
 mod channel;
 mod private;
 mod style;

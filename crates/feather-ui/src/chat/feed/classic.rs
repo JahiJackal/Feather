@@ -36,8 +36,8 @@ pub(super) fn render(
                 .background_color(palette.timestamp_bg)
                 .color(palette.timestamp_fg),
         );
-        let has_name = !msg.sender.is_empty()
-            && !matches!(msg.msg_type, LogMessageType::Event | LogMessageType::Action);
+        let is_action = msg.msg_type == LogMessageType::Action;
+        let has_name = !msg.sender.is_empty() && msg.msg_type != LogMessageType::Event;
         let tag = match msg.msg_type {
             LogMessageType::Ad => Some("[AD]"),
             LogMessageType::Warn => Some("[WARN]"),
@@ -52,9 +52,15 @@ pub(super) fn render(
                 RichText::new(tag).small().strong().color(palette.warning),
             )
         });
-        let label = has_name.then(|| format!("{sender}:"));
+        let label = has_name.then(|| {
+            if is_action {
+                sender.to_string()
+            } else {
+                format!("{sender}:")
+            }
+        });
         let name = label.as_deref().map(|s| {
-            let name = CharacterName::new(ui, s, color, rctx.base_font_size, false);
+            let name = CharacterName::new(ui, s, color, rctx.base_font_size, is_action);
             let (id, rect) = ui.allocate_space(name.size());
             (name, id, rect)
         });
@@ -64,13 +70,8 @@ pub(super) fn render(
                 if let Some((name, _, _)) = &name {
                     ui.add_space(name.text_padding());
                 }
-                if msg.msg_type == LogMessageType::Action {
-                    (
-                        crate::bbcode_render::render_action_bbcode(
-                            ui, sender, color, &msg.text, text, rctx,
-                        ),
-                        None,
-                    )
+                if is_action {
+                    text.render_italic_with_baseline(ui, rctx)
                 } else {
                     text.render_with_baseline(ui, rctx)
                 }

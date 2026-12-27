@@ -15,12 +15,19 @@ impl ProfileView<'_> {
         let is_self_profile = self.is_self_profile;
         let modals = &mut *self.modals;
         let palette = self.palette;
+        let complementary = self.general.matching.complementary;
+        let own_choices = own_prof.and_then(|p| self.profiles.choices(&p.name));
+        let my_preference = |id| {
+            own_choices?
+                .get(&fchat_core::matching::counterpart(id, complementary))
+                .map(|choice| choice.key())
+        };
         // Kinks directly below the profile description in 4 discrete columns
         if !prof.kinks.is_empty() || !prof.custom_kinks.is_empty() {
             ui.add_space(12.0);
             ui.separator();
             ui.add_space(4.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.heading(format!(
                     "Kinks ({})",
                     prof.kinks.len() + prof.custom_kinks.len()
@@ -71,7 +78,7 @@ impl ProfileView<'_> {
             });
             if modals.compare_kinks && own_prof.is_some() && !is_self_profile {
                 ui.add_space(2.0);
-                ui.horizontal(|ui| {
+                ui.horizontal_wrapped(|ui| {
                     ui.label(RichText::new("●").color(palette.success));
                     ui.label(
                         RichText::new("Both favorites")
@@ -81,6 +88,9 @@ impl ProfileView<'_> {
                     ui.add_space(8.0);
                     ui.label(RichText::new("●").color(palette.danger));
                     ui.label(RichText::new("Mismatch").small().color(palette.text_muted));
+                    if complementary {
+                        ui.small("Complementary roles paired");
+                    }
                 });
             }
             ui.add_space(6.0);
@@ -103,7 +113,7 @@ impl ProfileView<'_> {
             crate::profile::kink_columns(ui, overview_width, |cols| {
                 for (col_idx, (choice, title, color)) in kink_cols.iter().enumerate() {
                     let ui = &mut cols[col_idx];
-                    let comparing = modals.compare_kinks && own_prof.is_some();
+                    let comparing = modals.compare_kinks && own_prof.is_some() && !is_self_profile;
                     let mut customs: Vec<(String, String, String, Vec<SubKinkRow>)> = prof
                         .custom_kinks
                         .iter()
@@ -131,9 +141,7 @@ impl ProfileView<'_> {
                                         .map(|s| s.as_str())
                                         .unwrap_or(&k.choice);
                                     let highlight = if comparing {
-                                        let my_choice = own_prof.and_then(|op| {
-                                            op.kinks.get(&cid_str).map(|s| s.as_str())
-                                        });
+                                        let my_choice = my_preference(*cid);
                                         compare_kink_choice(my_choice, their_choice)
                                             .map(|c| kink_compare_color(c, palette))
                                     } else {
@@ -164,8 +172,7 @@ impl ProfileView<'_> {
                         .map(|(kid, _)| {
                             let key = format!("{}:s:{kid}", prof.id);
                             let highlight = if comparing {
-                                let my_choice =
-                                    own_prof.and_then(|op| op.kinks.get(kid).map(|s| s.as_str()));
+                                let my_choice = kid.parse().ok().and_then(my_preference);
                                 compare_kink_choice(my_choice, *choice)
                                     .map(|c| kink_compare_color(c, palette))
                             } else {

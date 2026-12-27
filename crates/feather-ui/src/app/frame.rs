@@ -169,8 +169,8 @@ impl FeatherApp {
             }
         });
 
-        let palette = ThemePalette::for_theme(self.general.theme);
-        let theme_key = (self.general.theme, (self.general.font_size * 10.0) as u32);
+        let palette = ThemePalette::for_settings(&self.general);
+        let theme_key = (palette, (self.general.font_size * 10.0) as u32);
         if self.last_theme != Some(theme_key) {
             palette.apply_to_egui(ctx, self.general.font_size);
             self.last_theme = Some(theme_key);
@@ -361,6 +361,9 @@ impl FeatherApp {
             Some(ctx.clone()),
         );
 
-        self.general.autosave(&self.settings_store);
+        // A color slider can change on every repaint. Persist it once on release.
+        if !self.modals.theme_editor.dragging_color(ctx) {
+            self.general.autosave(&self.settings_store);
+        }
     }
 }

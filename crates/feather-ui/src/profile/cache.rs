@@ -1,7 +1,16 @@
 //! Full profiles are disposable. Appearance overrides and memos live separately.
 use crate::modals::{ActiveModal, CharacterDialogs};
+use fchat_core::matching::{self, Choices, Report};
 use fchat_protocol::CharacterProfile;
-use std::cell::Cell;
+use fchat_storage::MatchingSettings;
+use std::cell::{Cell, OnceCell, RefCell};
+use std::sync::Arc;
+
+struct CachedReport {
+    viewer_revision: u64,
+    settings: MatchingSettings,
+    report: Arc<Report>,
+}
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
@@ -12,10 +21,14 @@ const SWEEP: Duration = Duration::from_secs(60);
 struct Entry {
     profile: CharacterProfile,
     used: Cell<Instant>,
+    revision: u64,
+    choices: OnceCell<Choices>,
+    report: RefCell<Option<CachedReport>>,
 }
 
 #[derive(Default)]
 pub(crate) struct ProfileCache {
+    revision: u64,
     entries: HashMap<String, Entry>,
     next_sweep: Option<Instant>,
 }
@@ -27,10 +40,14 @@ impl ProfileCache {
     }
 
     pub fn insert(&mut self, profile: CharacterProfile) {
+        self.revision += 1;
         self.entries.insert(
             profile.name.to_lowercase(),
             Entry {
                 profile,
+                revision: self.revision,
+                choices: OnceCell::new(),
+                report: RefCell::new(None),
                 used: Cell::new(Instant::now()),
             },
         );
@@ -46,6 +63,55 @@ impl ProfileCache {
         let entry = self.entries.get_mut(key)?;
         entry.used.set(Instant::now());
         Some(&mut entry.profile)
+    }
+
+    pub fn clear_matches(&mut self) {
+        for entry in self.entries.values_mut() {
+            entry.report.get_mut().take();
+        }
+    }
+
+    pub fn choices(&self, name: &str) -> Option<&Choices> {
+        let entry = self.entries.get(&name.to_lowercase())?;
+        Some(
+            entry
+                .choices
+                .get_or_init(|| matching::choices(&entry.profile)),
+        )
+    }
+
+    pub fn report(
+        &self,
+        viewer: &str,
+        target: &str,
+        mappings: Option<&fchat_protocol::MappingList>,
+        settings: &MatchingSettings,
+    ) -> Option<Arc<Report>> {
+        if !settings.enabled || !settings.summary || viewer.eq_ignore_ascii_case(target) {
+            return None;
+        }
+        let own = self.entries.get(&viewer.to_lowercase())?;
+        let other = self.entries.get(&target.to_lowercase())?;
+        let mut cached = other.report.borrow_mut();
+        if let Some(hit) = cached.as_ref() {
+            if hit.viewer_revision == own.revision && hit.settings == *settings {
+                return Some(hit.report.clone());
+            }
+        }
+        let report = Arc::new(matching::compare(
+            &own.profile,
+            self.choices(viewer)?,
+            &other.profile,
+            self.choices(target)?,
+            mappings,
+            settings,
+        ));
+        *cached = Some(CachedReport {
+            viewer_revision: own.revision,
+            settings: settings.clone(),
+            report: report.clone(),
+        });
+        Some(report)
     }
 
     pub fn due(&self, now: Instant) -> bool {
@@ -148,5 +214,51 @@ mod tests {
         protected.clear();
         protect_dialogs(&dialogs, &mut protected);
         assert!(protected.is_empty());
+    }
+}
+
+#[cfg(test)]
+mod matching_tests {
+    use super::*;
+
+    #[test]
+    fn report_cache_tracks_both_characters_settings_and_mappings() {
+        let mut cache = ProfileCache::default();
+        let insert = |cache: &mut ProfileCache, name: &str, orientation: &str| {
+            cache.insert(CharacterProfile {
+                name: name.into(),
+                infotags: HashMap::from([
+                    ("2".into(), orientation.into()),
+                    ("3".into(), "1".into()),
+                ]),
+                ..Default::default()
+            })
+        };
+        let settings = MatchingSettings::default();
+        for (name, pref) in [("A", "4"), ("B", "5"), ("C", "6")] {
+            insert(&mut cache, name, pref);
+        }
+        let get = |cache: &ProfileCache, viewer: &str| {
+            cache.report(viewer, "B", None, &settings).unwrap()
+        };
+        let first = get(&cache, "A");
+        assert_eq!(first.conflicts, 1);
+        assert!(Arc::ptr_eq(&first, &get(&cache, "a")));
+        assert_eq!(get(&cache, "C").conflicts, 0);
+        insert(&mut cache, "C", "4");
+        assert_eq!(get(&cache, "C").conflicts, 1);
+        insert(&mut cache, "B", "4");
+        let current = get(&cache, "C");
+        cache.clear_matches();
+        assert!(!Arc::ptr_eq(&current, &get(&cache, "C")));
+        assert!(cache.report("B", "b", None, &settings).is_none());
+        let mut disabled = settings.clone();
+        disabled.disabled.push(fchat_storage::MatchCategory::Gender);
+        assert_eq!(
+            cache.report("C", "B", None, &disabled).unwrap().evaluated,
+            0
+        );
+        disabled.enabled = false;
+        assert!(cache.report("C", "B", None, &disabled).is_none());
     }
 }

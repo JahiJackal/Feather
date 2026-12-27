@@ -9,36 +9,6 @@ use std::borrow::Cow;
 use std::io::Cursor;
 use std::path::Path;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PresetHeightUnit {
-    Cm,
-    Meters,
-    Inches,
-    Feet,
-}
-
-impl PresetHeightUnit {
-    pub const ALL: [Self; 4] = [Self::Cm, Self::Meters, Self::Inches, Self::Feet];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Cm => "cm",
-            Self::Meters => "m",
-            Self::Inches => "in",
-            Self::Feet => "ft",
-        }
-    }
-
-    pub fn to_cm(self, value: f64) -> f64 {
-        match self {
-            Self::Cm => value,
-            Self::Meters => value * 100.0,
-            Self::Inches => value * 2.54,
-            Self::Feet => value * 30.48,
-        }
-    }
-}
-
 /// Format a shareable `[url=...]Visualiser: <size>[/url]` BBCode tag for a real image URL
 /// and height in cm. Returns `None` if `url` is not a valid `http://` or `https://` URL.
 pub fn format_visualiser_bbcode(url: &str, height_cm: f64) -> Option<String> {
@@ -46,7 +16,9 @@ pub fn format_visualiser_bbcode(url: &str, height_cm: f64) -> Option<String> {
     if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
         return None;
     }
-    let clean_size = if height_cm >= 100.0 {
+    let clean_size = if height_cm < 10.0 || height_cm >= 100_000.0 {
+        crate::visualiser::stage::format_short_metric(height_cm).replace(' ', "")
+    } else if height_cm >= 100.0 {
         let m = (height_cm / 100.0).floor() as u64;
         let rem_cm = (height_cm - (m as f64) * 100.0).round() as u64;
         if rem_cm == 0 {

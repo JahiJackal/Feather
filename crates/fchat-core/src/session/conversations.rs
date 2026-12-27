@@ -15,10 +15,24 @@ impl ChatSession {
         total
     }
 
+    pub fn character_tab_alerts(&self) -> usize {
+        self.private_convs
+            .iter()
+            .chain(&self.channel_convs)
+            .map(|c| c.unread_mentions)
+            .sum()
+    }
+
     pub fn has_any_unread(&self) -> bool {
         self.console.unread != UnreadState::None
-            || self.private_convs.iter().any(|c| c.unread != UnreadState::None)
-            || self.channel_convs.iter().any(|c| c.unread != UnreadState::None)
+            || self
+                .private_convs
+                .iter()
+                .any(|c| c.unread != UnreadState::None)
+            || self
+                .channel_convs
+                .iter()
+                .any(|c| c.unread != UnreadState::None)
     }
 
     pub fn select_conversation(&mut self, key: &str) {
@@ -229,11 +243,7 @@ impl ChatSession {
         }
         let order = &self.char_settings.channel_order;
         self.channel_convs.sort_by_key(|c| {
-            let low = c
-                .channel_id
-                .as_deref()
-                .unwrap_or(&c.key)
-                .to_lowercase();
+            let low = c.channel_id.as_deref().unwrap_or(&c.key).to_lowercase();
             order.iter().position(|o| o == &low).unwrap_or(usize::MAX)
         });
     }

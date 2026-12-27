@@ -2,18 +2,19 @@
 //! Painted purely via `ctx.layer_painter(LayerId::new(Order::Tooltip, ...))` with zero `egui::Area`
 //! or `Ui` widgets so it is 100% transparent to BOTH mouse hover AND mouse clicks.
 
-use crate::bbcode::inline_layout::{flatten_inline_items, InlineItem, TextStyleState};
+mod text;
 use crate::bbcode_render::extract_urls;
 use crate::fonts::bold_font_family;
 use crate::media::{fit_media_size, ImageCache, MediaStatus};
 use crate::theme::{status_glyph, ThemePalette};
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align, Color32, FontFamily, FontId, LayerId, Order, Pos2, Rect, Stroke, Vec2};
-use fchat_bbcode::{BBCodeNode, BBCodeParser};
+use egui::{Color32, FontId, LayerId, Order, Pos2, Rect, Stroke, Vec2};
+use fchat_bbcode::BBCodeParser;
 use fchat_core::ChatSession;
 use fchat_protocol::{eicon_url, Gender, Status};
 use fchat_storage::GeneralSettings;
 use std::collections::{HashMap, HashSet};
+use text::{build_status_layout_job, layout_wrapped_line};
 
 const HOVERED_CHAR_KEY: &str = "fchat_rs_hovered_character_card";
 
@@ -84,165 +85,6 @@ pub fn get_hovered_character(ctx: &egui::Context) -> Option<(String, Order, Hove
         d.get_temp::<Option<(String, Order, HoverActionHint)>>(egui::Id::new(HOVERED_CHAR_KEY))
     })
     .flatten()
-}
-
-fn layout_wrapped_line(
-    ctx: &egui::Context,
-    text: &str,
-    font_id: FontId,
-    color: Color32,
-    italics: bool,
-    max_width: f32,
-) -> std::sync::Arc<egui::Galley> {
-    let mut job = LayoutJob::default();
-    job.wrap.max_width = max_width.max(40.0);
-    job.append(
-        text,
-        0.0,
-        TextFormat {
-            font_id,
-            color,
-            italics,
-            ..Default::default()
-        },
-    );
-    ctx.fonts(|f| f.layout_job(job))
-}
-
-fn build_status_layout_job(
-    nodes: &[BBCodeNode],
-    palette: &ThemePalette,
-    base_size: f32,
-    max_width: f32,
-) -> (LayoutJob, Vec<String>) {
-    let mut items = Vec::new();
-    flatten_inline_items(nodes, TextStyleState::default(), &mut items);
-
-    let mut job = LayoutJob::default();
-    job.wrap.max_width = max_width.max(40.0);
-    let mut eicons = Vec::new();
-
-    for item in items {
-        match item {
-            InlineItem::TextSpan { text, style } => {
-                let size = (base_size * style.scale).max(9.0);
-                let family = if style.tags.bold || style.tags.heading {
-                    bold_font_family()
-                } else {
-                    FontFamily::Proportional
-                };
-                let color = if let Some(c) = style.tags.color {
-                    let (r, g, b) = c.rgb(palette.dark);
-                    Color32::from_rgb(r, g, b)
-                } else {
-                    palette.text_primary
-                };
-                job.append(
-                    text,
-                    0.0,
-                    TextFormat {
-                        font_id: FontId::new(size, family),
-                        color,
-                        italics: style.tags.italic,
-                        underline: if style.tags.underline {
-                            Stroke::new(1.0_f32, color)
-                        } else {
-                            Stroke::NONE
-                        },
-                        strikethrough: if style.tags.strikethrough {
-                            Stroke::new(1.0_f32, color)
-                        } else {
-                            Stroke::NONE
-                        },
-                        valign: if style.tags.sup {
-                            Align::TOP
-                        } else {
-                            Align::BOTTOM
-                        },
-                        ..Default::default()
-                    },
-                );
-            }
-            InlineItem::Newline => {
-                job.append(
-                    "\n",
-                    0.0,
-                    TextFormat {
-                        font_id: FontId::proportional(base_size),
-                        color: palette.text_primary,
-                        ..Default::default()
-                    },
-                );
-            }
-            InlineItem::Widget { node, style } => match node {
-                BBCodeNode::Url { label, domain, .. } => {
-                    let col = Color32::from_rgb(0x5c, 0xa8, 0xff);
-                    job.append(
-                        &format!("{label} [{domain}]"),
-                        0.0,
-                        TextFormat {
-                            font_id: FontId::proportional((base_size * style.scale).max(9.0)),
-                            color: col,
-                            underline: Stroke::new(1.0_f32, col),
-                            ..Default::default()
-                        },
-                    );
-                }
-                BBCodeNode::User(u) => {
-                    job.append(
-                        u,
-                        0.0,
-                        TextFormat {
-                            font_id: FontId::new(base_size, bold_font_family()),
-                            color: palette.accent_hover,
-                            ..Default::default()
-                        },
-                    );
-                }
-                BBCodeNode::Channel { title, .. } => {
-                    job.append(
-                        &format!("#{title}"),
-                        0.0,
-                        TextFormat {
-                            font_id: FontId::proportional(base_size * 0.94),
-                            color: Color32::from_rgb(0x88, 0xc8, 0xff),
-                            ..Default::default()
-                        },
-                    );
-                }
-                BBCodeNode::VisualiserCompare { summary, .. } => {
-                    job.append(
-                        summary,
-                        0.0,
-                        TextFormat {
-                            font_id: FontId::proportional(base_size * 0.94),
-                            color: palette.accent_hover,
-                            ..Default::default()
-                        },
-                    );
-                }
-                BBCodeNode::EIcon(name) => {
-                    if eicons.len() < 8 {
-                        eicons.push(name.clone());
-                    }
-                }
-                BBCodeNode::Spoiler(_) => {
-                    job.append(
-                        "[spoiler]",
-                        0.0,
-                        TextFormat {
-                            font_id: FontId::proportional(base_size * 0.9),
-                            color: palette.warning,
-                            ..Default::default()
-                        },
-                    );
-                }
-                _ => {}
-            },
-        }
-    }
-
-    (job, eicons)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -332,7 +174,10 @@ pub fn render_character_hover_card(
         is_vanished,
         general.character_prefix(display_name),
     );
-    let name_font = FontId::new((general.font_size + 2.0).clamp(14.0, 20.0), bold_font_family());
+    let name_font = FontId::new(
+        (general.font_size + 2.0).clamp(14.0, 20.0),
+        bold_font_family(),
+    );
     if !crate::emoji::cache::current_emoji_style(ctx).uses_font_only()
         && crate::emoji::contains_emoji(&formatted_name)
     {
@@ -343,18 +188,21 @@ pub fn render_character_hover_card(
             &formatted_name,
             &name_font,
             name_color,
-            false,
         );
         col_y += painted.y + 3.0;
     } else {
-        let name_g = layout_wrapped_line(ctx, &formatted_name, name_font, name_color, false, text_w);
+        let name_g = layout_wrapped_line(ctx, &formatted_name, name_font, name_color, text_w);
         painter.galley(Pos2::new(text_x, col_y), name_g.clone(), name_color);
         col_y += name_g.size().y + 3.0;
     }
 
     // Status + Gender line
     let sg_size = (general.font_size * 0.90).max(11.5);
-    let icon_pad = if general.use_status_symbols { 16.0 } else { 0.0 };
+    let icon_pad = if general.use_status_symbols {
+        16.0
+    } else {
+        0.0
+    };
     let mut sg_job = LayoutJob::default();
     sg_job.wrap.max_width = (text_w - icon_pad).max(40.0);
     let status_label = if general.use_status_symbols {
@@ -393,7 +241,11 @@ pub fn render_character_hover_card(
             true,
         );
     }
-    painter.galley(Pos2::new(text_x + icon_pad, col_y), sg_g.clone(), status_col);
+    painter.galley(
+        Pos2::new(text_x + icon_pad, col_y),
+        sg_g.clone(),
+        status_col,
+    );
     col_y += sg_g.size().y + 3.0;
 
     // Badges (Vanished / Friend / Friend of <chars> / Bookmark / Chat Op)
@@ -461,9 +313,8 @@ pub fn render_character_hover_card(
         let memo_g = layout_wrapped_line(
             ctx,
             &format!("Memo: {memo}"),
-            FontId::proportional(11.5),
+            FontId::new(11.5, crate::fonts::italic_font_family()),
             palette.text_muted,
-            true,
             text_w,
         );
         painter.galley(Pos2::new(text_x, col_y), memo_g.clone(), palette.text_muted);
@@ -558,7 +409,6 @@ pub fn render_character_hover_card(
         hint.footer_text(),
         FontId::proportional(10.5),
         palette.text_muted,
-        false,
         content_w,
     );
     painter.galley(
@@ -622,11 +472,15 @@ mod tests {
         let _ = ctx.run(Default::default(), |ctx| render_frame(ctx, &mut clicked));
 
         let mut hover = egui::RawInput::default();
-        hover.events.push(egui::Event::PointerMoved(Pos2::new(50.0, 30.0)));
+        hover
+            .events
+            .push(egui::Event::PointerMoved(Pos2::new(50.0, 30.0)));
         let _ = ctx.run(hover, |ctx| render_frame(ctx, &mut clicked));
 
         let mut press = egui::RawInput::default();
-        press.events.push(egui::Event::PointerMoved(Pos2::new(50.0, 30.0)));
+        press
+            .events
+            .push(egui::Event::PointerMoved(Pos2::new(50.0, 30.0)));
         press.events.push(egui::Event::PointerButton {
             pos: Pos2::new(50.0, 30.0),
             button: egui::PointerButton::Primary,
@@ -636,7 +490,9 @@ mod tests {
         let _ = ctx.run(press, |ctx| render_frame(ctx, &mut clicked));
 
         let mut release = egui::RawInput::default();
-        release.events.push(egui::Event::PointerMoved(Pos2::new(50.0, 30.0)));
+        release
+            .events
+            .push(egui::Event::PointerMoved(Pos2::new(50.0, 30.0)));
         release.events.push(egui::Event::PointerButton {
             pos: Pos2::new(50.0, 30.0),
             button: egui::PointerButton::Primary,

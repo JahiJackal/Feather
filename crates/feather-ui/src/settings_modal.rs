@@ -1,24 +1,24 @@
 //! Modernized Settings modal with a wider layout and left-hand category sidebar.
 
 use crate::audio;
-use crate::settings::chat::render_chat_bbcode_tab;
 use crate::fonts::{bold_font_family, font_label_for_path};
 use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
+use crate::settings::chat::render_chat_bbcode_tab;
 use crate::theme::ThemePalette;
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
 use fchat_core::SoundId;
 use fchat_protocol::CLIENT_VERSION;
-use fchat_storage::{
-    ChatLayoutMode, ColorblindMode, EmojiStyle, GeneralSettings, ThemeKind,
-};
+use fchat_storage::{ChatLayoutMode, ColorblindMode, EmojiStyle, GeneralSettings};
 
 const SETTINGS_CATEGORIES: &[(usize, &str)] = &[
     (0, "Appearance"),
+    (8, "Theme"),
     (1, "Chat & BBCode"),
     (2, "Notifications & Pings"),
     (3, "Logging & Idle"),
     (4, "Image Uploader"),
     (5, "Visualiser"),
+    (9, "Matching"),
     (6, "Profile Metadata"),
     #[cfg(windows)]
     (7, "Installation"),
@@ -70,11 +70,12 @@ pub fn show_settings(
                                 ui.set_min_height(body_h - 16.0);
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 4.0;
+                                    let row_h = ((body_h - 42.) / SETTINGS_CATEGORIES.len() as f32 - 4.).clamp(23., 34.);
                                     for &(idx, label) in SETTINGS_CATEGORIES {
                                         let active = modals.settings_tab == idx;
                                         let btn_w = ui.available_width();
                                         let (rect, resp) = ui.allocate_exact_size(
-                                            Vec2::new(btn_w, 34.0),
+                                            Vec2::new(btn_w, row_h),
                                             Sense::click(),
                                         );
                                         let fill = if active {
@@ -180,6 +181,10 @@ pub fn show_settings(
                                     0 => render_appearance_tab(
                                         ui, modals, general, palette, actions,
                                     ),
+                                    9 => crate::settings::matching::render(ui, &mut general.matching),
+                                    8 => crate::settings::theme::render(
+                                        ui, &mut modals.theme_editor, general, actions,
+                                    ),
                                     1 => render_chat_bbcode_tab(
                                         ui, modals, general, palette, actions,
                                     ),
@@ -246,16 +251,6 @@ fn render_appearance_tab(
     actions: &mut Vec<ModalAction>,
 ) {
     ui.horizontal(|ui| {
-        ui.label("Theme:");
-        egui::ComboBox::from_id_salt("set_theme_cb")
-            .selected_text(general.theme.label())
-            .show_ui(ui, |ui| {
-                for t in ThemeKind::ALL {
-                    ui.selectable_value(&mut general.theme, t, t.label());
-                }
-            });
-    });
-    ui.horizontal(|ui| {
         ui.label("Emoji Style:");
         egui::ComboBox::from_id_salt("set_emoji_style_cb")
             .selected_text(general.emoji_style.label())
@@ -267,12 +262,10 @@ fn render_appearance_tab(
     });
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 6.0;
-        ui.label(
-            RichText::new("Preview:")
-                .small()
-                .color(palette.text_muted),
-        );
-        for em in ["👑", "🔥", "✨", "💎", "🌙", "⚡", "🎀", "🐾", "😍", "🦊", "🐺", "💜"] {
+        ui.label(RichText::new("Preview:").small().color(palette.text_muted));
+        for em in [
+            "👑", "🔥", "✨", "💎", "🌙", "⚡", "🎀", "🐾", "😍", "🦊", "🐺", "💜",
+        ] {
             crate::emoji::render::add_inline_emoji_for_style(
                 ui,
                 general.emoji_style,
@@ -357,7 +350,8 @@ fn render_appearance_tab(
                         } else if !modals.show_all_fonts && !f.recommended {
                             continue;
                         }
-                        let selected = general.custom_font_path.as_deref() == Some(f.path.as_path());
+                        let selected =
+                            general.custom_font_path.as_deref() == Some(f.path.as_path());
                         let label = if f.recommended {
                             format!("★ {}", f.display_name)
                         } else {
@@ -466,13 +460,11 @@ fn render_appearance_tab(
             actions.push(ModalAction::CheckForUpdates);
         }
         if let Some((msg, is_err)) = &modals.update_checker.manual_status {
-            ui.label(
-                RichText::new(msg).small().color(if *is_err {
-                    palette.danger
-                } else {
-                    palette.success
-                }),
-            );
+            ui.label(RichText::new(msg).small().color(if *is_err {
+                palette.danger
+            } else {
+                palette.success
+            }));
         }
     });
 }
@@ -591,10 +583,7 @@ fn render_image_uploader_tab(
     let active_label = match up.active_provider.as_str() {
         "catbox" => "Catbox (catbox.moe)".to_string(),
         "imgchest" => "ImgChest (api.imgchest.com)".to_string(),
-        other => format!(
-            "ShareX: {}",
-            other.strip_prefix("sharex:").unwrap_or(other)
-        ),
+        other => format!("ShareX: {}", other.strip_prefix("sharex:").unwrap_or(other)),
     };
     ui.horizontal(|ui| {
         ui.label("Active Uploader:");
@@ -615,18 +604,11 @@ fn render_image_uploader_tab(
                 for sx in &up.sharex_uploaders {
                     let name = sx.display_name();
                     let key = format!("sharex:{name}");
-                    ui.selectable_value(
-                        &mut up.active_provider,
-                        key,
-                        format!("ShareX: {name}"),
-                    );
+                    ui.selectable_value(&mut up.active_provider, key, format!("ShareX: {name}"));
                 }
             });
         if ui
-            .add_enabled(
-                !modals.uploader_test_busy,
-                egui::Button::new("Test Active"),
-            )
+            .add_enabled(!modals.uploader_test_busy, egui::Button::new("Test Active"))
             .clicked()
         {
             actions.push(ModalAction::TestImageUploader(None));
@@ -701,13 +683,11 @@ fn render_image_uploader_tab(
         .color(palette.text_muted),
     );
     if let Some((msg, is_err)) = &modals.sxcu_status {
-        ui.label(
-            RichText::new(msg).small().color(if *is_err {
-                palette.danger
-            } else {
-                palette.success
-            }),
-        );
+        ui.label(RichText::new(msg).small().color(if *is_err {
+            palette.danger
+        } else {
+            palette.success
+        }));
     }
 
     let mut remove_idx: Option<usize> = None;
@@ -739,20 +719,15 @@ fn render_image_uploader_tab(
                 .show(ui, |ui| {
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
+                            ui.label(RichText::new(&name).strong().color(if is_active {
+                                palette.accent_hover
+                            } else {
+                                palette.text_primary
+                            }));
                             ui.label(
-                                RichText::new(&name).strong().color(if is_active {
-                                    palette.accent_hover
-                                } else {
-                                    palette.text_primary
-                                }),
-                            );
-                            ui.label(
-                                RichText::new(format!(
-                                    "{} {}",
-                                    sx.request_method, sx.request_url
-                                ))
-                                .small()
-                                .color(palette.text_muted),
+                                RichText::new(format!("{} {}", sx.request_method, sx.request_url))
+                                    .small()
+                                    .color(palette.text_muted),
                             );
                         });
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

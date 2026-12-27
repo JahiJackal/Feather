@@ -4,12 +4,12 @@
 //! - Right panel: BBCode editor with full formatting toolbar, inline color picker,
 //!   keyboard shortcuts, spellcheck + right-click menu, byte counter, and live BBCode preview.
 
-use crate::settings::preferences::Preferences;
 use crate::bbcode::editor::eicon;
 use crate::bbcode_render::{render_bbcode, BBCodeRenderCtx};
 use crate::fonts::bold_font_family;
 use crate::media::ImageCache;
 use crate::modals::{ModalAction, ModalStates};
+use crate::settings::preferences::Preferences;
 use crate::theme::ThemePalette;
 use egui::{Color32, CornerRadius, RichText, ScrollArea, Stroke, Vec2};
 use fchat_bbcode::{truncate_bbcode_safe, BBCodeParser};
@@ -92,45 +92,50 @@ pub(super) fn render_ad_center_tab(
         }
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if sess.has_active_ads() {
-                        let green = Color32::from_rgb(72, 196, 120);
-                        egui::Frame::new()
-                            .fill(Color32::from_rgba_unmultiplied(72, 196, 120, 32))
-                            .stroke(Stroke::new(1.0_f32, green))
-                            .corner_radius(CornerRadius::same(5))
-                            .inner_margin(egui::Margin::symmetric(8, 3))
-                            .show(ui, |ui| {
-                                ui.label(
-                                    RichText::new("● Campaign Active")
-                                        .small()
-                                        .family(bold_font_family())
-                                        .color(green),
-                                );
-                            });
-                    }
-                    let enabled_cnt = sess.char_settings.ads.iter().filter(|a| !a.disabled).count();
-                    ui.label(
-                        RichText::new(format!(
-                            "{} saved • {} enabled",
-                            sess.char_settings.ads.len(),
-                            enabled_cnt
-                        ))
-                        .small()
-                        .color(palette.text_muted),
-                    );
-                });
-            });
-            ui.add_space(6.0);
-            ui.separator();
-            ui.add_space(6.0);
+            if sess.has_active_ads() {
+                let green = Color32::from_rgb(72, 196, 120);
+                egui::Frame::new()
+                    .fill(Color32::from_rgba_unmultiplied(72, 196, 120, 32))
+                    .stroke(Stroke::new(1.0_f32, green))
+                    .corner_radius(CornerRadius::same(5))
+                    .inner_margin(egui::Margin::symmetric(8, 3))
+                    .show(ui, |ui| {
+                        ui.label(
+                            RichText::new("● Campaign Active")
+                                .small()
+                                .family(bold_font_family())
+                                .color(green),
+                        );
+                    });
+            }
+            let enabled_cnt = sess
+                .char_settings
+                .ads
+                .iter()
+                .filter(|a| !a.disabled)
+                .count();
+            ui.label(
+                RichText::new(format!(
+                    "{} saved • {} enabled",
+                    sess.char_settings.ads.len(),
+                    enabled_cnt
+                ))
+                .small()
+                .color(palette.text_muted),
+            );
+        });
+    });
+    ui.add_space(6.0);
+    ui.separator();
+    ui.add_space(6.0);
 
-            let total_w = ui.available_width();
-            let total_h = ui.available_height().max(320.0);
-            let list_w = (total_w * 0.38).clamp(270.0, 390.0);
-            let gap = 12.0_f32;
-            let editor_w = (total_w - list_w - gap).max(320.0);
+    let total_w = ui.available_width();
+    let total_h = ui.available_height().max(320.0);
+    let list_w = (total_w * 0.38).clamp(270.0, 390.0);
+    let gap = 12.0_f32;
+    let editor_w = (total_w - list_w - gap).max(320.0);
 
-            ui.horizontal_top(|ui| {
+    ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
 
                 // ─── LEFT: SAVED ADS LIST WITH RENDERED BBCODE ──────────
@@ -292,7 +297,7 @@ pub(super) fn render_ad_center_tab(
                                                         ui.label(
                                                             RichText::new("(Empty ad — click to edit)")
                                                                 .small()
-                                                                .italics()
+                                                                .family(crate::fonts::italic_font_family())
                                                                 .color(palette.text_muted),
                                                         );
                                                     } else {
@@ -345,7 +350,7 @@ pub(super) fn render_ad_center_tab(
                                         if shown == 0 {
                                             ui.label(
                                                 RichText::new("No ads match your filter.")
-                                                    .italics()
+                                                    .family(crate::fonts::italic_font_family())
                                                     .color(palette.text_muted),
                                             );
                                         }
@@ -549,7 +554,7 @@ pub(super) fn render_ad_center_tab(
                                                         ui.label(
                                                             RichText::new("Start typing above to preview your formatted ad...")
                                                                 .small()
-                                                                .italics()
+                                                                .family(crate::fonts::italic_font_family())
                                                                 .color(palette.text_muted),
                                                         );
                                                     } else {

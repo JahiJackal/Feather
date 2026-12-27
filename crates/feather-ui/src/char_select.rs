@@ -1,12 +1,11 @@
 //! Character Selection grid screen with a centered container card (~75% width,
 //! ~12.5% breathing room on each side) and single-button, zero-shift character tiles.
 
-use crate::settings::preferences::Preferences;
 use crate::fonts::bold_font_family;
 use crate::media::{add_avatar_image, ImageCache};
+use crate::settings::preferences::Preferences;
 use crate::theme::ThemePalette;
 use egui::{Color32, CornerRadius, RichText, ScrollArea, Sense, Stroke, Vec2};
-
 
 pub struct CharacterSelectState {
     pub account: String,
@@ -161,7 +160,7 @@ pub fn render_character_select(
                                     ui.vertical_centered(|ui| {
                                         ui.label(
                                             RichText::new("No characters match your filter.")
-                                                .italics()
+                                                .family(crate::fonts::italic_font_family())
                                                 .color(palette.text_muted),
                                         );
                                     });

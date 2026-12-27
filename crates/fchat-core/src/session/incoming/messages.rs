@@ -23,13 +23,8 @@ impl ChatSession {
         let can_warn = self.is_op_in_channel(&channel, &character);
         let (msg_type, display_text) = classify_outgoing_text(&message, can_warn);
         let id = self.alloc_msg_id();
-        let mut msg = ChatMessage::new(
-            id,
-            msg_type,
-            character.clone(),
-            display_text.clone(),
-            false,
-        );
+        let mut msg =
+            ChatMessage::new(id, msg_type, character.clone(), display_text.clone(), false);
 
         // Highlight / Mention check (Horizon priority cascade)
         let (is_highlight, always_notify, notify_disabled, muted, view_mode, conv_name) = {
@@ -85,13 +80,19 @@ impl ChatSession {
             conv.push_message(msg.clone());
             if !muted && unfocused {
                 if is_highlight || always_notify {
-                    conv.mark_unread(!notify_disabled);
+                    conv.mark_activity(!notify_disabled, is_highlight);
                 } else if view_mode != ChannelMode::Ads {
                     conv.mark_unread(false);
                 }
             }
         }
-        self.maybe_log(&conv_key, &conv_name, ConversationKind::Channel, &msg, general);
+        self.maybe_log(
+            &conv_key,
+            &conv_name,
+            ConversationKind::Channel,
+            &msg,
+            general,
+        );
 
         if !muted && !notify_disabled && (is_highlight || always_notify) {
             if is_highlight {
@@ -147,7 +148,13 @@ impl ChatSession {
             conv.push_message(msg.clone());
         }
         self.record_user_ad(&character, &channel, &conv_name, msg.time, &message);
-        self.maybe_log(&conv_key, &conv_name, ConversationKind::Channel, &msg, general);
+        self.maybe_log(
+            &conv_key,
+            &conv_name,
+            ConversationKind::Channel,
+            &msg,
+            general,
+        );
     }
 
     pub(super) fn handle_pri(
@@ -166,13 +173,7 @@ impl ChatSession {
         let conv_key = self.ensure_private_conversation(&character);
         let (msg_type, display_text) = classify_outgoing_text(&message, false);
         let id = self.alloc_msg_id();
-        let msg = ChatMessage::new(
-            id,
-            msg_type,
-            character.clone(),
-            display_text.clone(),
-            false,
-        );
+        let msg = ChatMessage::new(id, msg_type, character.clone(), display_text.clone(), false);
         let (muted, notify_disabled) = self
             .char_settings
             .conversation_settings
@@ -188,7 +189,13 @@ impl ChatSession {
                 conv.mark_unread(!notify_disabled);
             }
         }
-        self.maybe_log(&conv_key, &character, ConversationKind::Private, &msg, general);
+        self.maybe_log(
+            &conv_key,
+            &character,
+            ConversationKind::Private,
+            &msg,
+            general,
+        );
         if !muted && !notify_disabled {
             self.push_notification(
                 character,
@@ -283,10 +290,7 @@ impl ChatSession {
     ) -> (String, ConversationKind, String) {
         if let Some(ch) = channel {
             let k = channel_conv_key(&ch);
-            let n = self
-                .conversation(&k)
-                .map(|c| c.name.clone())
-                .unwrap_or(ch);
+            let n = self.conversation(&k).map(|c| c.name.clone()).unwrap_or(ch);
             (k, ConversationKind::Channel, n)
         } else if let Some(recip) = recipient {
             let partner = if character.eq_ignore_ascii_case(&self.own_character) {

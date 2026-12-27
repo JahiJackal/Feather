@@ -95,17 +95,13 @@ pub struct StageLayout {
 pub use super::measurements::*;
 /// Pick a clean human-friendly ruler step in cm so the axis has ~5–9 tick lines.
 pub(super) fn nice_grid_step_cm(max_cm: f64) -> f64 {
-    const STEPS: &[f64] = &[
-        1.0, 2.0, 5.0, 10.0, 20.0, 25.0, 50.0, 100.0, 200.0, 250.0, 500.0, 1_000.0, 2_000.0,
-        5_000.0, 10_000.0, 20_000.0, 25_000.0, 50_000.0, 100_000.0,
-    ];
-    let target_step = max_cm / 6.5;
-    for &s in STEPS {
-        if s >= target_step {
-            return s;
-        }
-    }
-    (max_cm / 6.0).max(1.0)
+    let target = max_cm.max(MIN_CM) / 6.5;
+    let decade = 10_f64.powf(target.log10().floor());
+    [1.0, 2.0, 2.5, 5.0, 10.0]
+        .into_iter()
+        .map(|n| n * decade)
+        .find(|&step| step >= target)
+        .unwrap_or(target)
 }
 
 /// Paint the white comparison canvas, Metric/Imperial ruler, dashed target height guide,
@@ -279,7 +275,7 @@ pub fn paint_comparison_stage(
         while cur_cm <= scale_max_cm + step_cm * 0.01 {
             let y = ground_y - (cur_cm * px_per_cm) as f32;
             if y >= plot_top - 4.0 && y <= ground_y + 1.0 {
-                let is_ground = cur_cm <= 0.0001;
+                let is_ground = cur_cm == 0.0;
                 let draw_line = if is_ground {
                     ui_opts.show_ground_line
                 } else {
@@ -303,11 +299,13 @@ pub fn paint_comparison_stage(
                     let tick_lbl = if is_ground {
                         "0".to_string()
                     } else {
-                        format!(
-                            "{} / {}",
-                            format_short_metric(cur_cm),
-                            format_short_imperial(cur_cm)
-                        )
+                        let metric = format_short_metric(cur_cm);
+                        let imperial = format_short_imperial(cur_cm);
+                        if metric.len() + imperial.len() > 14 {
+                            format!("{metric}\n{imperial}")
+                        } else {
+                            format!("{metric} / {imperial}")
+                        }
                     };
                     let g = painter.layout_no_wrap(
                         tick_lbl,

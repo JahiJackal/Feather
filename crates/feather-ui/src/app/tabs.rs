@@ -48,6 +48,13 @@ impl AppTab {
         }
     }
 
+    pub(super) fn character_tab_alerts(&self) -> usize {
+        match &self.mode {
+            TabMode::Connected(s) => s.character_tab_alerts(),
+            _ => 0,
+        }
+    }
+
     pub(super) fn has_unread(&self) -> bool {
         match &self.mode {
             TabMode::Connected(s) => s.has_any_unread(),

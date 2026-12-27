@@ -146,7 +146,9 @@ pub fn resolve_character_view(
 
     let resolved = match view {
         CharacterViewKind::Person => {
-            let h = ch.height_cm?.max(0.5);
+            let h = ch
+                .height_cm?
+                .clamp(super::measurements::MIN_CM, super::measurements::MAX_CM);
             ResolvedCharacterView {
                 height_cm: h,
                 width_cm: None,
@@ -162,8 +164,10 @@ pub fn resolve_character_view(
             }
         }
         CharacterViewKind::Penis | CharacterViewKind::PenisSide => {
-            let l = ch.penis_length_cm?.max(0.5);
-            let d = ch.penis_diameter_cm.filter(|v| *v > 0.1);
+            let l = ch
+                .penis_length_cm?
+                .clamp(super::measurements::MIN_CM, super::measurements::MAX_CM);
+            let d = ch.penis_diameter_cm.filter(|v| v.is_finite() && *v > 0.0);
             let side = view.is_horizontal_source();
             ResolvedCharacterView {
                 height_cm: l,
@@ -191,7 +195,7 @@ pub fn resolve_character_view(
                 .foot_length_cm
                 .filter(|v| v.is_finite() && *v > 0.0)
                 .unwrap_or(DEFAULT_FOOT_CM)
-                .max(0.5);
+                .clamp(super::measurements::MIN_CM, super::measurements::MAX_CM);
             ResolvedCharacterView {
                 height_cm: l,
                 width_cm: None,
@@ -475,8 +479,7 @@ mod tests {
         assert_eq!(foot.label, "26.5cm");
         assert!(!foot.horizontal_source);
 
-        let (vk, foot_top) =
-            resolve_character_view(&list[0], CharacterViewKind::FootTop).unwrap();
+        let (vk, foot_top) = resolve_character_view(&list[0], CharacterViewKind::FootTop).unwrap();
         assert_eq!(vk, CharacterViewKind::FootTop);
         assert_eq!(foot_top.shape, TargetShape::Foot);
         assert_eq!(foot_top.height_cm, 26.5);

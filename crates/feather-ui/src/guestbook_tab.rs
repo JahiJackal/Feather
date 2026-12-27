@@ -52,7 +52,6 @@ fn format_gb_date(ts: Option<i64>) -> String {
         .unwrap_or_default()
 }
 
-
 fn render_pager(
     ui: &mut egui::Ui,
     state: &mut ProfileGuestbookState,
@@ -147,9 +146,7 @@ pub fn render_guestbook_tab(
     if state.loading {
         ui.horizontal(|ui| {
             ui.spinner();
-            ui.label(
-                RichText::new("Loading guestbook posts...").color(palette.text_muted),
-            );
+            ui.label(RichText::new("Loading guestbook posts...").color(palette.text_muted));
         });
         return;
     }
@@ -181,7 +178,7 @@ pub fn render_guestbook_tab(
                 ui.set_width(ui.available_width());
                 ui.label(
                     RichText::new("No guestbook posts yet.")
-                        .italics()
+                        .family(crate::fonts::italic_font_family())
                         .color(palette.text_muted),
                 );
             });
@@ -344,9 +341,7 @@ pub fn render_guestbook_tab(
                                 let rep_date = format_gb_date(post.replied_at);
                                 if !rep_date.is_empty() {
                                     ui.label(
-                                        RichText::new(rep_date)
-                                            .small()
-                                            .color(palette.text_muted),
+                                        RichText::new(rep_date).small().color(palette.text_muted),
                                     );
                                 }
                             });
@@ -368,9 +363,9 @@ pub fn render_guestbook_tab(
                                 inlines: Some(&prof.inlines),
                                 underline_users: true,
                                 pinned_eicons: &general.pinned_eicons,
-                    char_pinned_eicons: session
-                        .map(|s| s.char_settings.favorite_eicons.as_slice())
-                        .unwrap_or(&[]),
+                                char_pinned_eicons: session
+                                    .map(|s| s.char_settings.favorite_eicons.as_slice())
+                                    .unwrap_or(&[]),
                             };
                             if let Some(act) = render_bbcode(ui, &rep_nodes, &mut rep_rctx) {
                                 actions.push(act.into());

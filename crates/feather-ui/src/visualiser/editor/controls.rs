@@ -3,13 +3,25 @@
 //! and measurement grid.
 
 use crate::theme::ThemePalette;
+use crate::visualiser::measurements::{scale_range, scaled_length, LengthUnit, MAX_CM, MIN_CM};
 use crate::visualiser::saved_chars::CharacterViewKind;
 use crate::visualiser::stage::{format_short_imperial, format_short_metric};
-use crate::visualiser::state::EditorLengthUnit;
 use crate::visualiser::views::{
-    diameter_cm, estimate_phallic_weight_kg, weight_editor, MAX_KG, MIN_KG,
+    diameter_cm, estimate_phallic_weight_kg, resized_dimensions, weight_editor,
 };
 use egui::{Color32, Pos2, RichText, Stroke, Vec2};
+
+// Keep tiny values editable even when the user switches from mm to km.
+fn display_number(value: f64, _: std::ops::RangeInclusive<usize>) -> String {
+    if value < 0.00001 || value >= 1e10 {
+        return format!("{value:.4e}");
+    }
+    let places = (6.0 - value.log10().floor()).clamp(2.0, 10.0) as usize;
+    format!("{value:.places$}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_owned()
+}
 
 pub(super) const SUB_VIEW_COMBO_W: f32 = 98.0;
 const SUB_VIEW_MAX_VISIBLE: usize = 4;
@@ -91,21 +103,20 @@ pub(super) fn render_sub_view_combo(
                 for &vk in options {
                     if let Some(lbl) = vk.sub_view_label() {
                         let selected = *picked == vk;
-                        let item = egui::Button::new(
-                            RichText::new(lbl).small().color(if selected {
+                        let item =
+                            egui::Button::new(RichText::new(lbl).small().color(if selected {
                                 Color32::WHITE
                             } else {
                                 palette.text_primary
-                            }),
-                        )
-                        .fill(if selected {
-                            palette.accent
-                        } else {
-                            Color32::TRANSPARENT
-                        })
-                        .stroke(Stroke::NONE)
-                        .corner_radius(4.0)
-                        .min_size(Vec2::new(ui.available_width(), row_h));
+                            }))
+                            .fill(if selected {
+                                palette.accent
+                            } else {
+                                Color32::TRANSPARENT
+                            })
+                            .stroke(Stroke::NONE)
+                            .corner_radius(4.0)
+                            .min_size(Vec2::new(ui.available_width(), row_h));
                         if ui.add(item).clicked() {
                             *picked = vk;
                             ui.memory_mut(|m| m.close_popup());
@@ -139,7 +150,7 @@ pub(super) fn edit_measurements_grid(
     palette: &ThemePalette,
     phallic_model: bool,
     length_label: bool,
-    unit: &mut EditorLengthUnit,
+    unit: &mut LengthUnit,
     sizes: &[fchat_storage::SavedVisualiserSize],
     base_cm: f64,
     scale: &mut f64,
@@ -150,21 +161,21 @@ pub(super) fn edit_measurements_grid(
     let base = if base_cm > 0.0 {
         base_cm
     } else {
-        (*length).max(0.5)
+        (*length).clamp(MIN_CM, MAX_CM)
     };
     egui::Grid::new(salt)
         .num_columns(2)
         .spacing([10.0, 5.0])
         .show(ui, |ui| {
-            let old_scale = (*scale).max(0.001);
+            let old_length = *length;
             let mut length_changed = false;
             let mut scale_changed = false;
 
             if !sizes.is_empty() {
-                let default_h = sizes[0].height_cm.max(0.5);
+                let default_h = sizes[0].height_cm.max(MIN_CM);
                 let active_idx = sizes.iter().position(|s| {
                     let s_scale = s.height_cm / default_h;
-                    (s_scale - *scale).abs() <= (*scale * 0.015).max(0.005)
+                    (s_scale - *scale).abs() <= *scale * 0.015
                 });
                 let selected_label = active_idx
                     .map(|i| sizes[i].name.as_str())
@@ -175,15 +186,11 @@ pub(super) fn edit_measurements_grid(
                     .selected_text(selected_label)
                     .show_ui(ui, |ui| {
                         for (idx, preset) in sizes.iter().enumerate() {
-                            let target_scale =
-                                (preset.height_cm / default_h).clamp(0.001, 100_000.0);
+                            let target_scale = preset.height_cm / default_h;
                             let text = format!("{} ({})", preset.name, preset.label);
-                            if ui
-                                .selectable_label(active_idx == Some(idx), text)
-                                .clicked()
-                            {
+                            if ui.selectable_label(active_idx == Some(idx), text).clicked() {
                                 *scale = target_scale;
-                                *length = (base * *scale).clamp(0.5, 1_000_000.0);
+                                *length = scaled_length(base, *scale);
                                 scale_changed = true;
                             }
                         }
@@ -197,29 +204,30 @@ pub(super) fn edit_measurements_grid(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let hover_hint = format!(
-                    "{} ({})",
+                    "{} ({})\nRange 0.01 mm – 150,000 km",
                     format_short_imperial(*length),
                     format_short_metric(*length)
                 );
                 let resp = ui
                     .add(
                         egui::DragValue::new(&mut display_len)
-                            .speed(unit.speed(length_label))
-                            .range(unit.from_cm(0.5)..=unit.from_cm(1_000_000.0))
-                            .max_decimals(unit.max_decimals()),
+                            .speed(unit.speed(length_label, unit.from_cm(*length)))
+                            .range(unit.from_cm(MIN_CM)..=unit.from_cm(MAX_CM))
+                            .update_while_editing(false)
+                            .custom_formatter(display_number),
                     )
                     .on_hover_text(hover_hint);
                 if resp.changed() {
-                    let new_cm = unit.to_cm(display_len).clamp(0.5, 1_000_000.0);
+                    let new_cm = unit.to_cm(display_len).clamp(MIN_CM, MAX_CM);
                     *length = new_cm;
-                    *scale = (new_cm / base).clamp(0.001, 100_000.0);
+                    *scale = new_cm / base;
                     length_changed = true;
                 }
                 egui::ComboBox::from_id_salt((salt, "unit"))
                     .width(50.0)
                     .selected_text(unit.label())
                     .show_ui(ui, |ui| {
-                        for &u in EditorLengthUnit::ALL {
+                        for &u in LengthUnit::ALL {
                             ui.selectable_value(unit, u, u.label());
                         }
                     });
@@ -229,16 +237,18 @@ pub(super) fn edit_measurements_grid(
             ui.label(RichText::new("Scale").small().color(palette.text_muted));
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
+                let speed = *scale * 0.01;
                 let resp = ui.add(
                     egui::DragValue::new(scale)
-                        .speed(0.01)
-                        .range(0.001..=100_000.0)
-                        .max_decimals(2)
+                        .speed(speed)
+                        .range(scale_range(base))
+                        .clamp_existing_to_range(false)
+                        .update_while_editing(false)
+                        .custom_formatter(display_number)
                         .suffix("x"),
                 );
                 if resp.changed() {
-                    *scale = (*scale).clamp(0.001, 100_000.0);
-                    *length = (base * *scale).clamp(0.5, 1_000_000.0);
+                    *length = scaled_length(base, *scale);
                     scale_changed = true;
                 }
                 if (*scale - 1.0).abs() > 0.005
@@ -248,26 +258,26 @@ pub(super) fn edit_measurements_grid(
                         .clicked()
                 {
                     *scale = 1.0;
-                    *length = base.clamp(0.5, 1_000_000.0);
+                    *length = base.clamp(MIN_CM, MAX_CM);
                     scale_changed = true;
                 }
             });
             ui.end_row();
 
             if length_changed || scale_changed {
-                let ratio = (*scale).max(0.001) / old_scale;
-                if let Some(w_opt) = width.as_deref_mut() {
-                    if let Some(w) = w_opt {
-                        *w = (*w * ratio).clamp(0.1, 1_000_000.0);
-                    }
+                *scale = *length / base;
+                let (new_width, new_weight) = resized_dimensions(
+                    old_length,
+                    *length,
+                    width.as_deref().copied().flatten(),
+                    weight.as_deref().copied().unwrap_or_default(),
+                    phallic_model,
+                );
+                if let Some(w) = width.as_deref_mut() {
+                    *w = new_width;
                 }
                 if let Some(kg) = weight.as_deref_mut() {
-                    if phallic_model {
-                        let w_val = width.as_deref().copied().flatten();
-                        *kg = estimate_phallic_weight_kg(*length, w_val);
-                    } else if *kg > 0.0 {
-                        *kg = (*kg * ratio.powi(3)).clamp(MIN_KG, MAX_KG);
-                    }
+                    *kg = new_weight;
                 }
             }
 
@@ -275,30 +285,29 @@ pub(super) fn edit_measurements_grid(
                 if let Some(w_opt) = width.as_deref_mut() {
                     use std::f64::consts::PI;
                     let girth_cm = diameter_cm(*length, *w_opt) * PI;
-                    let imperial = unit.is_imperial();
-                    let mut girth_display = if imperial { girth_cm / 2.54 } else { girth_cm };
-                    let mut changed = length_changed || scale_changed;
+                    let girth_unit = match unit {
+                        LengthUnit::Ft => LengthUnit::In,
+                        LengthUnit::M => LengthUnit::Cm,
+                        _ => *unit,
+                    };
+                    let mut girth_display = girth_unit.from_cm(girth_cm);
+                    let speed = girth_unit.speed(true, girth_display);
+                    let mut changed = false;
                     ui.label(RichText::new("Girth").small().color(palette.text_muted));
                     ui.horizontal(|ui| {
                         if ui
                             .add(
                                 egui::DragValue::new(&mut girth_display)
-                                    .speed(if imperial { 0.05 } else { 0.1 })
-                                    .range(if imperial {
-                                        (0.32 / 2.54)..=(1_000_000.0 / 2.54)
-                                    } else {
-                                        0.32..=1_000_000.0
-                                    })
-                                    .max_decimals(2)
-                                    .suffix(if imperial { " in" } else { " cm" }),
+                                    .speed(speed)
+                                    .range(girth_unit.from_cm(MIN_CM)..=girth_unit.from_cm(MAX_CM))
+                                    .clamp_existing_to_range(false)
+                                    .update_while_editing(false)
+                                    .custom_formatter(display_number)
+                                    .suffix(format!(" {}", girth_unit.label())),
                             )
                             .changed()
                         {
-                            let new_girth_cm = if imperial {
-                                girth_display * 2.54
-                            } else {
-                                girth_display
-                            };
+                            let new_girth_cm = girth_unit.to_cm(girth_display);
                             *w_opt = Some(new_girth_cm / PI);
                             changed = true;
                         }
@@ -344,14 +353,14 @@ mod tests {
 
     #[test]
     fn editor_length_units_roundtrip_accurately() {
-        for &unit in EditorLengthUnit::ALL {
+        for &unit in LengthUnit::ALL {
             let cm = 182.88; // exactly 6 ft / 72 in / 1.8288 m
             let displayed = unit.from_cm(cm);
             assert!((unit.to_cm(displayed) - cm).abs() < 1e-6);
         }
-        assert!((EditorLengthUnit::Ft.from_cm(182.88) - 6.0).abs() < 1e-6);
-        assert!((EditorLengthUnit::In.from_cm(25.4) - 10.0).abs() < 1e-6);
-        assert!((EditorLengthUnit::M.from_cm(175.0) - 1.75).abs() < 1e-6);
+        assert!((LengthUnit::Ft.from_cm(182.88) - 6.0).abs() < 1e-6);
+        assert!((LengthUnit::In.from_cm(25.4) - 10.0).abs() < 1e-6);
+        assert!((LengthUnit::M.from_cm(175.0) - 1.75).abs() < 1e-6);
     }
 
     #[test]

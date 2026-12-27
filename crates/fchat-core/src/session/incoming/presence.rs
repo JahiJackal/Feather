@@ -107,7 +107,13 @@ impl ChatSession {
         general: &GeneralSettings,
     ) {
         let is_self = character.eq_ignore_ascii_case(&self.own_character);
-        if is_self {
+        if is_self && (self.own_status != status || self.own_status_msg != statusmsg) {
+            let mut detail = format!("You change status to {}", status.display_name());
+            if !statusmsg.is_empty() {
+                detail.push_str(": ");
+                detail.push_str(&statusmsg);
+            }
+            self.add_console_event(detail, false, general);
             self.own_status = status;
             self.own_status_msg = statusmsg.clone();
         }

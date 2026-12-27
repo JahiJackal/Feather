@@ -36,10 +36,8 @@ impl Drop for TestHarness {
 impl TestHarness {
     fn new(own_character: &str) -> Self {
         let seq = TEST_DIR_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "feather-session-test-{}-{seq}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("feather-session-test-{}-{seq}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
         let log_store = LogStore::new(dir.join("logs"));
         let settings_store = SettingsStore::new(dir.join("settings"));
@@ -104,15 +102,30 @@ impl TestHarness {
 fn test_move_item_relative_up_and_down() {
     let mut v = vec!["a", "b", "c", "d"];
     // Drag "d" before "b" -> ["a", "d", "b", "c"]
-    assert!(move_item_relative(&mut v, |x| *x == "d", |x| *x == "b", false));
+    assert!(move_item_relative(
+        &mut v,
+        |x| *x == "d",
+        |x| *x == "b",
+        false
+    ));
     assert_eq!(v, vec!["a", "d", "b", "c"]);
 
     // Drag "a" after "b" -> ["d", "b", "a", "c"]
-    assert!(move_item_relative(&mut v, |x| *x == "a", |x| *x == "b", true));
+    assert!(move_item_relative(
+        &mut v,
+        |x| *x == "a",
+        |x| *x == "b",
+        true
+    ));
     assert_eq!(v, vec!["d", "b", "a", "c"]);
 
     // Drag "b" after "d" is a no-op (already right after "d")
-    assert!(!move_item_relative(&mut v, |x| *x == "b", |x| *x == "d", true));
+    assert!(!move_item_relative(
+        &mut v,
+        |x| *x == "b",
+        |x| *x == "d",
+        true
+    ));
     assert_eq!(v, vec!["d", "b", "a", "c"]);
 }
 
@@ -140,7 +153,12 @@ fn test_throttle_queues_rapid_sends_and_drains_in_order() {
     h.session.send_input(&key, &h.general);
 
     assert_eq!(h.session.pending_sends.len(), 2);
-    assert!(h.session.conversation(&key).unwrap().entered_chat.is_empty());
+    assert!(h
+        .session
+        .conversation(&key)
+        .unwrap()
+        .entered_chat
+        .is_empty());
     let sent = h.drain_sent();
     assert_eq!(sent.len(), 1);
     assert!(matches!(&sent[0], ClientCommand::Msg { message, .. } if message == "first"));
@@ -262,98 +280,7 @@ fn test_reconnect_restores_status_and_rejoins_channels() {
         .any(|c| matches!(c, ClientCommand::Jch { channel } if channel == "rp_lounge")));
 }
 
-#[test]
-fn test_incoming_msg_highlights_unread_ignore_and_op_warn() {
-    let mut h = TestHarness::new("Alice");
-    let key = h.join_channel("frontpage", "Frontpage");
-    h.session.selected_key = CONSOLE_KEY.to_string();
-
-    // Make Bob a channel op and Eve ignored.
-    h.session.handle_server_command(
-        ServerCommand::Col {
-            channel: "frontpage".into(),
-            oplist: vec!["Owner".into(), "Bob".into()],
-        },
-        &h.general,
-        true,
-    );
-    h.session.handle_server_command(
-        ServerCommand::Ign(IgnPayload::Add("Eve".into())),
-        &h.general,
-        true,
-    );
-
-    // Ignored user's message is dropped.
-    h.session.handle_server_command(
-        ServerCommand::Msg {
-            character: "Eve".into(),
-            message: "hey Alice".into(),
-            channel: "frontpage".into(),
-        },
-        &h.general,
-        true,
-    );
-    assert!(h.session.conversation(&key).unwrap().chat_messages.is_empty());
-
-    // Op warning mentioning Alice sets Warn type, highlight, unread mention, and notification.
-    h.session.handle_server_command(
-        ServerCommand::Msg {
-            character: "Bob".into(),
-            message: "/warn Please check with Alice".into(),
-            channel: "frontpage".into(),
-        },
-        &h.general,
-        true,
-    );
-    let conv = h.session.conversation(&key).unwrap();
-    assert_eq!(conv.chat_messages.len(), 1);
-    let msg = &conv.chat_messages[0];
-    assert_eq!(msg.msg_type, LogMessageType::Warn);
-    assert!(msg.is_highlight);
-    assert_eq!(conv.unread, UnreadState::Mention);
-    assert_eq!(h.session.total_unread_mentions(), 1);
-    assert_eq!(h.session.pending_notifications.len(), 1);
-}
-
-#[test]
-fn test_incoming_pri_opens_pm_notifies_and_notifies_ignored() {
-    let mut h = TestHarness::new("Alice");
-    h.session.handle_server_command(
-        ServerCommand::Ign(IgnPayload::Add("Troll".into())),
-        &h.general,
-        true,
-    );
-
-    // Ignored PM is dropped and sends IgnNotify.
-    h.session.handle_server_command(
-        ServerCommand::Pri {
-            character: "Troll".into(),
-            message: "spam".into(),
-        },
-        &h.general,
-        true,
-    );
-    assert!(h.session.conversation("troll").is_none());
-    let sent = h.drain_sent();
-    assert!(matches!(&sent[0], ClientCommand::IgnNotify { character } if character == "Troll"));
-
-    // Normal PM opens conversation, marks mention unread, and pushes notification.
-    h.session.handle_server_command(
-        ServerCommand::Pri {
-            character: "Bob".into(),
-            message: "/me waves".into(),
-        },
-        &h.general,
-        true,
-    );
-    let conv = h.session.conversation("bob").unwrap();
-    assert_eq!(conv.visible_messages().len(), 1);
-    assert_eq!(conv.visible_messages()[0].msg_type, LogMessageType::Action);
-    assert_eq!(conv.visible_messages()[0].text, "waves");
-    assert_eq!(conv.unread, UnreadState::Mention);
-    assert_eq!(conv.typing_status, TypingStatus::Clear);
-    assert_eq!(h.session.pending_notifications.len(), 1);
-}
+mod messages;
 
 #[test]
 fn test_incoming_lrp_filters_vanished_and_records_visible_ad() {
@@ -435,7 +362,11 @@ fn test_presence_updates_status_cards_and_clears_channel_members() {
     assert_eq!(bob.status, Status::Offline);
     assert_eq!(bob.status_text.capacity(), 0);
     assert_eq!(
-        h.session.conversation(&pm_key).unwrap().visible_messages().len(),
+        h.session
+            .conversation(&pm_key)
+            .unwrap()
+            .visible_messages()
+            .len(),
         2
     );
 }
@@ -504,4 +435,51 @@ fn test_channel_ops_kick_and_navigation() {
     assert!(h.session.has_any_unread());
     h.session.mark_all_read();
     assert!(!h.session.has_any_unread());
+}
+
+#[test]
+fn own_status_changes_are_confirmed_once_in_console() {
+    let mut h = TestHarness::new("Alice");
+    h.general.show_signin_notifications = false;
+    h.session.console.entered_chat = "/status busy In a scene".into();
+    h.session.send_input(CONSOLE_KEY, &h.general);
+    assert!(matches!(
+        h.drain_sent().as_slice(),
+        [ClientCommand::Sta { .. }]
+    ));
+    assert!(h.session.console.visible_messages().is_empty());
+
+    for (status, text) in [
+        (Status::Busy, "In a scene"),
+        (Status::Busy, "In a scene"),
+        (Status::Busy, "Back soon"),
+        (Status::Away, "Back soon"),
+        (Status::Online, ""),
+    ] {
+        h.session.handle_server_command(
+            ServerCommand::Sta {
+                status,
+                character: "alice".into(),
+                statusmsg: text.into(),
+            },
+            &h.general,
+            true,
+        );
+    }
+    let messages: Vec<_> = h
+        .session
+        .console
+        .visible_messages()
+        .iter()
+        .map(|m| m.text.as_str())
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            "You change status to Busy: In a scene",
+            "You change status to Busy: Back soon",
+            "You change status to Away: Back soon",
+            "You change status to Online",
+        ]
+    );
 }

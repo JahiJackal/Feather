@@ -115,9 +115,11 @@ pub fn discover_system_fonts() -> Vec<SystemFont> {
     }
 
     results.sort_by(|a, b| {
-        b.recommended
-            .cmp(&a.recommended)
-            .then_with(|| a.display_name.to_lowercase().cmp(&b.display_name.to_lowercase()))
+        b.recommended.cmp(&a.recommended).then_with(|| {
+            a.display_name
+                .to_lowercase()
+                .cmp(&b.display_name.to_lowercase())
+        })
     });
     results
 }
@@ -129,11 +131,7 @@ pub fn prettify_font_name(stem: &str) -> String {
         if c == '-' || c == '_' {
             out.push(' ');
         } else {
-            if i > 0
-                && c.is_uppercase()
-                && chars[i - 1].is_lowercase()
-                && !out.ends_with(' ')
-            {
+            if i > 0 && c.is_uppercase() && chars[i - 1].is_lowercase() && !out.ends_with(' ') {
                 out.push(' ');
             }
             out.push(c);
@@ -145,7 +143,8 @@ pub fn prettify_font_name(stem: &str) -> String {
 static BUNDLED_ROBOTO_REGULAR: &[u8] = include_bytes!("../assets/fonts/Roboto-Regular.ttf");
 static BUNDLED_BOLD: &[u8] = include_bytes!("../assets/fonts/NotoSans-Bold.ttf");
 static BUNDLED_NOTO_SYMBOLS: &[u8] = include_bytes!("../assets/fonts/NotoSansSymbols-Regular.ttf");
-static BUNDLED_NOTO_SYMBOLS2: &[u8] = include_bytes!("../assets/fonts/NotoSansSymbols2-Regular.ttf");
+static BUNDLED_NOTO_SYMBOLS2: &[u8] =
+    include_bytes!("../assets/fonts/NotoSansSymbols2-Regular.ttf");
 static BUNDLED_NOTO_EMOJI: &[u8] = include_bytes!("../assets/fonts/NotoEmoji-Regular.ttf");
 static BUNDLED_NOTO_JP: &[u8] = include_bytes!("../assets/fonts/NotoSansJP-Subset.otf");
 
@@ -154,29 +153,53 @@ pub fn bold_font_family() -> FontFamily {
     FontFamily::Name("bold".into())
 }
 
-/// Best-effort lookup for a bold sibling of a user-chosen font file (e.g. `Inter-Regular.ttf` -> `Inter-Bold.ttf`).
-fn find_bold_sibling(path: &Path) -> Option<PathBuf> {
+pub fn italic_font_family() -> FontFamily {
+    FontFamily::Name("italic".into())
+}
+
+/// Use native glyphs. egui's synthetic italics shear the rasterized texture.
+pub fn text_family(bold: bool, italic: bool) -> FontFamily {
+    match (bold, italic) {
+        (false, false) => FontFamily::Proportional,
+        (true, false) => bold_font_family(),
+        (false, true) => italic_font_family(),
+        (true, true) => FontFamily::Name("bold_italic".into()),
+    }
+}
+
+/// Look alongside a selected regular face for matching weights and slopes.
+fn find_sibling(path: &Path, styles: &[&str]) -> Option<PathBuf> {
     let dir = path.parent()?;
     let stem = path.file_stem()?.to_str()?;
     let ext = path.extension()?.to_str()?;
-
-    let mut candidates = Vec::new();
-    for (needle, repl) in [
-        ("-Regular", "-Bold"),
-        ("_Regular", "_Bold"),
-        ("Regular", "Bold"),
-        ("-Medium", "-Bold"),
-        ("-Light", "-Bold"),
-        ("-Book", "-Bold"),
-    ] {
-        if stem.contains(needle) {
-            candidates.push(dir.join(format!("{}.{ext}", stem.replace(needle, repl))));
+    let base = ["Regular", "Medium", "Light", "Book", "Roman"]
+        .iter()
+        .find_map(|suffix| stem.strip_suffix(suffix))
+        .unwrap_or(stem)
+        .trim_end_matches(['-', '_', ' ']);
+    // Common Windows faces use abbreviations such as segoeuii and segoeuiz.
+    let short_suffix = match (stem.to_ascii_lowercase().as_str(), styles.first().copied()) {
+        ("segoeui" | "arial", Some("Bold")) => Some("bd"),
+        ("calibri" | "cambria" | "consola", Some("Bold")) => Some("b"),
+        ("segoeui" | "arial" | "calibri" | "cambria" | "consola", Some("Italic")) => Some("i"),
+        ("segoeui" | "arial" | "calibri" | "cambria" | "consola", Some("BoldItalic")) => Some("z"),
+        _ => None,
+    };
+    if let Some(suffix) = short_suffix {
+        let candidate = dir.join(format!("{stem}{suffix}.{ext}"));
+        if candidate.is_file() {
+            return Some(candidate);
         }
     }
-    candidates.push(dir.join(format!("{stem}-Bold.{ext}")));
-    candidates.push(dir.join(format!("{stem}Bold.{ext}")));
-
-    candidates.into_iter().find(|p| p.is_file() && p != path)
+    for style in styles {
+        for separator in ["-", "_", "", " "] {
+            let candidate = dir.join(format!("{base}{separator}{style}.{ext}"));
+            if candidate != path && candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
 }
 
 pub fn font_label_for_path(path: Option<&Path>) -> String {
@@ -190,7 +213,7 @@ pub fn font_label_for_path(path: Option<&Path>) -> String {
     }
 }
 
-/// Apply the chosen primary UI font (defaulting to bundled Roboto Regular) plus bold & system symbol fallbacks.
+/// Apply the primary UI font, its styled faces and Unicode fallbacks.
 pub fn apply_fonts(ctx: &egui::Context, custom_font_path: Option<&Path>) -> Result<(), String> {
     let mut fonts = FontDefinitions::default();
 
@@ -212,15 +235,16 @@ pub fn apply_fonts(ctx: &egui::Context, custom_font_path: Option<&Path>) -> Resu
 
     // If user chose a custom system/file font, put it ahead of Roboto (and check for a bold sibling)
     if let Some(path) = custom_font_path {
-        let bytes = fs::read(path)
-            .map_err(|e| format!("Could not read font '{}': {e}", path.display()))?;
-        fonts
-            .font_data
-            .insert("user_custom_ui".into(), Arc::new(FontData::from_owned(bytes)));
+        let bytes =
+            fs::read(path).map_err(|e| format!("Could not read font '{}': {e}", path.display()))?;
+        fonts.font_data.insert(
+            "user_custom_ui".into(),
+            Arc::new(FontData::from_owned(bytes)),
+        );
         if let Some(prop) = fonts.families.get_mut(&FontFamily::Proportional) {
             prop.insert(0, "user_custom_ui".into());
         }
-        if let Some(bold_path) = find_bold_sibling(path) {
+        if let Some(bold_path) = find_sibling(path, &["Bold"]) {
             if let Ok(bold_bytes) = fs::read(&bold_path) {
                 fonts.font_data.insert(
                     "user_custom_ui_bold".into(),
@@ -319,6 +343,38 @@ pub fn apply_fonts(ctx: &egui::Context, custom_font_path: Option<&Path>) -> Resu
     }
     fonts.families.insert(bold_font_family(), bold_chain);
 
+    for (bold, key, data, styles) in [
+        (
+            false,
+            "italic",
+            include_bytes!("../assets/fonts/NotoSans-Italic.ttf").as_slice(),
+            ["Italic", "Oblique"],
+        ),
+        (
+            true,
+            "bold_italic",
+            include_bytes!("../assets/fonts/NotoSans-BoldItalic.ttf").as_slice(),
+            ["BoldItalic", "BoldOblique"],
+        ),
+    ] {
+        fonts
+            .font_data
+            .insert(key.into(), Arc::new(FontData::from_static(data)));
+        let mut chain = vec![key.to_owned()];
+        if let Some(bytes) = custom_font_path
+            .and_then(|path| find_sibling(path, &styles))
+            .and_then(|file| fs::read(file).ok())
+        {
+            let custom = format!("user_custom_ui_{key}");
+            fonts
+                .font_data
+                .insert(custom.clone(), Arc::new(FontData::from_owned(bytes)));
+            chain.insert(0, custom);
+        }
+        chain.extend_from_slice(&fonts.families[&text_family(bold, false)]);
+        fonts.families.insert(text_family(bold, true), chain);
+    }
+
     ctx.set_fonts(fonts);
     Ok(())
 }
@@ -328,13 +384,42 @@ mod tests {
     use super::*;
 
     #[test]
+    fn custom_siblings_are_picked_by_weight_and_slope() {
+        let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+        fs::create_dir_all(&dir).unwrap();
+        for (base, style, expected) in [
+            ("Example-Regular.ttf", "Italic", "Example-Italic.ttf"),
+            (
+                "Example-Regular.ttf",
+                "BoldItalic",
+                "Example-BoldItalic.ttf",
+            ),
+            ("Example.otf", "Oblique", "Example-Oblique.otf"),
+            ("segoeui.ttf", "BoldItalic", "segoeuiz.ttf"),
+        ] {
+            let file = dir.join(expected);
+            fs::write(&file, []).unwrap();
+            assert_eq!(find_sibling(&dir.join(base), &[style]), Some(file));
+        }
+        assert!(find_sibling(&dir.join("Example-Regular.ttf"), &["Bold"]).is_none());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn japanese_chat_text_has_glyphs_in_every_family() {
         let ctx = egui::Context::default();
         apply_fonts(&ctx, None).unwrap();
-        let sample = "「こんにちはマスター。ボクのことは……そうですね、気軽にギルくん、と呼んでください。」";
+        let sample =
+            "「こんにちはマスター。ボクのことは……そうですね、気軽にギルくん、と呼んでください。」";
         let _ = ctx.run(Default::default(), |ctx| {
             ctx.fonts(|fonts| {
-                for family in [FontFamily::Proportional, FontFamily::Monospace, bold_font_family()] {
+                for family in [
+                    FontFamily::Proportional,
+                    FontFamily::Monospace,
+                    bold_font_family(),
+                    italic_font_family(),
+                    text_family(true, true),
+                ] {
                     let id = egui::FontId::new(16.0, family);
                     for ch in sample.chars() {
                         assert!(fonts.has_glyph(&id, ch), "missing {ch} in {id:?}");

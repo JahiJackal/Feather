@@ -1,8 +1,90 @@
+pub(super) use fchat_protocol::{MAX_LENGTH_CM as MAX_CM, MIN_LENGTH_CM as MIN_CM};
+
+pub(super) fn scale_range(base_cm: f64) -> std::ops::RangeInclusive<f64> {
+    MIN_CM / base_cm..=MAX_CM / base_cm
+}
+
+pub(super) fn scaled_length(base_cm: f64, scale: f64) -> f64 {
+    (base_cm * scale).clamp(MIN_CM, MAX_CM)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LengthUnit {
+    Mm,
+    #[default]
+    Cm,
+    M,
+    Km,
+    Ft,
+    In,
+}
+
+impl LengthUnit {
+    pub const ALL: &'static [Self] = &[Self::Mm, Self::Cm, Self::M, Self::Km, Self::Ft, Self::In];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Mm => "mm",
+            Self::Cm => "cm",
+            Self::M => "m",
+            Self::Km => "km",
+            Self::Ft => "ft",
+            Self::In => "in",
+        }
+    }
+
+    fn cm_per_unit(self) -> f64 {
+        match self {
+            Self::Mm => 0.1,
+            Self::Cm => 1.0,
+            Self::M => 100.0,
+            Self::Km => 100_000.0,
+            Self::Ft => 30.48,
+            Self::In => 2.54,
+        }
+    }
+
+    pub fn from_cm(self, cm: f64) -> f64 {
+        cm / self.cm_per_unit()
+    }
+
+    pub fn to_cm(self, value: f64) -> f64 {
+        value * self.cm_per_unit()
+    }
+
+    pub fn speed(self, length_label: bool, value: f64) -> f64 {
+        let normal = match (self, length_label) {
+            (Self::Mm, _) => 0.1,
+            (Self::Cm, true) => 0.1,
+            (Self::Cm, false) => 1.0,
+            (Self::M, true) => 0.005,
+            (Self::M, false) | (Self::Km, _) | (Self::Ft, true) => 0.01,
+            (Self::Ft, false) => 0.05,
+            (Self::In, true) => 0.1,
+            (Self::In, false) => 0.5,
+        };
+        f64::clamp(normal, value * 0.001, value * 0.05)
+    }
+}
+
+fn compact(value: f64, places: usize) -> String {
+    format!("{value:.places$}")
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_owned()
+}
+
 pub fn format_short_metric(cm: f64) -> String {
-    if cm >= 10_000.0 {
+    if cm >= 100_000.0 {
+        format!("{} km", compact(cm / 100_000.0, 5))
+    } else if cm >= 10_000.0 {
         format!("{:.0} m", cm / 100.0)
     } else if cm >= 100.0 {
         format!("{:.2} m", cm / 100.0)
+    } else if cm < 1.0 {
+        format!("{} mm", compact(cm * 10.0, 3))
+    } else if cm < 10.0 {
+        format!("{} cm", compact(cm, 3))
     } else {
         format!("{:.1} cm", cm)
     }
@@ -10,7 +92,11 @@ pub fn format_short_metric(cm: f64) -> String {
 
 pub fn format_short_imperial(cm: f64) -> String {
     let total_in = cm / 2.54;
-    if total_in >= 1200.0 {
+    if cm >= 160_934_400.0 {
+        format!("{:.0} mi", cm / 160_934.4)
+    } else if cm >= 100_000.0 {
+        format!("{} mi", compact(cm / 160_934.4, 2))
+    } else if total_in >= 1200.0 {
         format!("{:.0} ft", total_in / 12.0)
     } else if total_in >= 12.0 {
         let mut ft = (total_in / 12.0).floor() as u64;
@@ -24,6 +110,8 @@ pub fn format_short_imperial(cm: f64) -> String {
         } else {
             format!("{ft}'{rem:.1}\"")
         }
+    } else if total_in < 1.0 {
+        format!("{}\"", compact(total_in, 5))
     } else {
         format!("{total_in:.1}\"")
     }
@@ -61,5 +149,28 @@ pub fn format_short_weight_imperial(kg: f64) -> String {
         format!("{:.2} lb", lb)
     } else {
         format!("{:.2} oz", lb * 16.0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lengths_and_ruler_ticks_cover_both_extremes() {
+        assert_eq!(LengthUnit::Mm.to_cm(0.01), MIN_CM);
+        assert_eq!(LengthUnit::Km.to_cm(150_000.), MAX_CM);
+        assert_eq!(format_short_metric(MIN_CM), "0.01 mm");
+        assert_eq!(format_short_metric(MAX_CM), "150000 km");
+        for cm in [MIN_CM, 0.007, 1.791, 170., 377_600., MAX_CM] {
+            let step = crate::visualiser::stage::nice_grid_step_cm(cm);
+            assert!((3.0..=8.0).contains(&(cm / step)));
+            assert_ne!(format_short_metric(step), "0 mm");
+            assert_ne!(format_short_imperial(step), "0\"");
+            for base in [MIN_CM, 170., MAX_CM] {
+                assert!(scale_range(base).contains(&(cm / base)));
+                assert!((scaled_length(base, cm / base) / cm - 1.).abs() < 1e-12);
+            }
+        }
     }
 }

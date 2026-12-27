@@ -56,7 +56,7 @@ pub(super) fn attach_text_edit_context_menu(
                             ui.label(
                                 RichText::new("No spelling suggestions")
                                     .small()
-                                    .italics()
+                                    .family(crate::fonts::italic_font_family())
                                     .weak(),
                             );
                         } else {

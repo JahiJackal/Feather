@@ -4,4 +4,6 @@ mod fpm_report;
 pub mod fpm_tab;
 #[cfg(windows)]
 pub mod installation;
+pub mod matching;
 pub mod preferences;
+pub mod theme;

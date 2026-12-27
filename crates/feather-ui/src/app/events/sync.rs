@@ -77,6 +77,11 @@ impl FeatherApp {
     }
 
     pub(super) fn mappings_ok(&mut self, map: MappingList) {
+        self.profiles.clear_matches();
+        if self.general.matching.enabled {
+            self.rt
+                .spawn_blocking(fchat_core::matching::prepare_species);
+        }
         self.mappings = Some(map);
     }
 

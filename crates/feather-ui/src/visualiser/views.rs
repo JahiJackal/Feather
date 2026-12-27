@@ -22,14 +22,14 @@ pub fn weight_editor(kg: &mut f64) -> egui::DragValue<'_> {
 /// proportions for the model and the weight estimate when girth is absent.
 pub(super) fn diameter_cm(length: f64, width: Option<f64>) -> f64 {
     width
-        .filter(|d| d.is_finite() && *d > 0.1)
+        .filter(|d| d.is_finite() && *d > 0.0)
         .unwrap_or(length * 0.28)
 }
 /// Estimate the mass (kg) of a phallic shape (cylinder + hemispherical dome tip) from its
 /// length (cm) and diameter (cm), using soft-tissue density slightly below water (`0.95 g/cm³`).
 pub fn estimate_phallic_weight_kg(length_cm: f64, diameter_cm: Option<f64>) -> f64 {
     const TISSUE_DENSITY_G_PER_CM3: f64 = 0.95;
-    let l = length_cm.max(0.5);
+    let l = length_cm.clamp(super::measurements::MIN_CM, super::measurements::MAX_CM);
     let d = self::diameter_cm(l, diameter_cm);
     let r = d * 0.5;
     let vol_cm3 = if l >= r {
@@ -38,6 +38,27 @@ pub fn estimate_phallic_weight_kg(length_cm: f64, diameter_cm: Option<f64>) -> f
         (4.0 / 3.0) * std::f64::consts::PI * r * r * (l * 0.5)
     };
     (vol_cm3 * TISSUE_DENSITY_G_PER_CM3 / 1_000.0).clamp(MIN_KG, MAX_KG)
+}
+
+/// Use the actual length change after applying bounds, including when a scale
+/// carries over to a view with a different base length.
+pub(super) fn resized_dimensions(
+    old_cm: f64,
+    new_cm: f64,
+    width_cm: Option<f64>,
+    weight_kg: f64,
+    phallic: bool,
+) -> (Option<f64>, f64) {
+    let ratio = new_cm / old_cm;
+    let width = width_cm.map(|w| w * ratio);
+    let weight = if phallic {
+        estimate_phallic_weight_kg(new_cm, width)
+    } else if weight_kg > 0.0 {
+        (weight_kg * ratio.powi(3)).clamp(MIN_KG, MAX_KG)
+    } else {
+        0.0
+    };
+    (width, weight)
 }
 
 impl CustomStageInput {
@@ -87,53 +108,41 @@ impl CustomStageInput {
     }
     /// Apply a uniform linear scale multiplier to this custom stage input.
     pub fn apply_scale(&mut self, new_scale: f64) {
-        let clamped = new_scale.clamp(0.001, 100_000.0);
-        let ratio = if self.scale > 0.0 {
-            clamped / self.scale
-        } else {
-            clamped
-        };
-        self.scale = clamped;
         let base = if self.base_height_cm > 0.0 {
             self.base_height_cm
         } else {
-            self.height_cm.max(0.5)
+            self.height_cm
         };
-        self.height_cm = (base * clamped).clamp(0.5, 1_000_000.0);
-        if let Some(w) = &mut self.width_cm {
-            *w = (*w * ratio).clamp(0.1, 1_000_000.0);
-        }
-        if self.shape == TargetShape::Phallic {
-            self.weight_kg = estimate_phallic_weight_kg(self.height_cm, self.width_cm);
-        } else if self.weight_kg > 0.0 {
-            self.weight_kg = (self.weight_kg * ratio.powi(3)).clamp(MIN_KG, MAX_KG);
-        }
+        let length = super::measurements::scaled_length(base, new_scale);
+        (self.width_cm, self.weight_kg) = resized_dimensions(
+            self.height_cm,
+            length,
+            self.width_cm,
+            self.weight_kg,
+            self.shape == TargetShape::Phallic,
+        );
+        self.scale = length / base;
+        self.height_cm = length;
     }
 }
 impl VisualizeState {
     /// Apply a uniform linear scale multiplier to the target figure.
     pub fn apply_target_scale(&mut self, new_scale: f64) {
-        let clamped = new_scale.clamp(0.001, 100_000.0);
-        let ratio = if self.target_scale > 0.0 {
-            clamped / self.target_scale
-        } else {
-            clamped
-        };
-        self.target_scale = clamped;
         let base = if self.target_base_cm > 0.0 {
             self.target_base_cm
         } else {
-            self.target_cm.max(0.5)
+            self.target_cm
         };
-        self.target_cm = (base * clamped).clamp(0.5, 1_000_000.0);
-        if let Some(w) = &mut self.target_width_cm {
-            *w = (*w * ratio).clamp(0.1, 1_000_000.0);
-        }
-        if self.is_penis_subject() {
-            self.target_kg = estimate_phallic_weight_kg(self.target_cm, self.target_width_cm);
-        } else if self.target_kg > 0.0 {
-            self.target_kg = (self.target_kg * ratio.powi(3)).clamp(MIN_KG, MAX_KG);
-        }
+        let length = super::measurements::scaled_length(base, new_scale);
+        (self.target_width_cm, self.target_kg) = resized_dimensions(
+            self.target_cm,
+            length,
+            self.target_width_cm,
+            self.target_kg,
+            self.is_penis_subject(),
+        );
+        self.target_scale = length / base;
+        self.target_cm = length;
     }
     pub fn is_penis_subject(&self) -> bool {
         self.target_view.is_penis()
@@ -209,7 +218,10 @@ impl VisualizeState {
             let cur = self.custom_inputs[idx].view_kind;
             if shape == TargetShape::Phallic {
                 self.custom_inputs[idx].force_model = false;
-                self.set_input_sub_view(idx, CharacterViewKind::for_shape(TargetShape::Phallic, side));
+                self.set_input_sub_view(
+                    idx,
+                    CharacterViewKind::for_shape(TargetShape::Phallic, side),
+                );
             } else if shape == TargetShape::Foot {
                 let next = if side {
                     if cur == CharacterViewKind::FootSideDown {

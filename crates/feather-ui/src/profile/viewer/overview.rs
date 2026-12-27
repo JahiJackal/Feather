@@ -7,6 +7,8 @@ use std::collections::HashMap;
 
 impl ProfileView<'_> {
     pub(super) fn overview(&mut self, ui: &mut egui::Ui, main_w: f32) {
+        let overview_width = crate::profile::overview_width(ui, main_w);
+        ui.set_width(overview_width);
         let prof = self.prof;
         let session = &mut self.session;
         let general = &mut *self.general;
@@ -14,8 +16,6 @@ impl ProfileView<'_> {
         let images = &mut *self.images;
         let revealed_spoilers = &mut *self.revealed_spoilers;
         let actions = &mut *self.actions;
-        let overview_width = crate::profile::overview_width(ui, main_w);
-        ui.set_width(overview_width);
         let parser = BBCodeParser::standard();
         let nodes = parser.parse(&prof.description);
         let empty_chars = HashMap::new();
@@ -68,6 +68,11 @@ impl ProfileView<'_> {
         }
 
         drop(chars_guard);
+        ui.add_space(10.0);
+        let jump = self.matching(ui);
+        if jump {
+            ui.scroll_to_cursor(Some(egui::Align::TOP));
+        }
         self.kinks(ui, overview_width);
     }
 }

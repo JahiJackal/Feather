@@ -196,7 +196,7 @@ pub(super) fn paint_horizontal_stage(
     while cur_cm <= scale_max_cm + step_cm * 0.01 {
         let x = plot_left + (cur_cm * px_per_cm) as f32;
         if x >= plot_left - 1.0 && x <= plot_right + 2.0 {
-            let is_origin = cur_cm <= 0.0001;
+            let is_origin = cur_cm == 0.0;
             let draw_line = if is_origin {
                 ui_opts.show_ground_line
             } else {

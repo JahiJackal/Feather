@@ -2,44 +2,22 @@
 
 Thank you for your interest in contributing to **Feather**!
 
+Start with the [developer index](docs/INDEX.md) to find the code and guidance for your task.
+
 ## Prerequisites
 
-- **Rust** (stable toolchain via [rustup](https://rustup.rs/)).
-- **Linux build dependencies** (Debian/Ubuntu):
-  ```bash
-  sudo apt-get install -y \
-    libasound2-dev \
-    libdbus-1-dev \
-    libssl-dev \
-    libwayland-dev \
-    libxkbcommon-dev \
-    pkg-config
-  ```
-- **Optional — Windows cross-compilation & Wine testing on Linux**:
-  ```bash
-  sudo apt-get install -y mingw-w64 wine
-  rustup target add x86_64-pc-windows-gnu
-  ./run-wine.sh
-  ```
+Install stable Rust using [rustup](https://rustup.rs/). Follow the native setup guide for [Linux](docs/platforms/linux.md), [Windows](docs/platforms/windows.md) or [macOS](docs/platforms/macos.md). The Windows guide also covers Linux cross-compilation, Wine and the maintainer VM.
 
 ## Development Workflow
 
-```bash
-# Run all workspace tests
+Run commands from the repository root. Start with a focused test, then verify the workspace and optimized build.
+
+```sh
 cargo test --workspace
-
-# Check for zero warnings (matches CI)
-RUSTFLAGS="-D warnings" cargo test --workspace
-
-# Build optimized release binary
 cargo build --release
-
-# Install locally on Linux (~/.local/bin/feather + desktop entry & icons)
-./install.sh
-
-# Cross-check Windows target from Linux
-cargo check --target x86_64-pc-windows-gnu
 ```
+
+See [build variants](docs/development/building.md), [warning-free CI checks](docs/development/testing.md) and [troubleshooting](docs/development/troubleshooting.md). Maintainers can follow the [release procedure](docs/development/releasing.md) for packaging and publication.
 
 ## Coding Conventions
 
@@ -55,3 +33,4 @@ cargo check --target x86_64-pc-windows-gnu
 1. Keep PRs focused on a single feature or bug fix.
 2. Verify `cargo test --workspace` and `cargo build --release` pass with zero warnings.
 3. Add a brief summary of user-facing changes (and note if you tested on Linux, Windows, or Wine).
+4. Update the [affected guides and index](docs/INDEX.md) alongside behavior or design changes. Follow the [documentation guide](docs/development/documentation.md) and run `python3 scripts/check_docs.py`.

@@ -15,8 +15,8 @@ use crate::visualiser::stage::{
     format_short_metric, format_short_weight, StageLayoutMode, VisualizeMode,
 };
 
+use super::measurements::LengthUnit;
 use super::{RefCategory, RemoteImageState, TargetShape, VisualizeState, REF_OBJECTS};
-use crate::visualize_presets::PresetHeightUnit;
 use egui::{Color32, RichText, ScrollArea, Stroke, Ui};
 use fchat_storage::{GeneralSettings, SavedVisualiserCharacter};
 
@@ -43,7 +43,7 @@ pub struct NewInputDraft {
     pub label: String,
     pub height_str: String,
     pub weight_str: String,
-    pub unit: PresetHeightUnit,
+    pub unit: LengthUnit,
     pub shape: TargetShape,
     pub image_url_str: String,
     pub error: Option<String>,
@@ -55,7 +55,7 @@ impl Default for NewInputDraft {
             label: String::new(),
             height_str: "170".to_string(),
             weight_str: "70".to_string(),
-            unit: PresetHeightUnit::Cm,
+            unit: LengthUnit::Cm,
             shape: TargetShape::Male,
             image_url_str: String::new(),
             error: None,
@@ -99,308 +99,308 @@ pub fn render_visualiser_sidebar(
             ui.set_width(sidebar_w - 20.0);
             ui.set_min_height((total_h - 20.0).max(200.0));
 
-                    ScrollArea::vertical()
-                        .id_salt("vis_controls_scroll")
-                        .max_height((total_h - 20.0).max(200.0))
-                        .show(ui, |ui| {
-                            if let Some((char_name, active_mode, has_h, has_p, has_v)) = vis
-                                .profile_compare
-                                .as_ref()
-                                .map(|pc| {
-                                    (
-                                        pc.character_name.clone(),
-                                        pc.active_mode,
-                                        pc.target_height.is_some(),
-                                        pc.target_penis.is_some(),
-                                        pc.target_volume.is_some(),
-                                    )
-                                })
-                                .filter(|(_, _, h, p, v)| *h || *p || *v)
-                            {
-                                ui.label(
-                                    RichText::new(format!("Compare ({char_name})"))
-                                        .family(bold_font_family())
-                                        .color(palette.accent_hover),
-                                );
-                                ui.add_space(4.0);
-                                let mut next_mode = active_mode;
-                                egui::ComboBox::from_id_salt("vis_profile_compare_mode_cb")
-                                    .selected_text(active_mode.label())
-                                    .width(ui.available_width())
-                                    .show_ui(ui, |ui| {
-                                        if has_h {
-                                            ui.selectable_value(
-                                                &mut next_mode,
-                                                crate::profile::measurements::ProfileCompareMode::Height,
-                                                crate::profile::measurements::ProfileCompareMode::Height.label(),
-                                            );
-                                        }
-                                        if has_p {
-                                            ui.selectable_value(
-                                                &mut next_mode,
-                                                crate::profile::measurements::ProfileCompareMode::Penis,
-                                                crate::profile::measurements::ProfileCompareMode::Penis.label(),
-                                            );
-                                        }
-                                        if has_v {
-                                            ui.selectable_value(
-                                                &mut next_mode,
-                                                crate::profile::measurements::ProfileCompareMode::Volume,
-                                                crate::profile::measurements::ProfileCompareMode::Volume.label(),
-                                            );
-                                        }
-                                    });
-                                if next_mode != active_mode {
-                                    vis.apply_profile_compare_mode(next_mode);
+            ScrollArea::vertical()
+                .id_salt("vis_controls_scroll")
+                .max_height((total_h - 20.0).max(200.0))
+                .show(ui, |ui| {
+                    if let Some((char_name, active_mode, has_h, has_p, has_v)) = vis
+                        .profile_compare
+                        .as_ref()
+                        .map(|pc| {
+                            (
+                                pc.character_name.clone(),
+                                pc.active_mode,
+                                pc.target_height.is_some(),
+                                pc.target_penis.is_some(),
+                                pc.target_volume.is_some(),
+                            )
+                        })
+                        .filter(|(_, _, h, p, v)| *h || *p || *v)
+                    {
+                        ui.label(
+                            RichText::new(format!("Compare ({char_name})"))
+                                .family(bold_font_family())
+                                .color(palette.accent_hover),
+                        );
+                        ui.add_space(4.0);
+                        let mut next_mode = active_mode;
+                        egui::ComboBox::from_id_salt("vis_profile_compare_mode_cb")
+                            .selected_text(active_mode.label())
+                            .width(ui.available_width())
+                            .show_ui(ui, |ui| {
+                                if has_h {
+                                    ui.selectable_value(
+                                        &mut next_mode,
+                                        crate::profile::measurements::ProfileCompareMode::Height,
+                                        crate::profile::measurements::ProfileCompareMode::Height
+                                            .label(),
+                                    );
                                 }
-                                ui.add_space(6.0);
-                                ui.separator();
-                                ui.add_space(6.0);
-                            }
-
-                            if vis.mode == VisualizeMode::Volume {
-                                crate::visualiser::volume_sidebar::render_volume_sidebar_controls(
-                                    ui, vis, palette,
-                                );
-                            } else {
-                            // Target weight input when in Weight comparison mode
-                            if vis.mode == VisualizeMode::Weight {
-                                ui.label(
-                                    RichText::new("Your Weight")
-                                        .family(bold_font_family())
-                                        .color(palette.text_primary),
-                                );
-                                ui.add_space(4.0);
-                                ui.add(
-                                    super::views::weight_editor(&mut vis.target_kg).suffix(" kg"),
-                                );
-                                ui.add_space(8.0);
-                            }
-
-                            if vis.supports_horizontal_layouts() {
-                                ui.label(
-                                    RichText::new("View Mode")
-                                        .family(bold_font_family())
-                                        .color(palette.text_primary),
-                                );
-                                ui.add_space(4.0);
-                                egui::Frame::new()
-                                    .fill(palette.panel_bg)
-                                    .corner_radius(6.0)
-                                    .inner_margin(egui::Margin::same(3))
-                                    .stroke(Stroke::new(1.0_f32, palette.border))
-                                    .show(ui, |ui| {
-                                        ui.set_width((ui.available_width() - 6.0).max(160.0));
-                                        ui.horizontal(|ui| {
-                                            ui.spacing_mut().item_spacing.x = 3.0;
-                                            let n = StageLayoutMode::ALL.len() as f32;
-                                            let seg_w = ((ui.available_width() - 3.0 * (n - 1.0)) / n)
-                                                .max(48.0);
-                                            for &lm in StageLayoutMode::ALL {
-                                                let active = vis.penis_layout == lm;
-                                                let btn = egui::Button::new(
-                                                    RichText::new(lm.label())
-                                                        .small()
-                                                        .strong()
-                                                        .color(if active {
-                                                            Color32::WHITE
-                                                        } else {
-                                                            palette.text_muted
-                                                        }),
-                                                )
-                                                .fill(if active {
-                                                    palette.accent
-                                                } else {
-                                                    Color32::TRANSPARENT
-                                                })
-                                                .stroke(Stroke::NONE)
-                                                .corner_radius(4.0)
-                                                .min_size(egui::Vec2::new(seg_w, 22.0));
-                                                if ui
-                                                    .add(btn)
-                                                    .on_hover_text(lm.tooltip())
-                                                    .clicked()
-                                                {
-                                                    vis.penis_layout = lm;
-                                                }
-                                            }
-                                        });
-                                    });
-                                ui.add_space(6.0);
-                                let mut side_view = vis.target_view.is_side_view();
-                                if ui
-                                    .checkbox(&mut side_view, "Side View")
-                                    .on_hover_text(
-                                        "Show figures from the side",
-                                    )
-                                    .changed()
-                                {
-                                    vis.set_penis_side_view(side_view);
+                                if has_p {
+                                    ui.selectable_value(
+                                        &mut next_mode,
+                                        crate::profile::measurements::ProfileCompareMode::Penis,
+                                        crate::profile::measurements::ProfileCompareMode::Penis
+                                            .label(),
+                                    );
                                 }
-                                ui.add_space(8.0);
-                            }
+                                if has_v {
+                                    ui.selectable_value(
+                                        &mut next_mode,
+                                        crate::profile::measurements::ProfileCompareMode::Volume,
+                                        crate::profile::measurements::ProfileCompareMode::Volume
+                                            .label(),
+                                    );
+                                }
+                            });
+                        if next_mode != active_mode {
+                            vis.apply_profile_compare_mode(next_mode);
+                        }
+                        ui.add_space(6.0);
+                        ui.separator();
+                        ui.add_space(6.0);
+                    }
 
+                    if vis.mode == VisualizeMode::Volume {
+                        crate::visualiser::volume_sidebar::render_volume_sidebar_controls(
+                            ui, vis, palette,
+                        );
+                    } else {
+                        // Target weight input when in Weight comparison mode
+                        if vis.mode == VisualizeMode::Weight {
                             ui.label(
-                                RichText::new("Your Measurement Shape")
+                                RichText::new("Your Weight")
                                     .family(bold_font_family())
                                     .color(palette.text_primary),
                             );
                             ui.add_space(4.0);
-                            let penis_model = vis.is_penis_subject() && !vis.use_remote_image;
-                            let foot_model = vis.is_foot_subject() && !vis.use_remote_image;
-                            let selected_shape_label = if penis_model {
-                                "Phallic (3D)".to_string()
-                            } else if foot_model {
-                                "Foot (3D)".to_string()
-                            } else if vis.use_remote_image && vis.remote_image_url.is_some() {
-                                "Linked Image".to_string()
-                            } else {
-                                vis.target_shape.label().to_string()
-                            };
-                            egui::ComboBox::from_id_salt("vis_target_shape_cb")
-                                .selected_text(selected_shape_label)
-                                .width(ui.available_width())
-                                .show_ui(ui, |ui| {
-                                    if vis.remote_image_url.is_some() {
-                                        if ui
-                                            .selectable_label(vis.use_remote_image, "Linked Image")
-                                            .clicked()
-                                        {
-                                            vis.use_remote_image = true;
-                                        }
-                                        ui.separator();
-                                    }
-                                    for &sh in TargetShape::ALL {
-                                        let is_sel = !vis.use_remote_image && vis.target_shape == sh;
-                                        if ui.selectable_label(is_sel, sh.label()).clicked() {
-                                            vis.select_shape(sh);
-                                        }
-                                    }
-                                });
-
+                            ui.add(super::views::weight_editor(&mut vis.target_kg).suffix(" kg"));
                             ui.add_space(8.0);
-                            ui.horizontal(|ui| {
-                                if ui.small_button("Auto-Pick").clicked() {
-                                    vis.apply_smart_defaults();
+                        }
+
+                        if vis.supports_horizontal_layouts() {
+                            ui.label(
+                                RichText::new("View Mode")
+                                    .family(bold_font_family())
+                                    .color(palette.text_primary),
+                            );
+                            ui.add_space(4.0);
+                            egui::Frame::new()
+                                .fill(palette.panel_bg)
+                                .corner_radius(6.0)
+                                .inner_margin(egui::Margin::same(3))
+                                .stroke(Stroke::new(1.0_f32, palette.border))
+                                .show(ui, |ui| {
+                                    ui.set_width((ui.available_width() - 6.0).max(160.0));
+                                    ui.horizontal(|ui| {
+                                        ui.spacing_mut().item_spacing.x = 3.0;
+                                        let n = StageLayoutMode::ALL.len() as f32;
+                                        let seg_w = ((ui.available_width() - 3.0 * (n - 1.0)) / n)
+                                            .max(48.0);
+                                        for &lm in StageLayoutMode::ALL {
+                                            let active = vis.penis_layout == lm;
+                                            let btn = egui::Button::new(
+                                                RichText::new(lm.label()).small().strong().color(
+                                                    if active {
+                                                        Color32::WHITE
+                                                    } else {
+                                                        palette.text_muted
+                                                    },
+                                                ),
+                                            )
+                                            .fill(if active {
+                                                palette.accent
+                                            } else {
+                                                Color32::TRANSPARENT
+                                            })
+                                            .stroke(Stroke::NONE)
+                                            .corner_radius(4.0)
+                                            .min_size(egui::Vec2::new(seg_w, 22.0));
+                                            if ui.add(btn).on_hover_text(lm.tooltip()).clicked() {
+                                                vis.penis_layout = lm;
+                                            }
+                                        }
+                                    });
+                                });
+                            ui.add_space(6.0);
+                            let mut side_view = vis.target_view.is_side_view();
+                            if ui
+                                .checkbox(&mut side_view, "Side View")
+                                .on_hover_text("Show figures from the side")
+                                .changed()
+                            {
+                                vis.set_penis_side_view(side_view);
+                            }
+                            ui.add_space(8.0);
+                        }
+
+                        ui.label(
+                            RichText::new("Your Measurement Shape")
+                                .family(bold_font_family())
+                                .color(palette.text_primary),
+                        );
+                        ui.add_space(4.0);
+                        let penis_model = vis.is_penis_subject() && !vis.use_remote_image;
+                        let foot_model = vis.is_foot_subject() && !vis.use_remote_image;
+                        let selected_shape_label = if penis_model {
+                            "Phallic (3D)".to_string()
+                        } else if foot_model {
+                            "Foot (3D)".to_string()
+                        } else if vis.use_remote_image && vis.remote_image_url.is_some() {
+                            "Linked Image".to_string()
+                        } else {
+                            vis.target_shape.label().to_string()
+                        };
+                        egui::ComboBox::from_id_salt("vis_target_shape_cb")
+                            .selected_text(selected_shape_label)
+                            .width(ui.available_width())
+                            .show_ui(ui, |ui| {
+                                if vis.remote_image_url.is_some() {
+                                    if ui
+                                        .selectable_label(vis.use_remote_image, "Linked Image")
+                                        .clicked()
+                                    {
+                                        vis.use_remote_image = true;
+                                    }
+                                    ui.separator();
                                 }
-                                if ui.small_button("Clear Refs").clicked() {
-                                    vis.clear_references();
+                                for &sh in TargetShape::ALL {
+                                    let is_sel = !vis.use_remote_image && vis.target_shape == sh;
+                                    if ui.selectable_label(is_sel, sh.label()).clicked() {
+                                        vis.select_shape(sh);
+                                    }
                                 }
                             });
-                            ui.add_space(4.0);
-                            if ui
-                                .small_button("Manage Saved Characters...")
-                                .on_hover_text("View or remove saved comparison characters in Settings")
-                                .clicked()
-                            {
-                                open_preset_settings = true;
-                            }
 
-                            // ─── 1. COLLAPSIBLE "ADD INPUT" CATEGORY ──────────
-                            ui.add_space(6.0);
+                        ui.add_space(8.0);
+                        ui.horizontal(|ui| {
+                            if ui.small_button("Auto-Pick").clicked() {
+                                vis.apply_smart_defaults();
+                            }
+                            if ui.small_button("Clear Refs").clicked() {
+                                vis.clear_references();
+                            }
+                        });
+                        ui.add_space(4.0);
+                        if ui
+                            .small_button("Manage Saved Characters...")
+                            .on_hover_text("View or remove saved comparison characters in Settings")
+                            .clicked()
+                        {
+                            open_preset_settings = true;
+                        }
+
+                        // ─── 1. COLLAPSIBLE "ADD INPUT" CATEGORY ──────────
+                        ui.add_space(6.0);
+                        ui.separator();
+                        let add_title = if vis.custom_inputs.is_empty() {
+                            "Add Input".to_string()
+                        } else {
+                            format!("Add Input ({})", vis.custom_inputs.len())
+                        };
+                        egui::CollapsingHeader::new(
+                            RichText::new(add_title)
+                                .small()
+                                .family(bold_font_family())
+                                .color(palette.accent_hover),
+                        )
+                        .id_salt("vis_cat_add_input")
+                        .default_open(false)
+                        .show(ui, |ui| {
+                            render_add_input_section(ui, now_secs, vis, palette);
+                        });
+
+                        // ─── 2. COLLAPSIBLE BUILT-IN CATEGORIES ───────────
+                        let cats = [
+                            (RefCategory::Micro, "Micro", "vis_cat_micro"),
+                            (RefCategory::Small, "Small Objects", "vis_cat_small"),
+                            (
+                                RefCategory::PeopleAndEveryday,
+                                "People & Everyday",
+                                "vis_cat_people",
+                            ),
+                            (
+                                RefCategory::Buildings,
+                                "Famous Buildings",
+                                "vis_cat_buildings",
+                            ),
+                            (RefCategory::Macro, "Macro", "vis_cat_macro"),
+                        ];
+                        for (cat, cat_title, salt) in cats {
+                            ui.add_space(4.0);
                             ui.separator();
-                            let add_title = if vis.custom_inputs.is_empty() {
-                                "Add Input".to_string()
+                            let selected_count = REF_OBJECTS
+                                .iter()
+                                .filter(|r| {
+                                    r.category == cat && vis.selected_refs.contains(&r.kind)
+                                })
+                                .count();
+                            let header_lbl = if selected_count > 0 {
+                                format!("{cat_title} ({selected_count})")
                             } else {
-                                format!("Add Input ({})", vis.custom_inputs.len())
+                                cat_title.to_string()
                             };
                             egui::CollapsingHeader::new(
-                                RichText::new(add_title)
+                                RichText::new(header_lbl)
                                     .small()
                                     .family(bold_font_family())
                                     .color(palette.accent_hover),
                             )
-                            .id_salt("vis_cat_add_input")
-                            .default_open(false)
+                            .id_salt(salt)
+                            .default_open(
+                                selected_count > 0 || cat == RefCategory::PeopleAndEveryday,
+                            )
                             .show(ui, |ui| {
-                                render_add_input_section(ui, now_secs, vis, palette);
-                            });
-
-                            // ─── 2. COLLAPSIBLE BUILT-IN CATEGORIES ───────────
-                            let cats = [
-                                (RefCategory::Small, "Small Objects", "vis_cat_small"),
-                                (
-                                    RefCategory::PeopleAndEveryday,
-                                    "People & Everyday",
-                                    "vis_cat_people",
-                                ),
-                                (
-                                    RefCategory::Buildings,
-                                    "Famous Buildings",
-                                    "vis_cat_buildings",
-                                ),
-                            ];
-                            for (cat, cat_title, salt) in cats {
-                                ui.add_space(4.0);
-                                ui.separator();
-                                let selected_count = REF_OBJECTS
-                                    .iter()
-                                    .filter(|r| r.category == cat && vis.selected_refs.contains(&r.kind))
-                                    .count();
-                                let header_lbl = if selected_count > 0 {
-                                    format!("{cat_title} ({selected_count})")
-                                } else {
-                                    cat_title.to_string()
-                                };
-                                egui::CollapsingHeader::new(
-                                    RichText::new(header_lbl)
-                                        .small()
-                                        .family(bold_font_family())
-                                        .color(palette.accent_hover),
-                                )
-                                .id_salt(salt)
-                                .default_open(selected_count > 0 || cat == RefCategory::PeopleAndEveryday)
-                                .show(ui, |ui| {
-                                    for spec in REF_OBJECTS.iter().filter(|r| r.category == cat) {
-                                        let mut checked = vis.selected_refs.contains(&spec.kind);
-                                        let lbl = if vis.mode == VisualizeMode::Weight {
-                                            format!(
-                                                "{} ({})",
-                                                spec.name,
-                                                format_short_weight(spec.weight_kg)
-                                            )
+                                for spec in REF_OBJECTS.iter().filter(|r| r.category == cat) {
+                                    let mut checked = vis.selected_refs.contains(&spec.kind);
+                                    let lbl = if vis.mode == VisualizeMode::Weight
+                                        && spec.weight_kg > 0.0
+                                    {
+                                        format!(
+                                            "{} ({})",
+                                            spec.name,
+                                            format_short_weight(spec.weight_kg)
+                                        )
+                                    } else {
+                                        format!(
+                                            "{} ({})",
+                                            spec.name,
+                                            format_short_metric(spec.height_cm)
+                                        )
+                                    };
+                                    if ui
+                                        .checkbox(&mut checked, RichText::new(lbl).small())
+                                        .changed()
+                                    {
+                                        if checked {
+                                            vis.selected_refs.insert(spec.kind);
                                         } else {
-                                            format!(
-                                                "{} ({})",
-                                                spec.name,
-                                                format_short_metric(spec.height_cm)
-                                            )
-                                        };
-                                        if ui
-                                            .checkbox(&mut checked, RichText::new(lbl).small())
-                                            .changed()
-                                        {
-                                            if checked {
-                                                vis.selected_refs.insert(spec.kind);
-                                            } else {
-                                                vis.selected_refs.remove(&spec.kind);
-                                            }
+                                            vis.selected_refs.remove(&spec.kind);
                                         }
                                     }
-                                });
-                            }
-                            }
+                                }
+                            });
+                        }
+                    }
 
-                            // ─── 3. COLLAPSIBLE "SAVED CHARACTERS" CATEGORY ───
-                            if !general.saved_visualiser_characters.is_empty() {
-                                ui.add_space(4.0);
-                                ui.separator();
-                                render_saved_characters_sidebar_section(
-                                    ui, vis, general, palette, actions,
-                                );
-                            }
+                    // ─── 3. COLLAPSIBLE "SAVED CHARACTERS" CATEGORY ───
+                    if !general.saved_visualiser_characters.is_empty() {
+                        ui.add_space(4.0);
+                        ui.separator();
+                        render_saved_characters_sidebar_section(ui, vis, general, palette, actions);
+                    }
 
-                            // ─── 4. COLLAPSIBLE "UI OPTIONS" CATEGORY ─────────
-                            ui.add_space(4.0);
-                            ui.separator();
-                            crate::visualiser::ui_options::render_ui_options_section(
-                                ui,
-                                &mut vis.ui_options,
-                                palette,
-                                (vis.mode != VisualizeMode::Volume).then_some(general),
-                            );
-                        });
+                    // ─── 4. COLLAPSIBLE "UI OPTIONS" CATEGORY ─────────
+                    ui.add_space(4.0);
+                    ui.separator();
+                    crate::visualiser::ui_options::render_ui_options_section(
+                        ui,
+                        &mut vis.ui_options,
+                        palette,
+                        (vis.mode != VisualizeMode::Volume).then_some(general),
+                    );
                 });
+        });
 
     open_preset_settings
 }

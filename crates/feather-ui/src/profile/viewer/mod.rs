@@ -10,11 +10,13 @@ use std::collections::HashSet;
 pub(crate) mod friends;
 mod info;
 mod kinks;
+mod matching;
 mod overview;
 mod quick_info;
 mod sidebar;
 mod tabs;
 struct ProfileView<'a> {
+    profiles: &'a crate::profile::cache::ProfileCache,
     prof: &'a CharacterProfile,
     own_prof: Option<&'a CharacterProfile>,
     is_self_profile: bool,
@@ -95,7 +97,9 @@ pub(crate) fn show(
                         modals.gallery_lightbox_idx = None;
                     }
                     if modals.profile_target != target
-                        && profiles.get(&modals.profile_target.to_lowercase()).is_none()
+                        && profiles
+                            .get(&modals.profile_target.to_lowercase())
+                            .is_none()
                     {
                         actions.push(ModalAction::FetchProfile(modals.profile_target.clone()));
                     }
@@ -191,6 +195,7 @@ pub(crate) fn show(
                 let sidebar_w = 248.0_f32.min((inner_size.x * 0.30).max(200.0));
 
                 let mut view = ProfileView {
+                    profiles,
                     prof,
                     own_prof,
                     is_self_profile,

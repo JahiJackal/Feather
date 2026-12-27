@@ -193,7 +193,7 @@ pub(super) fn render_auto_backup_tab(
                         "No backups in this folder yet. Click 'Back Up Now' or enable a schedule above.",
                     )
                     .small()
-                    .italics()
+                    .family(crate::fonts::italic_font_family())
                     .color(palette.text_muted),
                 );
             }

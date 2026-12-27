@@ -1,0 +1,38 @@
+# Visualiser comparisons, zoom and sharing
+
+[Developer index](../INDEX.md) · [BBCode fallback rule](../compatibility/horizon.md#bbcode-fallback-rule) · [Profile inputs](profiles.md) · [Media](media.md)
+
+## Follow a comparison
+
+1. [VisualizeState](../../crates/feather-ui/src/visualiser/state.rs) holds the current comparison. [Stage modes](../../crates/feather-ui/src/visualiser/stage.rs) select length, weight or volume. A character's [view](../../crates/feather-ui/src/visualiser/view_kind.rs) determines the depicted subject and orientation. A stage layout determines how figures are arranged.
+2. [Measurements](../../crates/feather-ui/src/visualiser/measurements.rs) convert displayed units to centimeters. The protocol's `fpm/length.rs` defines the range from 0.01 mm to 150,000 km. [View calculations](../../crates/feather-ui/src/visualiser/views.rs) handle resized dimensions and weight. Figure scale changes measurements. Camera zoom changes the viewport.
+3. [Comparison](../../crates/feather-ui/src/visualiser/comparison.rs) resolves figures for the dialog and inline previews. Inspect the resolved size, URL and model tones before editing the renderer. Dialog resolution can use local settings and saved characters. Inline resolution uses the shared data and default settings.
+4. When adding [reference objects](../../crates/feather-ui/src/visualiser/references.rs), preserve existing IDs. Snapshots store those IDs, so changing one can reinterpret old messages.
+
+## Scale across views
+
+A character keeps the same size multiplier when switching views. Width follows the effective length ratio after clamping. Ordinary positive mass scales with the cube of that ratio. The penis view recalculates its estimate from the resized measurements. Applicable volume values in liters scale with the cube of the multiplier.
+
+Shares contain resolved measurements. Applying the sender’s multiplier again on restore would resize the character twice. Check the [editor tests](../../crates/feather-ui/src/visualiser/editor/controls.rs) and the [scale decision](../decisions/0008-visualiser.md) when changing this behavior.
+
+## Images and 3D models
+
+The dialog prefers a linked image for a phallic figure. Without one it uses the model. The user can switch a linked figure to 3D locally. An active URL clears model tones in the resolved comparison. Saved character textures load on demand and are released when the visualiser and its settings close.
+
+- [Model projection](../../crates/feather-ui/src/visualiser/model.rs) uses orthographic views of `assets/visualiser/johnson.obj`. Clip the bottom 25% before measuring, computing bounds or building outlines. The remaining 75% spans the requested length. The reference diameter uses the cross-section at Z = 0. [Profile extraction](../../crates/feather-ui/src/profile/measurements.rs) already converts circumference to diameter.
+- [Skin tone extraction](../../crates/feather-ui/src/profile/skin_tone.rs) uses the first recognized word in the profile field. Explicit profile metadata can override skin and nail colors. The [packing example](../../crates/feather-ui/examples/pack_visualiser.rs) combines the normal map and three mask alphas into `material.png`.
+- [Foot projection](../../crates/feather-ui/src/visualiser/model/foot.rs) distinguishes sole, top, upright side and resting side poses. Check the pose and stage orientation independently when a preview appears rotated.
+
+## Zoom and capture
+
+[Zoom controls](../../crates/feather-ui/src/visualiser/zoom.rs) clamp the stage between 1× and 16× and constrain pan to keep the viewport covered. [Detail rendering](../../crates/feather-ui/src/visualiser/detail.rs) uses visible 512 px tiles for SVGs and model projections with a 48 MiB cache and one texel of internal edge padding. Preview geometry still drives picking and outlines. Enlarging a bitmap remains limited by its source pixels.
+
+For blur or seams, compare a vector, a model and a bitmap at the same zoom. Pan across a tile boundary, then check [capture](../../crates/feather-ui/src/visualiser/capture.rs) at that position. The regression test in `detail.rs` checks tile reuse during capture.
+
+## Sharing and compatibility
+
+[Snapshot encoding](../../crates/feather-ui/src/visualiser/share.rs) uses `[i=fvis1://<base64url>]<summary>[/i]`. Export the active comparison and enabled images only. Keep the saved library local. For model-backed figures omit inactive image URLs and share resolved colors through the optional `rgb` field. Older snapshots without colors use defaults.
+
+[Inline previews](../../crates/feather-ui/src/visualiser/embed.rs) use smaller projections and respect the conversation's embed policy. To debug a mismatch, compare the resolved dialog figure, exported snapshot, decoded figure and inline rendering in order.
+
+Use [round-trip tests](../../crates/feather-ui/src/visualiser/share_tests.rs) for legacy payloads, micro and macro references, foot poses, model colors and private URLs. [Model tests](../../crates/feather-ui/src/visualiser/model/tests.rs) cover clipping and cache release. [BBCode tests](../../crates/feather-ui/src/bbcode/render/tests.rs) cover narrow previews, media permissions and capture recovery.

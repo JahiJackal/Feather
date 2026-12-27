@@ -199,7 +199,8 @@ pub fn snapshot_from_state(vis: &VisualizeState, general: &GeneralSettings) -> V
     let volume = scene.volumes.first();
     let target = scene.figures.first();
     let side = target.is_some_and(|f| f.side || f.foot_pose == FootPose::SideDown);
-    let fd = target.is_some_and(|f| f.shape == TargetShape::Foot && f.foot_pose == FootPose::SideDown);
+    let fd =
+        target.is_some_and(|f| f.shape == TargetShape::Foot && f.foot_pose == FootPose::SideDown);
     let ft = target.is_some_and(|f| f.shape == TargetShape::Foot && f.foot_pose == FootPose::Top);
     let mut refs = Vec::new();
     let mut inps = Vec::new();
@@ -267,7 +268,9 @@ pub fn snapshot_from_state(vis: &VisualizeState, general: &GeneralSettings) -> V
             .filter(|_| vis.mode == VisualizeMode::Weight)
             .map_or(0.0, |f| f.kg),
         sh: target.map_or(0, |f| shape_to_u8(f.shape)),
-        rgb: target.and_then(|f| f.model_tones).map(|t| b64url_encode(t.as_flattened())),
+        rgb: target
+            .and_then(|f| f.model_tones)
+            .map(|t| b64url_encode(t.as_flattened())),
         url: target.filter(|f| !f.side).and_then(|f| f.url.clone()),
         surl: target.filter(|f| f.side).and_then(|f| f.url.clone()),
         vt: volume.map(|v| v.tier_label.clone()).unwrap_or_default(),
@@ -374,11 +377,13 @@ pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapsho
     vis.label = snap.lbl;
     vis.subject = snap.sub;
     if snap.cm > 0.0 {
-        vis.target_cm = snap.cm.max(0.5);
+        vis.target_cm = snap
+            .cm
+            .clamp(super::measurements::MIN_CM, super::measurements::MAX_CM);
         vis.target_base_cm = vis.target_cm;
         vis.target_scale = 1.0;
     }
-    vis.target_width_cm = snap.w.filter(|v| *v > 0.1);
+    vis.target_width_cm = snap.w.filter(|v| v.is_finite() && *v > 0.0);
     if snap.kg > 0.0 {
         vis.target_kg = snap.kg.clamp(MIN_KG, MAX_KG);
     }
@@ -411,25 +416,22 @@ pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapsho
             let shape = u8_to_shape(i.sh);
             let front = i.url.filter(|u| !u.trim().is_empty());
             let side = i.surl.filter(|u| !u.trim().is_empty());
-            let view_kind = CharacterViewKind::for_shape_pose(
-                shape,
-                i.side.unwrap_or(snap.sv),
-                i.fd,
-                i.ft,
-            );
+            let view_kind =
+                CharacterViewKind::for_shape_pose(shape, i.side.unwrap_or(snap.sv), i.fd, i.ft);
             let active_url = if view_kind.is_horizontal_source() {
                 side.clone()
             } else {
                 front.clone()
             };
-            let cm = i.cm.max(0.5);
+            let cm =
+                i.cm.clamp(super::measurements::MIN_CM, super::measurements::MAX_CM);
             CustomStageInput {
                 character: i.character,
                 label: i.lbl,
                 height_cm: cm,
                 base_height_cm: cm,
                 scale: 1.0,
-                width_cm: i.w.filter(|v| *v > 0.1),
+                width_cm: i.w.filter(|v| v.is_finite() && *v > 0.0),
                 weight_kg: if i.kg > 0.0 {
                     i.kg.clamp(MIN_KG, MAX_KG)
                 } else {

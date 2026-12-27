@@ -34,21 +34,22 @@ impl RowStyle {
 
     /// Use the same tint for all activity. A stronger outline indicates a mention.
     pub fn notification(p: &ThemePalette, hovered: bool, mention: bool) -> Self {
-        let tint = match (p.dark, hovered) {
-            (true, false) => 0.30,
-            (true, true) => 0.38,
-            (false, false) => 0.17,
-            (false, true) => 0.23,
+        // Dark accents can be close to the panel itself, especially in Navy.
+        // Use the brighter variant there and reserve the solid accent for selection.
+        let (accent, tint) = if p.dark {
+            (p.accent_hover, if hovered { 0.44 } else { 0.38 })
+        } else {
+            (p.accent, if hovered { 0.32 } else { 0.27 })
         };
         Self {
-            fill: p.panel_bg.lerp_to_gamma(p.accent, tint),
+            fill: p.panel_bg.lerp_to_gamma(accent, tint),
             text: if p.dark {
-                p.text_primary.lerp_to_gamma(Color32::WHITE, 0.40)
+                Color32::WHITE
             } else {
                 p.text_primary
             },
             stroke: Stroke::new(
-                if mention { 2.0_f32 } else { 1.0_f32 },
+                if mention { 2.5_f32 } else { 1.5_f32 },
                 notification_badge(p).0,
             ),
         }
@@ -64,11 +65,11 @@ impl RowStyle {
 pub(crate) fn notification_badge(p: &ThemePalette) -> (Color32, Color32) {
     if p.dark {
         (
-            p.accent_hover.lerp_to_gamma(p.text_primary, 0.40),
+            p.accent_hover.lerp_to_gamma(Color32::WHITE, 0.50),
             Color32::BLACK,
         )
     } else {
-        (p.accent.lerp_to_gamma(p.text_primary, 0.16), Color32::WHITE)
+        (p.accent.lerp_to_gamma(p.text_primary, 0.20), Color32::WHITE)
     }
 }
 
@@ -101,7 +102,11 @@ mod tests {
                 assert_eq!(unread.stroke.color, mention.stroke.color);
                 assert!(mention.stroke.width > unread.stroke.width);
                 assert_ne!(unread.fill, style(UnreadState::None).fill);
-                assert_ne!(unread.fill, p.accent);
+                assert!(contrast(unread.fill, p.panel_bg) >= 1.33, "{theme:?} panel");
+                assert!(
+                    contrast(unread.fill, p.accent) >= 1.15,
+                    "{theme:?} selection"
+                );
                 assert!(contrast(unread.fill, unread.text) >= 4.5, "{theme:?} label");
                 assert!(contrast(unread.fill, badge) >= 3.0, "{theme:?} border");
                 let selected = RowStyle::conversation(&p, true, UnreadState::Mention, hovered);

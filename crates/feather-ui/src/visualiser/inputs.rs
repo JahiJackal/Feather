@@ -1,3 +1,4 @@
+use super::measurements::LengthUnit;
 use super::saved_chars::{character_supports_view, resolve_character_view, saved_character_volume};
 use super::volume::format_container_summary;
 use super::{
@@ -7,7 +8,7 @@ use super::{
     stage::{format_short_imperial, format_short_metric, format_short_weight, VisualizeMode},
     RemoteImageState, VisualizeState,
 };
-use crate::visualize_presets::{format_visualiser_bbcode, PresetHeightUnit};
+use crate::visualize_presets::format_visualiser_bbcode;
 use crate::{fonts::bold_font_family, modals::ModalAction, theme::ThemePalette};
 use egui::{Color32, RichText, Ui};
 use fchat_storage::GeneralSettings;
@@ -123,7 +124,7 @@ pub(super) fn render_add_input_section(
             .selected_text(draft.unit.label())
             .width(52.0)
             .show_ui(ui, |ui| {
-                for u in PresetHeightUnit::ALL {
+                for &u in LengthUnit::ALL {
                     ui.selectable_value(&mut draft.unit, u, u.label());
                 }
             });
@@ -168,8 +169,11 @@ pub(super) fn render_add_input_section(
         .clicked()
     {
         match draft.height_str.trim().parse::<f64>() {
-            Ok(v) if v.is_finite() && v > 0.0 => {
-                let cm = draft.unit.to_cm(v).max(0.5);
+            Ok(v)
+                if (super::measurements::MIN_CM..=super::measurements::MAX_CM)
+                    .contains(&draft.unit.to_cm(v)) =>
+            {
+                let cm = draft.unit.to_cm(v);
                 let weight_kg = draft
                     .weight_str
                     .trim()
@@ -212,7 +216,7 @@ pub(super) fn render_add_input_section(
                 draft.error = None;
             }
             _ => {
-                draft.error = Some("Enter a valid positive number.".into());
+                draft.error = Some("Enter a length from 0.01 mm to 150,000 km.".into());
             }
         }
     }

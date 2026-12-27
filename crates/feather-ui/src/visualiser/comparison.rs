@@ -156,15 +156,14 @@ impl Comparison {
                 .unwrap_or(vis.target_view);
             if let Some((_, r)) = resolve_character_view(ch, requested) {
                 let scale = vis.saved_char_scales.get(&ch.name).copied().unwrap_or(1.0);
-                let cm = (r.height_cm * scale).clamp(0.5, 1_000_000.0);
-                let width = r.width_cm.map(|w| (w * scale).clamp(0.1, 1_000_000.0));
-                let kg = if r.shape == TargetShape::Phallic {
-                    super::views::estimate_phallic_weight_kg(cm, width)
-                } else if r.weight_kg > 0.0 {
-                    (r.weight_kg * scale.powi(3)).clamp(super::views::MIN_KG, super::views::MAX_KG)
-                } else {
-                    0.0
-                };
+                let cm = super::measurements::scaled_length(r.height_cm, scale);
+                let (width, kg) = super::views::resized_dimensions(
+                    r.height_cm,
+                    cm,
+                    r.width_cm,
+                    r.weight_kg,
+                    r.shape == TargetShape::Phallic,
+                );
                 c.figures.push(Figure {
                     id: ItemRef::SavedChar(ch.name.clone()),
                     model_tones: model_tones(r.shape, Some(ch), None),
@@ -304,7 +303,7 @@ impl Comparison {
                 };
                 let aspect = f
                     .width
-                    .map(|w| (w / f.cm.max(0.5)).clamp(0.08, 4.0) as f32)
+                    .map(|w| (w / f.cm).clamp(0.08, 4.0) as f32)
                     .unwrap_or(natural);
                 (
                     Artwork::Silhouette(get_or_rasterize_silhouette(ctx, def)),

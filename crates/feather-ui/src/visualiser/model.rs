@@ -139,7 +139,7 @@ impl Model {
         tones: Tones,
         inline: bool,
     ) -> Self {
-        let length = cm.max(0.5);
+        let length = cm.clamp(super::measurements::MIN_CM, super::measurements::MAX_CM);
         let ratio = (diameter_cm(length, width) / length) as f32;
         let id = if inline {
             Id::new("visualiser_inline_obj")

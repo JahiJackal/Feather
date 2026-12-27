@@ -1,5 +1,6 @@
 mod eicons;
 mod profile_friends;
+mod profile_kinks;
 
 pub use eicons::*;
 
@@ -70,7 +71,10 @@ fn parse_kink_children(v: Option<&Value>) -> Vec<u64> {
     v.and_then(Value::as_array)
         .map(|arr| {
             arr.iter()
-                .filter_map(|c| c.as_u64().or_else(|| c.as_str().and_then(|s| s.parse().ok())))
+                .filter_map(|c| {
+                    c.as_u64()
+                        .or_else(|| c.as_str().and_then(|s| s.parse().ok()))
+                })
                 .collect()
         })
         .unwrap_or_default()
@@ -280,18 +284,12 @@ pub fn parse_profile_images_json(val: &Value) -> (Vec<CharacterGallery>, Vec<Cha
         .map(|arr| {
             arr.iter()
                 .filter_map(|g| {
-                    let id = g
-                        .get("gallery_id")
-                        .or_else(|| g.get("id"))
-                        .and_then(|v| {
-                            v.as_u64()
-                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                        })?;
-                    let name = decode_html(
-                        g.get("name")
-                            .and_then(Value::as_str)
-                            .unwrap_or("Gallery"),
-                    );
+                    let id = g.get("gallery_id").or_else(|| g.get("id")).and_then(|v| {
+                        v.as_u64()
+                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    })?;
+                    let name =
+                        decode_html(g.get("name").and_then(Value::as_str).unwrap_or("Gallery"));
                     let count = g
                         .get("count")
                         .and_then(|v| {
@@ -635,8 +633,13 @@ impl ApiClient {
         } else {
             "bookmark-remove.php"
         };
-        self.query_api(account, password, endpoint, &[("name", character.to_string())])
-            .await?;
+        self.query_api(
+            account,
+            password,
+            endpoint,
+            &[("name", character.to_string())],
+        )
+        .await?;
         Ok(())
     }
 
@@ -695,40 +698,7 @@ impl ApiClient {
             }
         }
 
-        let mut kinks = HashMap::new();
-        if let Some(obj) = val.get("kinks").and_then(Value::as_object) {
-            for (k, v) in obj {
-                if let Some(s) = v.as_str() {
-                    kinks.insert(k.clone(), s.to_string());
-                }
-            }
-        }
-
-        let mut custom_kinks = Vec::new();
-        if let Some(obj) = val.get("custom_kinks").and_then(Value::as_object) {
-            for (k, v) in obj {
-                let id = k.parse::<u64>().unwrap_or(0);
-                let name = decode_html(v.get("name").and_then(Value::as_str).unwrap_or_default());
-                let description = decode_html(
-                    v.get("description")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default(),
-                );
-                let choice = v
-                    .get("choice")
-                    .and_then(Value::as_str)
-                    .unwrap_or("yes")
-                    .to_string();
-                let children = parse_kink_children(v.get("children"));
-                custom_kinks.push(CustomKink {
-                    id,
-                    name,
-                    description,
-                    choice,
-                    children,
-                });
-            }
-        }
+        let (kinks, custom_kinks) = profile_kinks::parse(&val);
 
         let (mut galleries, mut images) = parse_profile_images_json(&val);
 
@@ -777,12 +747,7 @@ impl ApiClient {
             .and_then(Value::as_array)
             .map(|arr| {
                 arr.iter()
-                    .filter_map(|entry| {
-                        entry
-                            .get("name")
-                            .and_then(Value::as_str)
-                            .map(decode_html)
-                    })
+                    .filter_map(|entry| entry.get("name").and_then(Value::as_str).map(decode_html))
                     .collect()
             })
             .unwrap_or_default();
@@ -790,11 +755,17 @@ impl ApiClient {
 
         let last_online_at = val
             .get("last_online_at")
-            .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+            .and_then(|v| {
+                v.as_i64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+            })
             .filter(|&t| t > 0);
         let timezone = val
             .get("timezone")
-            .and_then(|v| v.as_i64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+            .and_then(|v| {
+                v.as_i64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+            })
             .map(|z| z as i32);
 
         let guestbook_enabled = val
@@ -805,13 +776,17 @@ impl ApiClient {
 
         let char_id = val
             .get("id")
-            .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+            .and_then(|v| {
+                v.as_u64()
+                    .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+            })
             .unwrap_or(0);
 
         // F-List serves gallery tabs via `POST json/profile-images.json` (public, no ticket needed).
         // Fetch it when a character has images and `character-data.php` didn't already include `galleries`.
         if char_id > 0 && !images.is_empty() && galleries.is_empty() {
-            if let Ok((fetched_galleries, fetched_images)) = self.fetch_profile_images(char_id).await
+            if let Ok((fetched_galleries, fetched_images)) =
+                self.fetch_profile_images(char_id).await
             {
                 if !fetched_galleries.is_empty() {
                     galleries = fetched_galleries;
@@ -895,10 +870,7 @@ impl ApiClient {
                 account,
                 password,
                 "character-guestbook.php",
-                &[
-                    ("id", character_id.to_string()),
-                    ("page", page.to_string()),
-                ],
+                &[("id", character_id.to_string()), ("page", page.to_string())],
             )
             .await?;
         Ok(parse_guestbook_json(&val, page))
@@ -1166,11 +1138,18 @@ impl ApiClient {
             for item in arr {
                 let id = item
                     .get("id")
-                    .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+                    .and_then(|v| {
+                        v.as_u64()
+                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    })
                     .unwrap_or(0);
                 let group_id = item
                     .get("group_id")
-                    .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
+                    .or_else(|| item.get("kink_group"))
+                    .and_then(|v| {
+                        v.as_u64()
+                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                    })
                     .unwrap_or(0);
                 out.kinks.push(MappingKink {
                     id,
@@ -1187,10 +1166,10 @@ impl ApiClient {
 
         if let Some(arr) = val.get("kink_groups").and_then(Value::as_array) {
             for item in arr {
-                if let Some(id) = item
-                    .get("id")
-                    .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-                {
+                if let Some(id) = item.get("id").and_then(|v| {
+                    v.as_u64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                }) {
                     let name =
                         decode_html(item.get("name").and_then(Value::as_str).unwrap_or_default());
                     out.kink_groups.insert(id, name);
@@ -1200,10 +1179,10 @@ impl ApiClient {
 
         if let Some(arr) = val.get("infotags").and_then(Value::as_array) {
             for item in arr {
-                if let Some(id) = item
-                    .get("id")
-                    .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-                {
+                if let Some(id) = item.get("id").and_then(|v| {
+                    v.as_u64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                }) {
                     let group_id = item
                         .get("group_id")
                         .and_then(|v| {
@@ -1237,10 +1216,10 @@ impl ApiClient {
 
         if let Some(arr) = val.get("infotag_groups").and_then(Value::as_array) {
             for item in arr {
-                if let Some(id) = item
-                    .get("id")
-                    .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-                {
+                if let Some(id) = item.get("id").and_then(|v| {
+                    v.as_u64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                }) {
                     let name =
                         decode_html(item.get("name").and_then(Value::as_str).unwrap_or_default());
                     out.infotag_groups.insert(id, name);
@@ -1250,10 +1229,10 @@ impl ApiClient {
 
         if let Some(arr) = val.get("listitems").and_then(Value::as_array) {
             for item in arr {
-                if let Some(id) = item
-                    .get("id")
-                    .and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok())))
-                {
+                if let Some(id) = item.get("id").and_then(|v| {
+                    v.as_u64()
+                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
+                }) {
                     out.listitems.insert(
                         id,
                         MappingListItem {
@@ -1264,7 +1243,9 @@ impl ApiClient {
                                 .unwrap_or_default()
                                 .to_string(),
                             value: decode_html(
-                                item.get("value").and_then(Value::as_str).unwrap_or_default(),
+                                item.get("value")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or_default(),
                             ),
                         },
                     );
@@ -1385,14 +1366,9 @@ mod tests {
 
     #[test]
     fn test_parse_kink_children() {
-        let raw: Value = serde_json::from_str(
-            r#"{ "children": [5, "7", 562, "not-a-number", null] }"#,
-        )
-        .unwrap();
-        assert_eq!(
-            parse_kink_children(raw.get("children")),
-            vec![5, 7, 562]
-        );
+        let raw: Value =
+            serde_json::from_str(r#"{ "children": [5, "7", 562, "not-a-number", null] }"#).unwrap();
+        assert_eq!(parse_kink_children(raw.get("children")), vec![5, 7, 562]);
 
         assert!(parse_kink_children(raw.get("missing")).is_empty());
         assert!(parse_kink_children(Some(&Value::Null)).is_empty());

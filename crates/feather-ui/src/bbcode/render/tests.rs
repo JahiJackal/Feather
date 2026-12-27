@@ -227,7 +227,12 @@ fn action_prefix_shares_a_run_and_does_not_change_cached_text() {
                         egui::Align::Min,
                         action.then_some(("Sam ", Color32::RED)),
                     );
-                    let [SelectableAtom::RichText { text, spans, .. }] = renderer.atoms.as_slice()
+                    let [SelectableAtom::RichText {
+                        text,
+                        spans,
+                        galley: Some(galley),
+                        ..
+                    }] = renderer.atoms.as_slice()
                     else {
                         panic!("expected a single text run")
                     };
@@ -239,6 +244,13 @@ fn action_prefix_shares_a_run_and_does_not_change_cached_text() {
                             "waves hello"
                         }
                     );
+                    for (section, (_, _, tags)) in galley.job.sections.iter().zip(spans) {
+                        assert!(!section.format.italics, "avoid shearing rasterized glyphs");
+                        assert_eq!(
+                            section.format.font_id.family,
+                            crate::fonts::text_family(tags.bold, action)
+                        );
+                    }
                     assert!(spans.iter().all(|(_, _, style)| style.italic == action));
                     assert_eq!(spans[0].2.bold, action);
                     assert!(spans.last().unwrap().2.bold);
@@ -449,9 +461,13 @@ fn shared_models_draw_in_live_bbcode_previews() {
                     render_bbcode(ui, &nodes, rctx);
                 });
             });
-            let texture = out.textures_delta.set.iter()
+            let texture = out
+                .textures_delta
+                .set
+                .iter()
                 .find(|(_, delta)| delta.image.size() == expected_size)
-                .expect("uploaded a chat-sized 3D projection").0;
+                .expect("uploaded a chat-sized 3D projection")
+                .0;
             assert!(out.shapes.iter().any(|s| {
                 matches!(&s.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == texture)
             }));

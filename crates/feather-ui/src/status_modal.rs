@@ -270,8 +270,6 @@ pub fn show_status_switcher(
             });
 
             if submit_status && !over_limit {
-                sess.own_status = modals.status_draft;
-                sess.own_status_msg = modals.status_msg_draft.clone();
                 sess.send_protocol(ClientCommand::Sta {
                     status: modals.status_draft,
                     statusmsg: modals.status_msg_draft.clone(),

@@ -371,3 +371,24 @@ fn foot_views_and_side_toggle_roundtrip_cleanly() {
         CharacterViewKind::FootTop
     );
 }
+
+#[test]
+fn micro_and_macro_sizes_and_reference_ids_survive_sharing() {
+    use crate::visualiser::measurements::{MAX_CM, MIN_CM};
+    let mut vis = VisualizeState::default();
+    vis.open_for("large".into(), MAX_CM, None, None, None, None);
+    assert_eq!(vis.selected_refs, HashSet::from(["jupiter"]));
+    vis.open_for("tiny".into(), MIN_CM, Some(MIN_CM / 4.), None, None, None);
+    assert_eq!(vis.selected_refs, HashSet::from(["dust"]));
+    vis.selected_refs
+        .extend(["hair", "jupiter", "burj_khalifa"]);
+    let mut input =
+        CustomStageInput::from_character(saved("Large"), CharacterViewKind::Person).unwrap();
+    input.apply_scale(MAX_CM / input.height_cm);
+    vis.custom_inputs.push(input);
+    let restored = roundtrip(&vis, &GeneralSettings::default());
+    assert_eq!(restored.target_cm, MIN_CM);
+    assert_eq!(restored.target_width_cm, Some(MIN_CM / 4.));
+    assert_eq!(restored.selected_refs, vis.selected_refs);
+    assert_eq!(restored.custom_inputs[0].height_cm, MAX_CM);
+}

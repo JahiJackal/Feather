@@ -166,8 +166,8 @@ pub fn compute_horizontal_packed_layout_with_clearance(
     let max_cm = item_specs
         .iter()
         .map(|&(cm, _, _)| cm)
-        .fold(1.0_f64, f64::max);
-    let mut scale_max_cm = (max_cm * 1.12).max(1.0);
+        .fold(super::measurements::MIN_CM, f64::max);
+    let mut scale_max_cm = max_cm * 1.12;
     let mut px_per_cm = (plot_w as f64) / scale_max_cm;
 
     let (mut placed, mut min_y, mut max_y) = pack_horizontal_pass(
@@ -185,7 +185,7 @@ pub fn compute_horizontal_packed_layout_with_clearance(
         }
         let shrink = ((plot_h / packed_h) * 0.96).clamp(0.1, 0.99) as f64;
         px_per_cm *= shrink;
-        scale_max_cm = (plot_w as f64) / px_per_cm.max(1e-9);
+        scale_max_cm = (plot_w as f64) / px_per_cm;
         let res = pack_horizontal_pass(
             item_specs,
             outlines,
@@ -349,8 +349,8 @@ pub fn compute_vertical_packed_layout_with_clearance(
     let max_cm = item_specs
         .iter()
         .map(|&(cm, _, _)| cm)
-        .fold(1.0_f64, f64::max);
-    let mut scale_max_cm = (max_cm * 1.14).max(1.0);
+        .fold(super::measurements::MIN_CM, f64::max);
+    let mut scale_max_cm = max_cm * 1.14;
     let mut px_per_cm = (plot_h as f64) / scale_max_cm;
 
     let (mut placed, mut min_x, mut max_x) =
@@ -362,7 +362,7 @@ pub fn compute_vertical_packed_layout_with_clearance(
         }
         let shrink = ((plot_w / packed_w) * 0.96).clamp(0.1, 0.99) as f64;
         px_per_cm *= shrink;
-        scale_max_cm = (plot_h as f64) / px_per_cm.max(1e-9);
+        scale_max_cm = (plot_h as f64) / px_per_cm;
         let res = pack_vertical_pass(item_specs, outlines, px_per_cm, plot_h, clearance_px);
         placed = res.0;
         min_x = res.1;
@@ -391,6 +391,22 @@ pub fn compute_vertical_packed_layout_with_clearance(
 mod tests {
     use super::*;
     use crate::visualiser::outline::OUTLINE_BINS;
+
+    #[test]
+    fn a_single_object_fits_the_plot_at_both_size_limits() {
+        for cm in [
+            super::super::measurements::MIN_CM,
+            super::super::measurements::MAX_CM,
+        ] {
+            let specs = [(cm, 0.25, false)];
+            let outlines = [tapered_profile()];
+            let vertical = compute_vertical_packed_layout(&specs, &outlines, 0., 800., 600.);
+            assert!((500.0..600.0).contains(&vertical.slots[0].draw_h));
+            let horizontal =
+                compute_horizontal_packed_layout(&specs, &outlines, 0., 800., 600., false);
+            assert!((700.0..800.0).contains(&horizontal.slots[0].draw_len));
+        }
+    }
 
     fn tapered_profile() -> OutlineProfile {
         let mut min_u = [0.0_f32; OUTLINE_BINS];

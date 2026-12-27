@@ -154,7 +154,7 @@ pub fn render_profile_gallery(
     if prof_images.is_empty() {
         ui.label(
             RichText::new("This character has no gallery images.")
-                .italics()
+                .family(crate::fonts::italic_font_family())
                 .color(palette.text_muted),
         );
         return None;
@@ -206,8 +206,7 @@ pub fn render_profile_gallery(
                     );
                     let is_hov = resp.hovered();
 
-                    ui.painter()
-                        .rect_filled(card_rect, 6.0, palette.sidebar_bg);
+                    ui.painter().rect_filled(card_rect, 6.0, palette.sidebar_bg);
                     ui.painter().rect_stroke(
                         card_rect,
                         6.0,
@@ -229,8 +228,7 @@ pub fn render_profile_gallery(
                     match thumb_status {
                         MediaStatus::Ready { texture, size, .. } => {
                             let disp = fit_media_size(size, img_box_w, img_box_h);
-                            let img_rect =
-                                egui::Rect::from_center_size(slot_rect.center(), disp);
+                            let img_rect = egui::Rect::from_center_size(slot_rect.center(), disp);
                             egui::Image::new((texture.id(), disp))
                                 .corner_radius(4.0)
                                 .paint_at(ui, img_rect);
@@ -246,11 +244,7 @@ pub fn render_profile_gallery(
                             let mut child =
                                 ui.new_child(egui::UiBuilder::new().max_rect(slot_rect));
                             child.centered_and_justified(|ui| {
-                                ui.label(
-                                    RichText::new("Failed")
-                                        .small()
-                                        .color(palette.text_muted),
-                                );
+                                ui.label(RichText::new("Failed").small().color(palette.text_muted));
                             });
                         }
                     }
@@ -275,9 +269,7 @@ pub fn render_profile_gallery(
                         cap_ui.set_clip_rect(ui.clip_rect().intersect(cap_rect));
                         cap_ui.add(
                             egui::Label::new(
-                                RichText::new(caption)
-                                    .small()
-                                    .color(palette.text_muted),
+                                RichText::new(caption).small().color(palette.text_muted),
                             )
                             .truncate(),
                         );
@@ -495,62 +487,75 @@ pub fn render_gallery_hover_preview(
     } else {
         (screen.max.x - box_w - pad).max(screen.min.x + pad)
     };
-    let pos_y = (card_rect.center().y - box_h * 0.5)
-        .clamp(screen.min.y + pad, (screen.max.y - box_h - pad).max(screen.min.y + pad));
+    let pos_y = (card_rect.center().y - box_h * 0.5).clamp(
+        screen.min.y + pad,
+        (screen.max.y - box_h - pad).max(screen.min.y + pad),
+    );
 
-    egui::Area::new(crate::modals::state::scoped_id(ctx, "feather_gallery_hover_preview"))
-        .order(egui::Order::Tooltip)
-        .interactable(false)
-        .fixed_pos(egui::pos2(pos_x, pos_y))
-        .show(ctx, |ui| {
-            egui::Frame::popup(ui.style())
-                .fill(palette.panel_bg)
-                .stroke(Stroke::new(1.5_f32, palette.accent_hover))
-                .corner_radius(7.0)
-                .inner_margin(egui::Margin::same(8))
-                .show(ui, |ui| {
-                    ui.set_max_width(disp_size.x.max(220.0));
-                    if let Some((tex, is_loading_full)) = tex_and_loading {
-                        ui.add(egui::Image::new((tex.id(), disp_size)).corner_radius(4.0));
-                        ui.add_space(4.0);
-                        ui.horizontal(|ui| {
-                            if is_loading_full {
-                                ui.spinner();
-                                ui.label(
-                                    RichText::new("Loading full resolution...")
-                                        .small()
-                                        .color(palette.text_muted),
-                                );
-                            } else {
-                                let w = if img.width > 0 { img.width } else { nat_size[0] };
-                                let h = if img.height > 0 { img.height } else { nat_size[1] };
-                                ui.label(
-                                    RichText::new(format!("{w} × {h}"))
-                                        .small()
-                                        .strong()
-                                        .color(palette.text_muted),
-                                );
-                            }
-                        });
-                    } else {
-                        ui.horizontal(|ui| {
+    egui::Area::new(crate::modals::state::scoped_id(
+        ctx,
+        "feather_gallery_hover_preview",
+    ))
+    .order(egui::Order::Tooltip)
+    .interactable(false)
+    .fixed_pos(egui::pos2(pos_x, pos_y))
+    .show(ctx, |ui| {
+        egui::Frame::popup(ui.style())
+            .fill(palette.panel_bg)
+            .stroke(Stroke::new(1.5_f32, palette.accent_hover))
+            .corner_radius(7.0)
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                ui.set_max_width(disp_size.x.max(220.0));
+                if let Some((tex, is_loading_full)) = tex_and_loading {
+                    ui.add(egui::Image::new((tex.id(), disp_size)).corner_radius(4.0));
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if is_loading_full {
                             ui.spinner();
-                            ui.label("Loading full resolution...");
-                        });
-                    }
-
-                    if !img.description.trim().is_empty() {
-                        ui.add(
-                            egui::Label::new(
-                                RichText::new(img.description.trim())
+                            ui.label(
+                                RichText::new("Loading full resolution...")
                                     .small()
-                                    .color(palette.text_primary),
-                            )
-                            .wrap(),
-                        );
-                    }
-                });
-        });
+                                    .color(palette.text_muted),
+                            );
+                        } else {
+                            let w = if img.width > 0 {
+                                img.width
+                            } else {
+                                nat_size[0]
+                            };
+                            let h = if img.height > 0 {
+                                img.height
+                            } else {
+                                nat_size[1]
+                            };
+                            ui.label(
+                                RichText::new(format!("{w} × {h}"))
+                                    .small()
+                                    .strong()
+                                    .color(palette.text_muted),
+                            );
+                        }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label("Loading full resolution...");
+                    });
+                }
+
+                if !img.description.trim().is_empty() {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(img.description.trim())
+                                .small()
+                                .color(palette.text_primary),
+                        )
+                        .wrap(),
+                    );
+                }
+            });
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -589,25 +594,137 @@ pub fn render_gallery_lightbox(
     let mut close_lightbox = false;
     let mut next_idx: Option<usize> = None;
 
-    egui::Area::new(crate::modals::state::scoped_id(ctx, "feather_gallery_lightbox"))
-        .order(egui::Order::Foreground)
-        .fixed_pos(screen.min)
-        .show(ctx, |ui| {
-            let backdrop_resp = ui.allocate_rect(screen, Sense::click());
-            ui.painter().rect_filled(
-                screen,
-                0.0,
-                Color32::from_rgba_unmultiplied(8, 10, 18, 228),
-            );
-            if backdrop_resp.clicked() {
-                close_lightbox = true;
-            }
+    egui::Area::new(crate::modals::state::scoped_id(
+        ctx,
+        "feather_gallery_lightbox",
+    ))
+    .order(egui::Order::Foreground)
+    .fixed_pos(screen.min)
+    .show(ctx, |ui| {
+        let backdrop_resp = ui.allocate_rect(screen, Sense::click());
+        ui.painter()
+            .rect_filled(screen, 0.0, Color32::from_rgba_unmultiplied(8, 10, 18, 228));
+        if backdrop_resp.clicked() {
+            close_lightbox = true;
+        }
 
-            let margin = 24.0_f32;
-            let content_rect = screen.shrink(margin);
-            let mut content_ui = ui.new_child(egui::UiBuilder::new().max_rect(content_rect));
+        let margin = 24.0_f32;
+        let content_rect = screen.shrink(margin);
+        let mut content_ui = ui.new_child(egui::UiBuilder::new().max_rect(content_rect));
 
-            content_ui.vertical(|ui| {
+        content_ui.vertical(|ui| {
+            egui::Frame::new()
+                .fill(palette.panel_bg)
+                .stroke(Stroke::new(1.0_f32, palette.border))
+                .corner_radius(6.0)
+                .inner_margin(egui::Margin::symmetric(10, 6))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        if total > 1 {
+                            if ui.button("◀ Prev").clicked() {
+                                next_idx = Some(if idx == 0 { total - 1 } else { idx - 1 });
+                            }
+                            ui.label(
+                                RichText::new(format!("{} / {}", idx + 1, total))
+                                    .strong()
+                                    .color(palette.text_primary),
+                            );
+                            if ui.button("Next ▶").clicked() {
+                                next_idx = Some((idx + 1) % total);
+                            }
+                            ui.separator();
+                        }
+
+                        if img.width > 0 && img.height > 0 {
+                            ui.label(
+                                RichText::new(format!("{} × {}", img.width, img.height))
+                                    .small()
+                                    .color(palette.text_muted),
+                            );
+                            ui.separator();
+                        }
+
+                        ui.selectable_value(&mut modals.gallery_lightbox_zoom, None, "Fit");
+                        ui.selectable_value(&mut modals.gallery_lightbox_zoom, Some(1.0), "100%");
+                        ui.selectable_value(&mut modals.gallery_lightbox_zoom, Some(1.5), "150%");
+                        ui.selectable_value(&mut modals.gallery_lightbox_zoom, Some(2.0), "200%");
+
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button("✕ Close").clicked() {
+                                close_lightbox = true;
+                            }
+                            if ui.button("🌐 Browser").clicked() {
+                                actions.push(ModalAction::OpenUrl(full_url.clone()));
+                            }
+                            if ui.button("📋 Copy URL").clicked() {
+                                ui.ctx().copy_text(full_url.clone());
+                            }
+                        });
+                    });
+                });
+
+            ui.add_space(8.0);
+
+            let caption_h = if img.description.trim().is_empty() {
+                0.0
+            } else {
+                58.0
+            };
+            let stage_h = (ui.available_height() - caption_h - 8.0).max(200.0);
+            let stage_w = ui.available_width().max(240.0);
+
+            ScrollArea::both()
+                .id_salt(("lightbox_scroll", img.id))
+                .max_height(stage_h)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.vertical_centered(|ui| match full_status {
+                        MediaStatus::Ready { texture, size, .. } => {
+                            let disp = match modals.gallery_lightbox_zoom {
+                                None => fit_media_size(size, stage_w - 16.0, stage_h - 16.0),
+                                Some(z) => Vec2::new((size[0] as f32) * z, (size[1] as f32) * z),
+                            };
+                            let img_resp = ui.add(
+                                egui::Image::new((texture.id(), disp))
+                                    .corner_radius(4.0)
+                                    .sense(Sense::click()),
+                            );
+                            img_resp.context_menu(|ui| {
+                                if ui.button("📋 Copy Image Link").clicked() {
+                                    ui.ctx().copy_text(full_url.clone());
+                                    ui.close_menu();
+                                }
+                                if ui.button("🌐 Open in Browser").clicked() {
+                                    actions.push(ModalAction::OpenUrl(full_url.clone()));
+                                    ui.close_menu();
+                                }
+                            });
+                        }
+                        MediaStatus::Loading => {
+                            if let MediaStatus::Ready { texture, size, .. } =
+                                images.get_or_load_media(ui.ctx(), &thumb_url)
+                            {
+                                let disp = fit_media_size(size, 300.0, 300.0);
+                                ui.add(egui::Image::new((texture.id(), disp)).corner_radius(4.0));
+                            }
+                            ui.add_space(6.0);
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label("Loading full-resolution image...");
+                            });
+                        }
+                        MediaStatus::NotMedia => {
+                            ui.colored_label(
+                                palette.danger,
+                                "Could not load full-resolution image.",
+                            );
+                        }
+                    });
+                });
+
+            if !img.description.trim().is_empty() {
+                ui.add_space(8.0);
                 egui::Frame::new()
                     .fill(palette.panel_bg)
                     .stroke(Stroke::new(1.0_f32, palette.border))
@@ -615,150 +732,19 @@ pub fn render_gallery_lightbox(
                     .inner_margin(egui::Margin::symmetric(10, 6))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            if total > 1 {
-                                if ui.button("◀ Prev").clicked() {
-                                    next_idx = Some(if idx == 0 { total - 1 } else { idx - 1 });
-                                }
-                                ui.label(
-                                    RichText::new(format!("{} / {}", idx + 1, total))
-                                        .strong()
+                        ScrollArea::vertical().max_height(44.0).show(ui, |ui| {
+                            ui.add(
+                                egui::Label::new(
+                                    RichText::new(img.description.trim())
                                         .color(palette.text_primary),
-                                );
-                                if ui.button("Next ▶").clicked() {
-                                    next_idx = Some((idx + 1) % total);
-                                }
-                                ui.separator();
-                            }
-
-                            if img.width > 0 && img.height > 0 {
-                                ui.label(
-                                    RichText::new(format!("{} × {}", img.width, img.height))
-                                        .small()
-                                        .color(palette.text_muted),
-                                );
-                                ui.separator();
-                            }
-
-                            ui.selectable_value(&mut modals.gallery_lightbox_zoom, None, "Fit");
-                            ui.selectable_value(
-                                &mut modals.gallery_lightbox_zoom,
-                                Some(1.0),
-                                "100%",
-                            );
-                            ui.selectable_value(
-                                &mut modals.gallery_lightbox_zoom,
-                                Some(1.5),
-                                "150%",
-                            );
-                            ui.selectable_value(
-                                &mut modals.gallery_lightbox_zoom,
-                                Some(2.0),
-                                "200%",
-                            );
-
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if ui.button("✕ Close").clicked() {
-                                        close_lightbox = true;
-                                    }
-                                    if ui.button("🌐 Browser").clicked() {
-                                        actions.push(ModalAction::OpenUrl(full_url.clone()));
-                                    }
-                                    if ui.button("📋 Copy URL").clicked() {
-                                        ui.ctx().copy_text(full_url.clone());
-                                    }
-                                },
+                                )
+                                .wrap(),
                             );
                         });
                     });
-
-                ui.add_space(8.0);
-
-                let caption_h = if img.description.trim().is_empty() {
-                    0.0
-                } else {
-                    58.0
-                };
-                let stage_h = (ui.available_height() - caption_h - 8.0).max(200.0);
-                let stage_w = ui.available_width().max(240.0);
-
-                ScrollArea::both()
-                    .id_salt(("lightbox_scroll", img.id))
-                    .max_height(stage_h)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.vertical_centered(|ui| match full_status {
-                            MediaStatus::Ready { texture, size, .. } => {
-                                let disp = match modals.gallery_lightbox_zoom {
-                                    None => fit_media_size(size, stage_w - 16.0, stage_h - 16.0),
-                                    Some(z) => {
-                                        Vec2::new((size[0] as f32) * z, (size[1] as f32) * z)
-                                    }
-                                };
-                                let img_resp = ui.add(
-                                    egui::Image::new((texture.id(), disp))
-                                        .corner_radius(4.0)
-                                        .sense(Sense::click()),
-                                );
-                                img_resp.context_menu(|ui| {
-                                    if ui.button("📋 Copy Image Link").clicked() {
-                                        ui.ctx().copy_text(full_url.clone());
-                                        ui.close_menu();
-                                    }
-                                    if ui.button("🌐 Open in Browser").clicked() {
-                                        actions.push(ModalAction::OpenUrl(full_url.clone()));
-                                        ui.close_menu();
-                                    }
-                                });
-                            }
-                            MediaStatus::Loading => {
-                                if let MediaStatus::Ready { texture, size, .. } =
-                                    images.get_or_load_media(ui.ctx(), &thumb_url)
-                                {
-                                    let disp = fit_media_size(size, 300.0, 300.0);
-                                    ui.add(
-                                        egui::Image::new((texture.id(), disp)).corner_radius(4.0),
-                                    );
-                                }
-                                ui.add_space(6.0);
-                                ui.horizontal(|ui| {
-                                    ui.spinner();
-                                    ui.label("Loading full-resolution image...");
-                                });
-                            }
-                            MediaStatus::NotMedia => {
-                                ui.colored_label(
-                                    palette.danger,
-                                    "Could not load full-resolution image.",
-                                );
-                            }
-                        });
-                    });
-
-                if !img.description.trim().is_empty() {
-                    ui.add_space(8.0);
-                    egui::Frame::new()
-                        .fill(palette.panel_bg)
-                        .stroke(Stroke::new(1.0_f32, palette.border))
-                        .corner_radius(6.0)
-                        .inner_margin(egui::Margin::symmetric(10, 6))
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ScrollArea::vertical().max_height(44.0).show(ui, |ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(img.description.trim())
-                                            .color(palette.text_primary),
-                                    )
-                                    .wrap(),
-                                );
-                            });
-                        });
-                }
-            });
+            }
         });
+    });
 
     if let Some(ni) = next_idx {
         modals.gallery_lightbox_idx = Some(ni);

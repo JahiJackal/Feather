@@ -1,4 +1,8 @@
+mod matching;
+pub use matching::{MatchCategory, MatchingSettings};
 mod eicons;
+mod themes;
+pub use themes::{CustomTheme, ThemeKind};
 
 use crate::safe_path_component;
 use fchat_protocol::ChannelMode;
@@ -6,48 +10,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
-pub enum ThemeKind {
-    #[default]
-    DefaultNavy,
-    Dark,
-    TruePureDark,
-    Light,
-    Dracula,
-    Latte,
-    Frappe,
-    Macchiato,
-    Mocha,
-}
-
-impl ThemeKind {
-    pub const ALL: [ThemeKind; 9] = [
-        ThemeKind::DefaultNavy,
-        ThemeKind::Dark,
-        ThemeKind::TruePureDark,
-        ThemeKind::Light,
-        ThemeKind::Dracula,
-        ThemeKind::Latte,
-        ThemeKind::Frappe,
-        ThemeKind::Macchiato,
-        ThemeKind::Mocha,
-    ];
-
-    pub fn label(&self) -> &'static str {
-        match self {
-            ThemeKind::DefaultNavy => "Default (Navy)",
-            ThemeKind::Dark => "Pure Dark",
-            ThemeKind::TruePureDark => "True Pure Dark",
-            ThemeKind::Light => "Light",
-            ThemeKind::Dracula => "Dracula",
-            ThemeKind::Latte => "Catppuccin Latte",
-            ThemeKind::Frappe => "Catppuccin Frappé",
-            ThemeKind::Macchiato => "Catppuccin Macchiato",
-            ThemeKind::Mocha => "Catppuccin Mocha",
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 pub enum EmojiStyle {
@@ -490,6 +452,11 @@ pub struct GeneralSettings {
     pub save_login: bool,
     pub auto_login: bool,
     pub theme: ThemeKind,
+    pub matching: MatchingSettings,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom_themes: Vec<CustomTheme>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub active_custom_theme: Option<usize>,
     pub emoji_style: EmojiStyle,
     pub colorblind_mode: ColorblindMode,
     pub layout_mode: ChatLayoutMode,
@@ -524,6 +491,8 @@ pub struct GeneralSettings {
     pub show_join_messages: bool,
     pub show_gender_markers: bool,
     pub use_status_symbols: bool,
+    /// Mark PM sidebar cards whose latest chat line came from the partner.
+    pub mark_awaiting_reply: bool,
     pub compact_friends_list: bool,
     pub compact_chat_line_breaks: bool,
     pub idle_timer_minutes: u32,
@@ -574,6 +543,9 @@ impl Default for GeneralSettings {
             save_login: true,
             auto_login: false,
             theme: ThemeKind::DefaultNavy,
+            matching: MatchingSettings::default(),
+            custom_themes: Vec::new(),
+            active_custom_theme: None,
             emoji_style: EmojiStyle::default(),
             colorblind_mode: ColorblindMode::None,
             layout_mode: ChatLayoutMode::Modern,
@@ -606,6 +578,7 @@ impl Default for GeneralSettings {
             show_join_messages: false,
             show_gender_markers: false,
             use_status_symbols: false,
+            mark_awaiting_reply: false,
             compact_friends_list: false,
             compact_chat_line_breaks: false,
             idle_timer_minutes: 0,
@@ -778,7 +751,12 @@ pub fn sanitize_character_prefix(raw: &str) -> String {
         }
     }
     let trimmed = out.trim();
-    trimmed.chars().take(24).collect::<String>().trim_end().to_string()
+    trimmed
+        .chars()
+        .take(24)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
 }
 
 fn strip_bbcode_block_ci(input: &str, tag: &str) -> String {

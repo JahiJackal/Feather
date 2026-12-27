@@ -151,7 +151,7 @@ impl Toolbar {
                     let text = RichText::new(*label).color(fg);
                     let glyph = match key {
                         Key::B => text.strong().size(14.5),
-                        Key::I => text.italics().size(14.5),
+                        Key::I => text.family(crate::fonts::italic_font_family()).size(14.5),
                         Key::U => text.underline().size(14.),
                         Key::S => text.strikethrough().size(14.),
                         _ => text.size(13.).color(rest),

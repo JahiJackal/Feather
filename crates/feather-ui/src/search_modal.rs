@@ -142,12 +142,10 @@ fn render_search_filters_view(
                 ui.add_space(4.0);
                 if general.search_history.is_empty() {
                     ui.label(
-                        RichText::new(
-                            "No saved searches yet. Run a search to save it to history.",
-                        )
-                        .small()
-                        .italics()
-                        .color(palette.text_muted),
+                        RichText::new("No saved searches yet. Run a search to save it to history.")
+                            .small()
+                            .family(crate::fonts::italic_font_family())
+                            .color(palette.text_muted),
                     );
                 } else {
                     let mut load_idx: Option<usize> = None;
@@ -371,7 +369,8 @@ fn render_search_filters_view(
             .clicked()
         {
             let mut genders: Vec<String> = modals.search_genders.iter().cloned().collect();
-            let mut orientations: Vec<String> = modals.search_orientations.iter().cloned().collect();
+            let mut orientations: Vec<String> =
+                modals.search_orientations.iter().cloned().collect();
             let mut languages: Vec<String> = modals.search_languages.iter().cloned().collect();
             let mut furryprefs: Vec<String> = modals.search_furryprefs.iter().cloned().collect();
             let mut roles: Vec<String> = modals.search_roles.iter().cloned().collect();
@@ -519,7 +518,7 @@ fn render_search_results_view(
                 ui.add_space(16.0);
                 ui.label(
                     RichText::new("No matching characters found.")
-                        .italics()
+                        .family(crate::fonts::italic_font_family())
                         .color(palette.text_muted),
                 );
                 return;
@@ -539,8 +538,8 @@ fn render_search_results_view(
                     let ch = chars.get(&name.to_lowercase());
                     let gender = ch.map(|c| c.effective_gender()).unwrap_or(Gender::None);
                     let status_txt = ch.map(|c| c.status_text.as_str()).unwrap_or("");
-                    let is_friend = sess.is_character_friend(name)
-                        || ch.map(|c| c.is_friend).unwrap_or(false);
+                    let is_friend =
+                        sess.is_character_friend(name) || ch.map(|c| c.is_friend).unwrap_or(false);
                     let is_bm = ch.map(|c| c.is_bookmarked).unwrap_or(false);
                     let name_col = palette.character_name_color(
                         gender,
@@ -582,9 +581,8 @@ fn render_search_results_view(
                                     if let Some((tex, sz)) =
                                         images.get_or_load_avatar(ui.ctx(), name)
                                     {
-                                        let mut av_ui = ui.new_child(
-                                            egui::UiBuilder::new().max_rect(av_rect),
-                                        );
+                                        let mut av_ui =
+                                            ui.new_child(egui::UiBuilder::new().max_rect(av_rect));
                                         add_avatar_image(
                                             &mut av_ui,
                                             &tex,
@@ -669,9 +667,7 @@ fn render_search_results_view(
                                             );
                                         } else if is_bm {
                                             ui.label(
-                                                RichText::new("🔖")
-                                                    .small()
-                                                    .color(palette.bookmark),
+                                                RichText::new("🔖").small().color(palette.bookmark),
                                             );
                                         }
                                         ui.with_layout(
@@ -712,7 +708,7 @@ fn render_search_results_view(
                                         ui.label(
                                             RichText::new("Looking for RP")
                                                 .small()
-                                                .italics()
+                                                .family(crate::fonts::italic_font_family())
                                                 .color(palette.text_muted),
                                         );
                                     }
@@ -792,9 +788,8 @@ fn render_search_results_view(
                                     if let Some((tex, sz)) =
                                         images.get_or_load_avatar(ui.ctx(), name)
                                     {
-                                        let mut av_ui = ui.new_child(
-                                            egui::UiBuilder::new().max_rect(av_rect),
-                                        );
+                                        let mut av_ui =
+                                            ui.new_child(egui::UiBuilder::new().max_rect(av_rect));
                                         add_avatar_image(
                                             &mut av_ui,
                                             &tex,
@@ -818,8 +813,11 @@ fn render_search_results_view(
                                         general.use_status_symbols,
                                     );
                                 } else {
-                                    let dot_sz =
-                                        if general.use_status_symbols { 12.0 } else { 10.0 };
+                                    let dot_sz = if general.use_status_symbols {
+                                        12.0
+                                    } else {
+                                        10.0
+                                    };
                                     crate::status_icon::add_status_indicator(
                                         ui,
                                         dot_sz,
@@ -948,12 +946,16 @@ fn render_centered_section_divider(
     let left_end = (tpos.x - gap).max(rect.left());
     let right_start = (tpos.x + galley.size().x + gap).min(rect.right());
     if left_end > rect.left() + 4.0 {
-        ui.painter()
-            .line_segment([egui::pos2(rect.left(), y), egui::pos2(left_end, y)], stroke);
+        ui.painter().line_segment(
+            [egui::pos2(rect.left(), y), egui::pos2(left_end, y)],
+            stroke,
+        );
     }
     if rect.right() > right_start + 4.0 {
-        ui.painter()
-            .line_segment([egui::pos2(right_start, y), egui::pos2(rect.right(), y)], stroke);
+        ui.painter().line_segment(
+            [egui::pos2(right_start, y), egui::pos2(rect.right(), y)],
+            stroke,
+        );
     }
     ui.painter().galley(tpos, galley, text_color);
 }
@@ -1072,7 +1074,7 @@ fn render_kink_filter_card(
                         ui.label(
                             RichText::new("No matching kinks.")
                                 .small()
-                                .italics()
+                                .family(crate::fonts::italic_font_family())
                                 .color(palette.text_muted),
                         );
                     } else {
@@ -1130,15 +1132,13 @@ fn render_filterable_select_card(
                         } else {
                             format!("{title} ({})", selected.len())
                         };
-                        ui.label(
-                            RichText::new(title_text)
-                                .family(bold_font_family())
-                                .color(if selected.is_empty() {
-                                    palette.text_primary
-                                } else {
-                                    palette.accent_hover
-                                }),
-                        );
+                        ui.label(RichText::new(title_text).family(bold_font_family()).color(
+                            if selected.is_empty() {
+                                palette.text_primary
+                            } else {
+                                palette.accent_hover
+                            },
+                        ));
                     },
                 );
                 // Place "Show all"/"Hide" button first from the right edge so it can NEVER clip
@@ -1205,7 +1205,7 @@ fn render_filterable_select_card(
                         ui.label(
                             RichText::new("No matching options.")
                                 .small()
-                                .italics()
+                                .family(crate::fonts::italic_font_family())
                                 .color(palette.text_muted),
                         );
                     } else {

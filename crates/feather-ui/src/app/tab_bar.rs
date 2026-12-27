@@ -41,15 +41,29 @@ impl FeatherApp {
                     for (idx, tab) in self.tabs.iter().enumerate() {
                         let is_active = idx == self.active_tab_idx;
                         let is_being_dragged = tab_drag.is_dragging_source(idx);
-                        let mentions = tab.unread_mentions();
-                        let has_unread = tab.has_unread();
-                        let style = if !is_active && (has_unread || mentions > 0) {
-                            RowStyle::notification(palette, false, mentions > 0)
+                        let mentions = tab.character_tab_alerts();
+                        let style = if !is_active && mentions > 0 {
+                            RowStyle::notification(palette, false, true)
                         } else {
                             RowStyle {
-                                fill: if is_active { palette.accent } else { palette.sidebar_bg },
-                                text: if is_active { Color32::WHITE } else { palette.text_primary },
-                                stroke: Stroke::new(1.0_f32, if is_active { palette.accent_hover } else { palette.border }),
+                                fill: if is_active {
+                                    palette.accent
+                                } else {
+                                    palette.sidebar_bg
+                                },
+                                text: if is_active {
+                                    Color32::WHITE
+                                } else {
+                                    palette.text_primary
+                                },
+                                stroke: Stroke::new(
+                                    1.0_f32,
+                                    if is_active {
+                                        palette.accent_hover
+                                    } else {
+                                        palette.border
+                                    },
+                                ),
                             }
                         };
                         let text_col = style.text;

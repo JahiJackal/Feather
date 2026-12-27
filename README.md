@@ -46,6 +46,8 @@ Choose **Not now** to skip. You can start later from **Manage Data → From Hori
 
 ## Building from Source
 
+See the [build guide](docs/development/building.md) for platform prerequisites and build variants.
+
 ```bash
 cargo build --release
 ```
@@ -56,19 +58,17 @@ Build the Windows FFmpeg bundle using [the helper script](scripts/build-windows-
 
 ### Linux Desktop Install
 
+The installer reuses an existing release binary. Build first to install the current checkout.
+
 ```bash
-./install.sh
+cargo build --release && ./install.sh
 ```
 
 Installs `feather` to `~/.local/bin/feather`, icons to `~/.local/share/icons/hicolor/`, and a desktop launcher entry to `~/.local/share/applications/feather.desktop`.
 
 ## Releases
 
-Pushing a tag such as `v0.1.0` automatically triggers the GitHub Actions Release workflow to build and publish:
-- **Linux**: `Feather-<version>-x86_64.AppImage`
-- **Windows**: `Feather-<version>-windows-x86_64.zip`
-- **Windows Portable**: `Feather-<version>-windows-x86_64-portable.exe`
-- **macOS**: `Feather-<version>-macos-universal.zip`
+Pushing a version tag such as `v0.1.0` triggers GitHub Actions to build and publish the Linux AppImage, Windows ZIP, Windows Portable executable, FFmpeg sources and checksums. A separate Mac build adds the universal macOS ZIP and updates the checksums. See the [release procedure](docs/development/releasing.md) for asset names and verification.
 
 ## Contributing
 

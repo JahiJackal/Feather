@@ -45,12 +45,8 @@ pub fn add_inline_emoji_for_style(
         ui.add(egui::Image::new((tex.id(), Vec2::splat(size_px))).tint(tint));
     } else {
         ui.add(
-            egui::Label::new(
-                egui::RichText::new(emoji)
-                    .size(size_px * 0.85)
-                    .color(color),
-            )
-            .selectable(false),
+            egui::Label::new(egui::RichText::new(emoji).size(size_px * 0.85).color(color))
+                .selectable(false),
         );
     }
 }
@@ -61,9 +57,8 @@ pub fn measure_single_line_with_emojis(
     text: &str,
     font_id: &FontId,
     color: Color32,
-    italics: bool,
 ) -> Vec2 {
-    single_line_metrics(ctx, text, font_id, color, italics).0
+    single_line_metrics(ctx, text, font_id, color).0
 }
 
 /// Return the line size and the baseline of its final text segment. Emoji
@@ -73,7 +68,6 @@ pub(crate) fn single_line_metrics(
     text: &str,
     font_id: &FontId,
     color: Color32,
-    italics: bool,
 ) -> (Vec2, f32) {
     let measure = |text: &str| {
         let mut job = egui::text::LayoutJob::default();
@@ -83,7 +77,6 @@ pub(crate) fn single_line_metrics(
             egui::text::TextFormat {
                 font_id: font_id.clone(),
                 color,
-                italics,
                 ..Default::default()
             },
         );
@@ -127,7 +120,6 @@ pub fn paint_single_line_with_emojis(
     text: &str,
     font_id: &FontId,
     color: Color32,
-    italics: bool,
 ) -> Vec2 {
     let style = current_emoji_style(ctx);
     if style.uses_font_only() || !contains_emoji(text) {
@@ -138,7 +130,6 @@ pub fn paint_single_line_with_emojis(
             egui::text::TextFormat {
                 font_id: font_id.clone(),
                 color,
-                italics,
                 ..Default::default()
             },
         );
@@ -148,7 +139,7 @@ pub fn paint_single_line_with_emojis(
         return sz;
     }
 
-    let total_sz = measure_single_line_with_emojis(ctx, text, font_id, color, italics);
+    let total_sz = measure_single_line_with_emojis(ctx, text, font_id, color);
     let emoji_px = emoji_px_for_font(font_id.size);
     let mut x = origin.x;
 
@@ -162,7 +153,6 @@ pub fn paint_single_line_with_emojis(
                     egui::text::TextFormat {
                         font_id: font_id.clone(),
                         color,
-                        italics,
                         ..Default::default()
                     },
                 );
@@ -188,7 +178,6 @@ pub fn paint_single_line_with_emojis(
                         egui::text::TextFormat {
                             font_id: font_id.clone(),
                             color,
-                            italics,
                             ..Default::default()
                         },
                     );
@@ -203,6 +192,53 @@ pub fn paint_single_line_with_emojis(
     }
 
     total_sz
+}
+
+/// Build an `egui::text::LayoutJob` for a character's display name where any custom prefix
+/// is always rendered in `bold_font_family()` (with full emoji/symbol fallback), while the
+/// character name itself uses `bold_font_family()` when `name_bold` is true or proportional
+/// font otherwise.
+#[allow(clippy::too_many_arguments)]
+fn character_name_layout_job(
+    leading: &str,
+    name: &str,
+    trailing: &str,
+    is_vanished: bool,
+    custom_prefix: Option<&str>,
+    color: Color32,
+    font_size: f32,
+    name_bold: bool,
+    italics: bool,
+) -> egui::text::LayoutJob {
+    let bold_family = crate::fonts::text_family(true, italics);
+    let name_family = crate::fonts::text_family(name_bold, italics);
+    let name_fmt = egui::text::TextFormat {
+        font_id: egui::FontId::new(font_size, name_family),
+        color,
+        ..Default::default()
+    };
+    let bold_fmt = egui::text::TextFormat {
+        font_id: egui::FontId::new(font_size, bold_family),
+        color,
+        ..Default::default()
+    };
+
+    let mut job = egui::text::LayoutJob::default();
+    if !leading.is_empty() {
+        job.append(leading, 0.0, name_fmt.clone());
+    }
+    if is_vanished {
+        job.append(crate::theme::VANISHED_SYMBOL, 0.0, bold_fmt.clone());
+    }
+    if let Some(prefix) = custom_prefix.map(str::trim).filter(|p| !p.is_empty()) {
+        job.append(prefix, 0.0, bold_fmt);
+        job.append(" ", 0.0, name_fmt.clone());
+    }
+    job.append(name, 0.0, name_fmt.clone());
+    if !trailing.is_empty() {
+        job.append(trailing, 0.0, name_fmt);
+    }
+    job
 }
 
 /// Render a character's name with optional vanished symbol and bold custom Mark prefix,
@@ -222,11 +258,11 @@ pub fn add_character_name_with_emojis(
     sense: Sense,
 ) -> egui::Response {
     let style = current_emoji_style(ui.ctx());
-    let prefix_has_emoji = !style.uses_font_only()
-        && custom_prefix.map(contains_emoji).unwrap_or(false);
+    let prefix_has_emoji =
+        !style.uses_font_only() && custom_prefix.map(contains_emoji).unwrap_or(false);
 
     if !prefix_has_emoji {
-        let job = crate::theme::character_name_layout_job(
+        let job = character_name_layout_job(
             leading,
             name,
             trailing,
@@ -245,15 +281,8 @@ pub fn add_character_name_with_emojis(
         );
     }
 
-    let bold_font = FontId::new(font_size, crate::fonts::bold_font_family());
-    let name_font = FontId::new(
-        font_size,
-        if name_bold {
-            crate::fonts::bold_font_family()
-        } else {
-            egui::FontFamily::Proportional
-        },
-    );
+    let bold_font = FontId::new(font_size, crate::fonts::text_family(true, italics));
+    let name_font = FontId::new(font_size, crate::fonts::text_family(name_bold, italics));
 
     let mut segments: Vec<(String, FontId)> = Vec::new();
     if !leading.is_empty() {
@@ -271,7 +300,7 @@ pub fn add_character_name_with_emojis(
     let mut total_w = 0.0_f32;
     let mut max_h = font_size;
     for (seg, fid) in &segments {
-        let sz = measure_single_line_with_emojis(ui.ctx(), seg, fid, color, italics);
+        let sz = measure_single_line_with_emojis(ui.ctx(), seg, fid, color);
         total_w += sz.x;
         max_h = max_h.max(sz.y);
     }
@@ -292,7 +321,6 @@ pub fn add_character_name_with_emojis(
             seg,
             fid,
             color,
-            italics,
         );
         x += sz.x;
     }

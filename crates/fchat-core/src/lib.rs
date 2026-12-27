@@ -1,6 +1,7 @@
 pub mod ads;
 pub mod commands;
 pub mod conversation;
+pub mod matching;
 pub mod session;
 pub mod shared_state;
 
