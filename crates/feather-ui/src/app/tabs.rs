@@ -131,27 +131,86 @@ impl FeatherApp {
             || self.general.pinned_eicons != pins.pinned_eicons
             || self.general.eicon_mosaics != pins.eicon_mosaics
             || self.general.eicon_categories != pins.eicon_categories
+            || self.general.vanished_users != pins.vanished_users
+            || self.general.character_prefixes != pins.character_prefixes
+            || self.general.highlight_words != pins.highlight_words
+            || self.general.highlight_users != pins.highlight_users
+            || self.general.disallowed_tags != pins.disallowed_tags
+            || self.general.custom_themes != pins.custom_themes
+            || self.general.saved_visualiser_characters != pins.saved_visualiser_characters
+            || self.general.custom_dictionary != pins.custom_dictionary
+            || self.general.search_history != pins.search_history
         {
+            let active_theme_name = self.general.custom_theme().map(|t| t.name.clone());
             self.general.pinned_characters = pins.pinned_characters.clone();
             self.general.pinned_eicons = pins.pinned_eicons.clone();
             self.general.eicon_mosaics = pins.eicon_mosaics.clone();
             self.general.eicon_categories = pins.eicon_categories.clone();
+            self.general.vanished_users = pins.vanished_users.clone();
+            self.general.character_prefixes = pins.character_prefixes.clone();
+            self.general.highlight_words = pins.highlight_words.clone();
+            self.general.highlight_users = pins.highlight_users.clone();
+            self.general.disallowed_tags = pins.disallowed_tags.clone();
+            self.general.custom_themes = pins.custom_themes.clone();
+            if let Some(name) = active_theme_name {
+                self.general.active_custom_theme = self
+                    .general
+                    .custom_themes
+                    .iter()
+                    .position(|t| t.name.eq_ignore_ascii_case(&name));
+            }
+            self.general.saved_visualiser_characters = pins.saved_visualiser_characters.clone();
+            self.general.custom_dictionary = pins.custom_dictionary.clone();
+            self.general.search_history = pins.search_history.clone();
         }
         for tab in &mut self.tabs {
             if let TabMode::Connected(sess) = &mut tab.mode {
                 let updated = pins.for_character(&sess.own_character);
+                let updated_modes: std::collections::HashMap<_, _> =
+                    updated.channel_modes.clone().into_iter().collect();
+                let updated_conv: std::collections::HashMap<_, _> =
+                    updated.conversation_settings.clone().into_iter().collect();
                 if sess.char_settings.pinned_channels != updated.pinned_channels
                     || sess.char_settings.pinned_private != updated.pinned_private
                     || sess.char_settings.favorite_eicons != updated.favorite_eicons
+                    || sess.char_settings.channel_order != updated.channel_order
+                    || sess.char_settings.private_order != updated.private_order
+                    || sess.char_settings.channel_groups != updated.channel_groups
+                    || sess.char_settings.pm_groups != updated.pm_groups
+                    || sess.char_settings.status_pins != updated.status_pins
+                    || sess.char_settings.status_history != updated.status_history
+                    || sess.char_settings.ads != updated.ads
+                    || sess.char_settings.hidden_users != updated.hidden_users
+                    || sess.char_settings.highlight_words != updated.highlight_words
+                    || sess.char_settings.highlight_users != updated.highlight_users
+                    || sess.char_settings.channel_modes != updated_modes
+                    || sess.char_settings.conversation_settings != updated_conv
+                    || sess.char_settings.recent_eicons != updated.recent_eicons
+                    || sess.char_settings.eicon_usage != updated.eicon_usage
                 {
                     sess.char_settings.pinned_channels = updated.pinned_channels.clone();
                     sess.char_settings.pinned_private = updated.pinned_private.clone();
                     sess.char_settings.favorite_eicons = updated.favorite_eicons.clone();
+                    sess.char_settings.channel_order = updated.channel_order;
+                    sess.char_settings.private_order = updated.private_order;
+                    sess.char_settings.channel_groups = updated.channel_groups;
+                    sess.char_settings.pm_groups = updated.pm_groups;
+                    sess.char_settings.status_pins = updated.status_pins;
+                    sess.char_settings.status_history = updated.status_history;
+                    sess.char_settings.ads = updated.ads;
+                    sess.char_settings.hidden_users = updated.hidden_users;
+                    sess.char_settings.highlight_words = updated.highlight_words;
+                    sess.char_settings.highlight_users = updated.highlight_users;
+                    sess.char_settings.channel_modes = updated_modes;
+                    sess.char_settings.conversation_settings = updated_conv;
+                    sess.char_settings.recent_eicons = updated.recent_eicons;
+                    sess.char_settings.eicon_usage = updated.eicon_usage;
                     for partner in &updated.pinned_private {
                         sess.ensure_private_conversation(partner);
                     }
                     sess.save_char_settings();
                 }
+                sess.reload_drafts();
             }
         }
     }

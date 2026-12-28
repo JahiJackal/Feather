@@ -417,7 +417,7 @@ fn finish(shared: &Shared, ctx: &egui::Context, id: Uuid, result: io::Result<Sum
             let mode = if full { "Full check" } else { "Incremental" };
             let pins_note = if let Some(pins) = pins_updated {
                 state.pending_pins = Some(pins);
-                " · pins updated"
+                " · data updated"
             } else {
                 ""
             };

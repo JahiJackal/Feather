@@ -31,7 +31,7 @@ pub(crate) fn tab(ui: &mut egui::Ui) {
             s.retry.clear();
         }
     }
-    ui.label("Nearby computers can see this computer’s name. Paired devices automatically merge chat logs and pins (conversations, eicons, mosaics, categories and characters) for all characters in both directions. Only pair computers you trust.");
+    ui.label("Nearby computers can see this computer’s name. Paired devices automatically merge chat logs, pins, sidebar folders & order, ads, status pins, vanished/hidden users, prefixes, highlights, conversation overrides, custom themes, saved Visualiser characters, dictionary, eicon usage, saved searches and drafts for all characters in both directions. Only pair computers you trust.");
     if let Some(error) = &s.error {
         ui.colored_label(ui.visuals().error_fg_color, error);
     }
@@ -138,7 +138,7 @@ pub(super) fn prompt(ctx: &egui::Context, palette: &crate::theme::ThemePalette, 
         |ui| {
             ui.heading(&p.peer.name);
             ui.label(
-                "Pairing shares all characters’ chat logs and pins both ways, including future changes.",
+                "Pairing shares all characters’ chat logs, pins, organization, ads, themes, dictionary and drafts both ways, including future changes.",
             );
             ui.add_space(8.);
             if client {

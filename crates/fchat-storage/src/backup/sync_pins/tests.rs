@@ -1,0 +1,398 @@
+use super::*;
+use crate::drafts::{Drafts, SyncDraft};
+use crate::{
+    ChannelAdSettings, GeneralSettings, SavedVisualiserCharacter, ThemeKind, TriState,
+};
+
+#[test]
+fn first_sync_unions_all_pins_without_losing_data() {
+    let mut left = PinsSnapshot {
+        pinned_characters: vec!["Alice".into()],
+        pinned_eicons: vec!["wave".into()],
+        eicon_mosaics: vec!["[eicon]a[/eicon][eicon]b[/eicon]".into()],
+        eicon_categories: vec![EiconCategory {
+            name: "Favorites".into(),
+            eicons: vec!["wave".into()],
+            mosaics: ["[eicon]a[/eicon][eicon]b[/eicon]".into()].into(),
+        }],
+        ..Default::default()
+    };
+    left.characters.insert(
+        "Alice".into(),
+        CharacterPins {
+            pinned_channels: vec!["Frontpage".into()],
+            pinned_private: vec!["Bob".into()],
+            favorite_eicons: vec!["cat".into()],
+            ..Default::default()
+        },
+    );
+
+    let mut right = PinsSnapshot {
+        pinned_characters: vec!["Bob".into()],
+        pinned_eicons: vec!["WAVE".into(), "heart".into()],
+        eicon_mosaics: vec!["[eicon]c[/eicon][eicon]d[/eicon]".into()],
+        eicon_categories: vec![EiconCategory {
+            name: "favorites".into(),
+            eicons: vec!["heart".into()],
+            mosaics: ["[eicon]c[/eicon][eicon]d[/eicon]".into()].into(),
+        }],
+        ..Default::default()
+    };
+    right.characters.insert(
+        "Alice".into(),
+        CharacterPins {
+            pinned_channels: vec!["Lounge".into()],
+            pinned_private: vec!["Carol".into()],
+            favorite_eicons: vec!["dog".into()],
+            ..Default::default()
+        },
+    );
+
+    let merged = PinsSnapshot::merge(&left, &right, None);
+    assert_eq!(merged.pinned_characters, ["Alice", "Bob"]);
+    assert_eq!(merged.pinned_eicons, ["wave", "heart"]);
+    assert_eq!(
+        merged.eicon_mosaics,
+        [
+            "[eicon]a[/eicon][eicon]b[/eicon]",
+            "[eicon]c[/eicon][eicon]d[/eicon]"
+        ]
+    );
+    assert_eq!(merged.eicon_categories.len(), 1);
+    assert_eq!(merged.eicon_categories[0].eicons, ["wave", "heart"]);
+    assert_eq!(merged.eicon_categories[0].mosaics.len(), 2);
+
+    let alice = merged.for_character("Alice");
+    assert_eq!(alice.pinned_channels, ["Frontpage", "Lounge"]);
+    assert_eq!(alice.pinned_private, ["Bob", "Carol"]);
+    assert_eq!(alice.favorite_eicons, ["cat", "dog"]);
+}
+
+#[test]
+fn subsequent_sync_propagates_removals_and_reorders_without_clocks() {
+    let base = PinsSnapshot {
+        pinned_characters: vec!["Alice".into(), "Bob".into()],
+        pinned_eicons: vec!["a".into(), "b".into(), "c".into()],
+        ..Default::default()
+    };
+    // Left unpinned Bob and reordered eicons; right added Carol and removed "a".
+    let left = PinsSnapshot {
+        pinned_characters: vec!["Alice".into()],
+        pinned_eicons: vec!["c".into(), "a".into(), "b".into()],
+        ..Default::default()
+    };
+    let right = PinsSnapshot {
+        pinned_characters: vec!["Alice".into(), "Bob".into(), "Carol".into()],
+        pinned_eicons: vec!["b".into(), "c".into()],
+        ..Default::default()
+    };
+
+    let merged_lr = PinsSnapshot::merge(&left, &right, Some(&base));
+    assert_eq!(merged_lr.pinned_characters, ["Alice", "Carol"]);
+    assert_eq!(merged_lr.pinned_eicons, ["c", "b"]);
+}
+
+#[test]
+fn merges_extended_global_and_character_state_symmetrically() {
+    let mut left = PinsSnapshot {
+        vanished_users: vec!["TrollA".into()],
+        character_prefixes: [("bob".into(), "VIP".into())].into(),
+        highlight_words: vec!["dragon".into()],
+        highlight_users: vec!["FriendA".into()],
+        disallowed_tags: vec!["spoiler".into()],
+        custom_themes: vec![CustomTheme {
+            name: "Midnight".into(),
+            base: ThemeKind::Dark,
+            colors: [("accent".into(), [10, 20, 30, 255])].into(),
+        }],
+        saved_visualiser_characters: vec![SavedVisualiserCharacter {
+            name: "Hero".into(),
+            height_cm: Some(180.0),
+            ..Default::default()
+        }],
+        custom_dictionary: vec!["FListWord".into()],
+        search_history: vec![SavedSearch {
+            genders: vec!["Male".into()],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    left.characters.insert(
+        "Alice".into(),
+        CharacterPins {
+            channel_order: vec!["#frontpage".into()],
+            private_order: vec!["bob".into()],
+            channel_groups: vec![ChannelGroup {
+                id: "g1".into(),
+                name: "RP".into(),
+                collapsed: false,
+                channels: vec!["#room1".into()],
+            }],
+            pm_groups: vec![ChannelGroup {
+                id: "p1".into(),
+                name: "Close".into(),
+                collapsed: false,
+                channels: vec!["bob".into()],
+            }],
+            status_pins: vec!["Looking for RP".into()],
+            status_history: vec!["In scene".into()],
+            ads: vec![AdEntry {
+                id: "ad1".into(),
+                disabled: false,
+                tags: vec!["rp".into()],
+                content: "Left ad".into(),
+            }],
+            hidden_users: vec!["HiddenA".into()],
+            highlight_words: vec!["magic".into()],
+            highlight_users: vec!["PartnerA".into()],
+            channel_modes: [("#room1".into(), ChannelMode::Chat)].into(),
+            conversation_settings: [(
+                "#room1".into(),
+                ConversationSettings {
+                    muted: true,
+                    notify: TriState::False,
+                    ad_settings: ChannelAdSettings {
+                        ads: vec!["ad1".into()],
+                        random_order: true,
+                        last_ad_timestamp_ms: 1000,
+                    },
+                    ..Default::default()
+                },
+            )]
+            .into(),
+            recent_eicons: vec!["wave".into()],
+            eicon_usage: vec![("wave".into(), 5), ("smile".into(), 2)],
+            drafts: [(
+                "bob".into(),
+                SyncDraft {
+                    message: "Hey Bob".into(),
+                    ad: String::new(),
+                },
+            )]
+            .into(),
+            ..Default::default()
+        },
+    );
+
+    let mut right = PinsSnapshot {
+        vanished_users: vec!["TrollB".into()],
+        character_prefixes: [("carol".into(), "★".into())].into(),
+        highlight_words: vec!["wolf".into()],
+        highlight_users: vec!["FriendB".into()],
+        disallowed_tags: vec!["big".into()],
+        custom_themes: vec![CustomTheme {
+            name: "Sunset".into(),
+            base: ThemeKind::Dracula,
+            colors: [("bg".into(), [40, 20, 20, 255])].into(),
+        }],
+        saved_visualiser_characters: vec![SavedVisualiserCharacter {
+            name: "Giant".into(),
+            height_cm: Some(250.0),
+            ..Default::default()
+        }],
+        custom_dictionary: vec!["MacWord".into()],
+        search_history: vec![SavedSearch {
+            genders: vec!["Female".into()],
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    right.characters.insert(
+        "Alice".into(),
+        CharacterPins {
+            channel_order: vec!["#lounge".into()],
+            private_order: vec!["carol".into()],
+            channel_groups: vec![ChannelGroup {
+                id: "g1".into(),
+                name: "RP".into(),
+                collapsed: false,
+                channels: vec!["#room2".into()],
+            }],
+            pm_groups: vec![ChannelGroup {
+                id: "p2".into(),
+                name: "New".into(),
+                collapsed: true,
+                channels: vec!["carol".into()],
+            }],
+            status_pins: vec!["Open for PMs".into()],
+            status_history: vec!["Busy".into()],
+            ads: vec![AdEntry {
+                id: "ad2".into(),
+                disabled: false,
+                tags: vec!["casual".into()],
+                content: "Right ad".into(),
+            }],
+            hidden_users: vec!["HiddenB".into()],
+            highlight_words: vec!["quest".into()],
+            highlight_users: vec!["PartnerB".into()],
+            channel_modes: [("#room2".into(), ChannelMode::Ads)].into(),
+            conversation_settings: [(
+                "#room1".into(),
+                ConversationSettings {
+                    muted: true,
+                    notify: TriState::False,
+                    ad_settings: ChannelAdSettings {
+                        ads: vec!["ad2".into()],
+                        random_order: true,
+                        last_ad_timestamp_ms: 2500,
+                    },
+                    ..Default::default()
+                },
+            )]
+            .into(),
+            recent_eicons: vec!["heart".into()],
+            eicon_usage: vec![("wave".into(), 3), ("heart".into(), 4)],
+            drafts: [(
+                "#room1".into(),
+                SyncDraft {
+                    message: String::new(),
+                    ad: "Looking for scene".into(),
+                },
+            )]
+            .into(),
+            ..Default::default()
+        },
+    );
+
+    let merged = PinsSnapshot::merge(&left, &right, None);
+    assert_eq!(merged.vanished_users, ["TrollA", "TrollB"]);
+    assert_eq!(merged.character_prefixes.len(), 2);
+    assert_eq!(merged.highlight_words, ["dragon", "wolf"]);
+    assert_eq!(merged.highlight_users, ["FriendA", "FriendB"]);
+    assert_eq!(merged.disallowed_tags, ["spoiler", "big"]);
+    assert_eq!(merged.custom_themes.len(), 2);
+    assert_eq!(merged.saved_visualiser_characters.len(), 2);
+    assert_eq!(merged.custom_dictionary, ["FListWord", "MacWord"]);
+    assert_eq!(merged.search_history.len(), 2);
+
+    let alice = merged.for_character("Alice");
+    assert_eq!(alice.channel_order, ["#frontpage", "#lounge"]);
+    assert_eq!(alice.private_order, ["bob", "carol"]);
+    assert_eq!(alice.channel_groups.len(), 1);
+    assert_eq!(alice.channel_groups[0].channels, ["#room1", "#room2"]);
+    assert_eq!(alice.pm_groups.len(), 2);
+    assert_eq!(alice.status_pins, ["Looking for RP", "Open for PMs"]);
+    assert_eq!(alice.status_history, ["In scene", "Busy"]);
+    assert_eq!(alice.ads.len(), 2);
+    assert_eq!(alice.hidden_users, ["HiddenA", "HiddenB"]);
+    assert_eq!(alice.highlight_words, ["magic", "quest"]);
+    assert_eq!(alice.highlight_users, ["PartnerA", "PartnerB"]);
+    assert_eq!(alice.channel_modes.len(), 2);
+    assert_eq!(
+        alice.conversation_settings["#room1"].ad_settings.ads,
+        ["ad1", "ad2"]
+    );
+    assert_eq!(
+        alice.conversation_settings["#room1"]
+            .ad_settings
+            .last_ad_timestamp_ms,
+        2500
+    );
+    assert_eq!(alice.recent_eicons, ["wave", "heart"]);
+    // First sync accumulates counts from empty base: wave 5+3=8, heart 4, smile 2
+    assert_eq!(
+        alice.eicon_usage,
+        [
+            ("wave".to_string(), 8),
+            ("heart".to_string(), 4),
+            ("smile".to_string(), 2)
+        ]
+    );
+    assert_eq!(alice.drafts["bob"].message, "Hey Bob");
+    assert_eq!(alice.drafts["#room1"].ad, "Looking for scene");
+
+    // Subsequent sync: eicon usage adds deltas without double counting,
+    // and deleting a prefix / clearing a draft propagates.
+    let mut left2 = merged.clone();
+    left2.character_prefixes.remove("carol");
+    left2.characters.get_mut("Alice").unwrap().eicon_usage = vec![
+        ("wave".into(), 10), // +2 on left
+        ("heart".into(), 4),
+        ("smile".into(), 2),
+    ];
+    left2
+        .characters
+        .get_mut("Alice")
+        .unwrap()
+        .drafts
+        .remove("bob");
+
+    let mut right2 = merged.clone();
+    right2.characters.get_mut("Alice").unwrap().eicon_usage = vec![
+        ("wave".into(), 9), // +1 on right
+        ("heart".into(), 4),
+        ("smile".into(), 2),
+    ];
+
+    let merged2 = PinsSnapshot::merge(&left2, &right2, Some(&merged));
+    assert!(!merged2.character_prefixes.contains_key("carol"));
+    assert_eq!(merged2.character_prefixes.get("bob").unwrap(), "VIP");
+    let alice2 = merged2.for_character("Alice");
+    assert_eq!(alice2.eicon_usage[0], ("wave".to_string(), 11)); // 8 + 2 + 1
+    assert!(!alice2.drafts.contains_key("bob"));
+    assert_eq!(alice2.drafts["#room1"].ad, "Looking for scene");
+}
+
+#[test]
+fn apply_preserves_unrelated_settings_and_active_custom_theme_index() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = SettingsStore::new(dir.path());
+
+    let mut gen = GeneralSettings::default();
+    gen.font_size = 19.0;
+    gen.play_sound = false;
+    gen.custom_themes = vec![CustomTheme {
+        name: "Mine".into(),
+        base: ThemeKind::Dark,
+        colors: BTreeMap::new(),
+    }];
+    gen.active_custom_theme = Some(0);
+    store.save_general(&gen).unwrap();
+
+    let mut drafts = Drafts::default();
+    drafts.update("bob", "old draft", "");
+    store.save_drafts("Alice", &mut drafts).unwrap();
+
+    let prev = PinsSnapshot::read(&store).unwrap();
+    let mut next = prev.clone();
+    // Insert a peer theme before "Mine" so "Mine" shifts from index 0 to index 1.
+    next.custom_themes.insert(
+        0,
+        CustomTheme {
+            name: "PeerTheme".into(),
+            base: ThemeKind::Dracula,
+            colors: BTreeMap::new(),
+        },
+    );
+    next.custom_dictionary.push("SyncedWord".into());
+    next.characters
+        .entry("Alice".into())
+        .or_default()
+        .drafts
+        .insert(
+            "carol".into(),
+            SyncDraft {
+                message: "from peer".into(),
+                ad: String::new(),
+            },
+        );
+    next.characters
+        .get_mut("Alice")
+        .unwrap()
+        .drafts
+        .remove("bob");
+
+    assert!(next.apply(&store, &prev).unwrap());
+
+    let loaded = store.load_general();
+    assert_eq!(loaded.font_size, 19.0);
+    assert!(!loaded.play_sound);
+    assert_eq!(loaded.custom_themes.len(), 2);
+    // Active theme index followed "Mine" to index 1!
+    assert_eq!(loaded.active_custom_theme, Some(1));
+    assert_eq!(loaded.custom_dictionary, ["SyncedWord"]);
+
+    let loaded_drafts = store.load_drafts("Alice").unwrap().to_sync_map();
+    assert!(!loaded_drafts.contains_key("bob"));
+    assert_eq!(loaded_drafts["carol"].message, "from peer");
+}

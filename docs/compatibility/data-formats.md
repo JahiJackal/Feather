@@ -8,7 +8,7 @@
 
 | Relative path | Root | Contents |
 | --- | --- | --- |
-| `.sync-<device UUID>.json` | Settings | Per-peer sync checkpoint with the local log root, shared generation, last successful full check, per-conversation size and modification time keyed by hashed identifiers, and the last-synced pins snapshot baseline. Excluded from backup exports. |
+| `.sync-<device UUID>.json` | Settings | Per-peer sync checkpoint with the local log root, shared generation, last successful full check, per-conversation size and modification time keyed by hashed identifiers, and the last-synced user data snapshot baseline. Excluded from backup exports. |
 | `general_settings.json` | Settings | Shared preferences including custom themes |
 | `.sync-devices.json` | Settings | Private local installation ID, discovery preference and device pairing keys. Keep out of archives and other installations. See [Syncing](../features/syncing.md). |
 | `<character>/character_settings.json` | Settings | Character preferences, conversation overrides and ordering |

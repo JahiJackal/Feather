@@ -527,7 +527,7 @@ impl Default for GeneralSettings {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChannelGroup {
     pub id: String,
     pub name: String,
@@ -535,7 +535,7 @@ pub struct ChannelGroup {
     pub channels: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct AdEntry {
     pub id: String,
@@ -544,7 +544,7 @@ pub struct AdEntry {
     pub content: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct ChannelAdSettings {
     pub ads: Vec<String>,
@@ -698,7 +698,7 @@ fn strip_bbcode_block_ci(input: &str, tag: &str) -> String {
     cur
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConversationSettings {
     pub notify: TriState,

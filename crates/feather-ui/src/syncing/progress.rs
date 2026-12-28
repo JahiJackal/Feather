@@ -79,7 +79,7 @@ impl Progress {
                 };
             }
             Update::Pins => {
-                self.stage = "Syncing pins";
+                self.stage = "Syncing pins & data";
                 self.index = 0;
                 self.bytes = None;
             }

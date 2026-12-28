@@ -21,6 +21,21 @@ struct Record {
     ad: String,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SyncDraft {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub message: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub ad: String,
+}
+
+impl SyncDraft {
+    pub fn is_empty(&self) -> bool {
+        self.message.is_empty() && self.ad.is_empty()
+    }
+}
+
 #[derive(Default)]
 pub struct Drafts {
     current: BTreeMap<String, Record>,
@@ -32,6 +47,19 @@ pub struct Drafts {
 impl Drafts {
     pub fn is_empty(&self) -> bool {
         self.current.is_empty() && self.legacy.is_empty()
+    }
+
+    pub fn to_sync_map(&self) -> BTreeMap<String, SyncDraft> {
+        self.current
+            .iter()
+            .filter_map(|(k, r)| {
+                let d = SyncDraft {
+                    message: r.message.clone(),
+                    ad: r.ad.clone(),
+                };
+                (!d.is_empty()).then(|| (k.clone(), d))
+            })
+            .collect()
     }
 
     fn decode(bytes: &[u8]) -> io::Result<Self> {
@@ -255,6 +283,61 @@ impl SettingsStore {
             incoming.update(&key.to_lowercase(), text, "");
         }
         self.edit_drafts(character, |disk| disk.merge_missing(incoming))
+    }
+
+    /// Apply merged drafts under the character's draft lock, touching only keys
+    /// that changed relative to `previous_local` so concurrent local typing on
+    /// other conversations is preserved.
+    pub fn apply_synced_drafts(
+        &self,
+        character: &str,
+        desired: &BTreeMap<String, SyncDraft>,
+        previous_local: &BTreeMap<String, SyncDraft>,
+    ) -> io::Result<bool> {
+        if desired == previous_local {
+            return Ok(false);
+        }
+        let count = self.edit_drafts(character, |disk| {
+            let mut changed = 0;
+            for (key, next) in desired {
+                if previous_local.get(key) == Some(next) {
+                    continue;
+                }
+                let lower = key.to_lowercase();
+                if next.is_empty() {
+                    if disk.current.remove(&lower).is_some() {
+                        changed += 1;
+                    }
+                } else {
+                    let already = disk
+                        .current
+                        .get(&lower)
+                        .is_some_and(|r| r.message == next.message && r.ad == next.ad);
+                    if !already {
+                        disk.current.insert(
+                            lower.clone(),
+                            Record {
+                                key: lower,
+                                message: next.message.clone(),
+                                ad: next.ad.clone(),
+                                ..Default::default()
+                            },
+                        );
+                        changed += 1;
+                    }
+                }
+            }
+            for key in previous_local.keys() {
+                if !desired.contains_key(key) {
+                    let lower = key.to_lowercase();
+                    if disk.current.remove(&lower).is_some() {
+                        changed += 1;
+                    }
+                }
+            }
+            changed
+        })?;
+        Ok(count > 0)
     }
 }
 
