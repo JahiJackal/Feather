@@ -12,6 +12,7 @@ use std::sync::Arc;
 pub struct StyleTags {
     pub bold: bool,
     pub italic: bool,
+    pub shaky: bool,
     pub underline: bool,
     pub strikethrough: bool,
     pub sub: bool,
@@ -57,6 +58,9 @@ impl StyleTags {
         if self.italic {
             s.push_str("[i]");
         }
+        if self.shaky {
+            s.push_str("[i=shaky]");
+        }
         if self.underline {
             s.push_str("[u]");
         }
@@ -75,6 +79,9 @@ impl StyleTags {
             s.push_str("[/u]");
         }
         if self.italic {
+            s.push_str("[/i]");
+        }
+        if self.shaky {
             s.push_str("[/i]");
         }
         if self.bold {

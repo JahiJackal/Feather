@@ -34,6 +34,7 @@ pub struct CustomStageInput {
     pub image_url: Option<String>,
     pub front_image_url: Option<String>,
     pub side_image_url: Option<String>,
+    pub(super) colors: super::model_settings::SceneColors,
     pub(super) shared_tones: Option<super::model::Tones>,
     pub force_model: bool,
     pub remote_state: RemoteImageState,
@@ -395,9 +396,9 @@ pub fn render_visualiser_sidebar(
                     ui.separator();
                     crate::visualiser::ui_options::render_ui_options_section(
                         ui,
-                        &mut vis.ui_options,
+                        vis,
                         palette,
-                        (vis.mode != VisualizeMode::Volume).then_some(general),
+                        general,
                     );
                 });
         });

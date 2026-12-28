@@ -2,6 +2,7 @@ mod appearance;
 mod decode;
 mod dimensions;
 mod external;
+mod mosaic;
 pub(crate) mod player;
 mod video;
 
@@ -93,11 +94,11 @@ pub enum MediaStatus {
 }
 
 impl CachedTexture {
-    fn current_texture(&self) -> (&TextureHandle, Option<Duration>) {
+    fn texture_at(&self, elapsed: Duration) -> (&TextureHandle, Option<Duration>) {
         if self.frames.len() <= 1 || self.total_duration.is_zero() {
             return (&self.frames[0].0, None);
         }
-        let elapsed_ms = (self.started_at.elapsed().as_millis() as u64)
+        let elapsed_ms = (elapsed.as_millis() as u64)
             % (self.total_duration.as_millis().max(1) as u64);
         let mut acc = 0u64;
         for (tex, delay) in &self.frames {
@@ -462,7 +463,7 @@ impl ImageCache {
         if let Some(entry) = self.loaded.get_mut(url) {
             entry.last_used_frame = frame;
             entry.last_used_at = Instant::now();
-            let (tex, next_frame) = entry.current_texture();
+            let (tex, next_frame) = entry.texture_at(entry.started_at.elapsed());
             if let Some(wait) = next_frame {
                 ctx.request_repaint_after(wait);
             }

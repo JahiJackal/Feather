@@ -17,6 +17,10 @@
 
 Use [SettingsStore](../../crates/fchat-storage/src/settings.rs) and [LogStore](../../crates/fchat-storage/src/logs.rs) for paths. Preserve the distinction between logical keys and filesystem names. PM keys use the lowercased partner, the console uses `_`, and [channel_conv_key](../../crates/fchat-protocol/src/lib.rs) prefixes a cleaned, lowercased ID with `#`. A room title can change independently of its key.
 
+The optional `eicon_usage` list in `character_settings.json` stores name and count pairs ordered by descending frequency, then most recent use. It defaults to empty. Native backups restore it with eicons. Horizon’s recent picker list remains separate.
+
+The optional `eicon_categories` array in `general_settings.json` defaults to empty. Each [picker category](../features/eicons.md#pin-to-categories) stores a name, an ordered `eicons` list and a `mosaics` array of saved BBCode strings. Mosaic membership survives changes in the order of `eicon_mosaics`.
+
 ## Draft JSON
 
 [Draft records](../../crates/fchat-storage/src/drafts.rs) carry their own identity. A synthetic example with two input modes follows.

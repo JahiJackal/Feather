@@ -209,6 +209,10 @@ impl Comparison {
         for f in &mut c.figures {
             if f.url.is_some() {
                 f.model_tones = None;
+            } else if f.model_tones.is_some() {
+                if let Some(colors) = vis.model_colors(&f.id) {
+                    f.model_tones = colors.get(f.shape).or(f.model_tones);
+                }
             }
         }
         c

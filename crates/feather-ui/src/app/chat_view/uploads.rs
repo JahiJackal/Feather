@@ -9,6 +9,27 @@ use fchat_core::ConversationKind;
 use std::sync::atomic::Ordering;
 
 impl ChatView<'_> {
+    pub(super) fn paste_image(&mut self, id: egui::Id, conv_key: &str, menu_paste: bool) {
+        let ctx = self.ctx;
+        let keyboard_paste = image_shortcut(ctx, id);
+        if !self.general.image_uploader.enabled
+            || self.sess.active_conversation().kind == ConversationKind::Console
+            || self.modals.active != ActiveModal::None
+            || !(menu_paste || (keyboard_paste && ctx.memory(|m| m.has_focus(id))))
+        {
+            return;
+        }
+        if let Some((filename, bytes)) = uploader::read_clipboard_image() {
+            self.chat_ui.uploader.start_upload(
+                self.rt_handle,
+                ctx.clone(),
+                conv_key.to_owned(),
+                uploader::UploadFile::Bytes(filename, bytes),
+                self.general.image_uploader.clone(),
+            );
+        }
+    }
+
     pub(super) fn uploads(
         &mut self,
         ui: &mut egui::Ui,
@@ -24,7 +45,7 @@ impl ChatView<'_> {
         let ChatUi { uploader, .. } = &mut *self.chat_ui;
 
         let conv_kind = sess.active_conversation().kind;
-        // Active image upload progress bars for this conversation
+        // Active upload progress bars for this conversation
         let mut dismiss_upload_id: Option<u64> = None;
         let active_for_conv: Vec<usize> = uploader
             .uploads
@@ -67,13 +88,8 @@ impl ChatView<'_> {
                                 .color(palette.text_muted),
                         );
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if is_err {
-                                if ui.small_button("×").clicked() {
-                                    dismiss_upload_id = Some(u.id);
-                                }
-                            }
                             let status_str = match &u.phase {
-                                UploadPhase::Optimizing => "Optimizing image...".into(),
+                                UploadPhase::Preparing => "Preparing upload...".into(),
                                 UploadPhase::Uploading => {
                                     let sent_kb = u.bytes_sent.load(Ordering::Relaxed) / 1024;
                                     let tot_kb =
@@ -84,16 +100,25 @@ impl ChatView<'_> {
                                 UploadPhase::WaitingResponse => {
                                     "Waiting for host response...".into()
                                 }
-                                UploadPhase::Error(e) => format!("Failed: {e}"),
+                                UploadPhase::Error(_) => {
+                                    if ui.small_button("×").clicked() {
+                                        dismiss_upload_id = Some(u.id);
+                                    }
+                                    return;
+                                }
                             };
-                            ui.label(RichText::new(status_str).small().color(if is_err {
-                                palette.danger
-                            } else {
-                                palette.accent_hover
-                            }));
+                            ui.label(
+                                RichText::new(status_str)
+                                    .small()
+                                    .color(palette.accent_hover),
+                            );
                         });
                     });
-                    if !is_err {
+                    if let UploadPhase::Error(message) = &u.phase {
+                        ui.add(
+                            egui::Label::new(RichText::new(message).color(palette.danger)).wrap(),
+                        );
+                    } else {
                         ui.add_space(3.0);
                         ui.add(
                             egui::ProgressBar::new(u.progress_fraction())
@@ -115,38 +140,7 @@ impl ChatView<'_> {
             text_edit_id,
             sess.active_conversation_mut().entered_text_mut(),
         );
-        if !pasted_url
-            && general.image_uploader.enabled
-            && conv_kind != ConversationKind::Console
-            && modals.active == ActiveModal::None
-            && ctx.memory(|m| m.has_focus(text_edit_id))
-        {
-            // Detect Ctrl+V (without Shift) when no text was pasted — check OS clipboard for an image
-            let (ctrl_v, has_text_paste) = ctx.input(|i| {
-                let cv = (i.modifiers.ctrl || i.modifiers.mac_cmd)
-                    && !i.modifiers.shift
-                    && i.key_pressed(egui::Key::V);
-                let txt = i.events.iter().any(|ev| match ev {
-                    egui::Event::Paste(s) => !s.is_empty(),
-                    _ => false,
-                });
-                (cv, txt)
-            });
-            if ctrl_v && !has_text_paste {
-                if let Some((fname, img_bytes)) = uploader::read_clipboard_image() {
-                    uploader.start_upload(
-                        rt_handle,
-                        ctx.clone(),
-                        conv_key.to_owned(),
-                        fname,
-                        img_bytes,
-                        general.image_uploader.clone(),
-                    );
-                }
-            }
-        }
-
-        // Drag & Drop image upload (hover overlay + dropped files)
+        // Drag & Drop media upload (hover overlay + dropped files)
         if general.image_uploader.enabled
             && conv_kind != ConversationKind::Console
             && modals.active == ActiveModal::None
@@ -179,7 +173,7 @@ impl ChatView<'_> {
                         painter.text(
                             box_rect.center() - Vec2::new(0.0, 14.0),
                             egui::Align2::CENTER_CENTER,
-                            "Drop image to upload",
+                            "Drop image or video to upload",
                             egui::FontId::proportional(20.0),
                             palette.text_primary,
                         );
@@ -195,42 +189,116 @@ impl ChatView<'_> {
 
             let dropped_files = ctx.input(|i| i.raw.dropped_files.clone());
             for file in dropped_files {
-                if let Some(bytes) = file.bytes {
-                    let fname = if file.name.is_empty() {
-                        "dropped.png".to_string()
-                    } else {
-                        file.name.clone()
-                    };
+                if let Some(file) = uploader::UploadFile::from_drop(file) {
                     uploader.start_upload(
                         rt_handle,
                         ctx.clone(),
                         conv_key.to_owned(),
-                        fname,
-                        bytes.to_vec(),
+                        file,
                         general.image_uploader.clone(),
                     );
-                } else if let Some(path) = file.path {
-                    if uploader::is_supported_image_path(&path) {
-                        if let Ok(bytes) = std::fs::read(&path) {
-                            let fname = path
-                                .file_name()
-                                .and_then(|s| s.to_str())
-                                .unwrap_or("dropped.png")
-                                .to_string();
-                            uploader.start_upload(
-                                rt_handle,
-                                ctx.clone(),
-                                conv_key.to_owned(),
-                                fname,
-                                bytes,
-                                general.image_uploader.clone(),
-                            );
-                        }
-                    }
                 }
             }
         }
 
         pasted_url
+    }
+}
+
+// egui-winit consumes the shortcut press, emitting Paste only for text. The
+// release still arrives. Remember text (including URLs consumed by the editor)
+// and ordinary V presses across frames so neither can trigger an upload.
+fn image_shortcut(ctx: &egui::Context, id: egui::Id) -> bool {
+    let key = id.with("skip_paste_release");
+    let mut skip = ctx.data(|d| d.get_temp::<bool>(key).unwrap_or_default());
+    let mut requested = false;
+    ctx.input(|input| {
+        for event in &input.raw.events {
+            match event {
+                egui::Event::Paste(text) if !text.is_empty() => skip = true,
+                egui::Event::Key {
+                    key: egui::Key::V,
+                    pressed,
+                    modifiers,
+                    ..
+                } => {
+                    if *pressed {
+                        skip = true;
+                    } else {
+                        requested |=
+                            !skip && modifiers.command && !modifiers.shift && !modifiers.alt;
+                        skip = false;
+                    }
+                }
+                _ => {}
+            }
+        }
+        skip &= input.modifiers.command || input.key_down(egui::Key::V);
+    });
+    ctx.data_mut(|d| d.insert_temp(key, skip));
+    requested
+}
+
+#[cfg(test)]
+mod tests {
+    use super::image_shortcut;
+    use egui::{Context, Event, Id, Key, Modifiers, RawInput};
+
+    fn v(pressed: bool, modifiers: Modifiers) -> Event {
+        Event::Key {
+            key: Key::V,
+            physical_key: Some(Key::V),
+            pressed,
+            repeat: false,
+            modifiers,
+        }
+    }
+
+    fn frame(ctx: &Context, events: Vec<Event>) -> bool {
+        ctx.begin_pass(RawInput {
+            events,
+            modifiers: Modifiers::COMMAND,
+            ..Default::default()
+        });
+        // Simulate the editor consuming a URL before the upload check.
+        ctx.input_mut(|i| i.events.retain(|ev| !matches!(ev, Event::Paste(_))));
+        let requested = image_shortcut(ctx, Id::new("composer"));
+        let _ = ctx.end_pass();
+        requested
+    }
+
+    #[test]
+    fn image_only_paste_uses_native_release_once() {
+        let ctx = Context::default();
+        assert!(frame(&ctx, vec![v(false, Modifiers::COMMAND)]));
+        assert!(!frame(&ctx, vec![]));
+    }
+
+    #[test]
+    fn text_paste_suppresses_only_its_own_release() {
+        let ctx = Context::default();
+        let release = v(false, Modifiers::COMMAND);
+        assert!(!frame(
+            &ctx,
+            vec![Event::Paste("text".into()), release.clone()]
+        ));
+        assert!(!frame(
+            &ctx,
+            vec![Event::Paste("https://example.org".into())]
+        ));
+        assert!(!frame(&ctx, vec![release.clone()]));
+        assert!(frame(&ctx, vec![release]));
+    }
+
+    #[test]
+    fn typing_and_shift_paste_do_not_upload() {
+        let ctx = Context::default();
+        assert!(!frame(&ctx, vec![v(false, Modifiers::NONE)]));
+        assert!(!frame(
+            &ctx,
+            vec![v(false, Modifiers::COMMAND | Modifiers::SHIFT)]
+        ));
+        assert!(!frame(&ctx, vec![v(true, Modifiers::NONE)]));
+        assert!(!frame(&ctx, vec![v(false, Modifiers::COMMAND)]));
     }
 }

@@ -1,6 +1,9 @@
+mod uploader;
+pub use uploader::{ImageUploaderSettings, ShareXUploaderConfig};
 mod matching;
 pub use matching::{MatchCategory, MatchingSettings};
 mod eicons;
+pub use eicons::EiconCategory;
 mod themes;
 pub use themes::{CustomTheme, ThemeKind};
 
@@ -185,94 +188,6 @@ impl TriState {
             TriState::Default => default_val,
             TriState::True => true,
             TriState::False => false,
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ShareXUploaderConfig {
-    #[serde(rename = "Name", alias = "name")]
-    pub name: String,
-    #[serde(rename = "RequestMethod", alias = "request_method")]
-    pub request_method: String,
-    #[serde(rename = "RequestURL", alias = "request_url")]
-    pub request_url: String,
-    #[serde(rename = "Headers", alias = "headers")]
-    pub headers: BTreeMap<String, String>,
-    #[serde(rename = "Parameters", alias = "parameters")]
-    pub parameters: BTreeMap<String, serde_json::Value>,
-    #[serde(rename = "Body", alias = "body")]
-    pub body: String,
-    #[serde(rename = "Arguments", alias = "arguments")]
-    pub arguments: BTreeMap<String, serde_json::Value>,
-    #[serde(rename = "FileFormName", alias = "file_form_name")]
-    pub file_form_name: String,
-    #[serde(rename = "Data", alias = "data")]
-    pub data: String,
-    #[serde(rename = "URL", alias = "url")]
-    pub url_pattern: String,
-    #[serde(rename = "ErrorMessage", alias = "error_message")]
-    pub error_message: String,
-}
-
-impl Default for ShareXUploaderConfig {
-    fn default() -> Self {
-        Self {
-            name: String::new(),
-            request_method: "POST".into(),
-            request_url: String::new(),
-            headers: BTreeMap::new(),
-            parameters: BTreeMap::new(),
-            body: String::new(),
-            arguments: BTreeMap::new(),
-            file_form_name: "fileToUpload".into(),
-            data: String::new(),
-            url_pattern: String::new(),
-            error_message: String::new(),
-        }
-    }
-}
-
-impl ShareXUploaderConfig {
-    pub fn display_name(&self) -> String {
-        if !self.name.trim().is_empty() {
-            self.name.trim().to_string()
-        } else if !self.request_url.trim().is_empty() {
-            self.request_url.trim().to_string()
-        } else {
-            "Unnamed Uploader".to_string()
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct ImageUploaderSettings {
-    pub enabled: bool,
-    /// Active provider key: `"catbox"`, `"imgchest"`, or `"sharex:<Name>"`.
-    pub active_provider: String,
-    pub catbox_userhash: String,
-    pub imgchest_api_key: String,
-    pub sharex_uploaders: Vec<ShareXUploaderConfig>,
-    pub optimize_images: bool,
-    pub max_dimension: u32,
-    pub jpeg_quality: u8,
-    pub wrap_in_url_tag: bool,
-}
-
-impl Default for ImageUploaderSettings {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            active_provider: "catbox".into(),
-            catbox_userhash: String::new(),
-            imgchest_api_key: String::new(),
-            sharex_uploaders: Vec::new(),
-            optimize_images: true,
-            max_dimension: 2000,
-            jpeg_quality: 92,
-            wrap_in_url_tag: true,
         }
     }
 }
@@ -506,6 +421,7 @@ pub struct GeneralSettings {
     pub search_history: Vec<SavedSearch>,
     pub pinned_eicons: Vec<String>,
     pub eicon_mosaics: Vec<String>,
+    pub eicon_categories: Vec<EiconCategory>,
     /// Globally "vanished" users (soft-ignored across all characters: ads, online lists, and
     /// search results hidden, while PMs and public channel chat remain visible with distinct styling).
     pub vanished_users: Vec<String>,
@@ -592,6 +508,7 @@ impl Default for GeneralSettings {
             search_history: Vec::new(),
             pinned_eicons: Vec::new(),
             eicon_mosaics: Vec::new(),
+            eicon_categories: Vec::new(),
             vanished_users: Vec::new(),
             character_prefixes: BTreeMap::new(),
             spellcheck_enabled: true,
@@ -840,6 +757,9 @@ pub struct CharacterSettings {
     pub status_pins: Vec<String>,
     pub favorite_eicons: Vec<String>,
     pub recent_eicons: Vec<String>,
+    /// Most frequently sent first, most recently sent first for ties.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub eicon_usage: Vec<(String, u64)>,
     pub highlight_words: Vec<String>,
     pub highlight_users: Vec<String>,
 }

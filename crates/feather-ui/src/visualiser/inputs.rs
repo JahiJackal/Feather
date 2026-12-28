@@ -207,6 +207,7 @@ pub(super) fn render_add_input_section(
                     image_url: image_url.clone(),
                     front_image_url: image_url,
                     side_image_url: None,
+                    colors: Default::default(),
                     shared_tones: None,
                     force_model: false,
                     remote_state: RemoteImageState::None,

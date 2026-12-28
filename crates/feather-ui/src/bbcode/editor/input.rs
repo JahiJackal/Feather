@@ -22,7 +22,25 @@ impl Input {
         draft: &mut String,
         general: &mut Preferences,
         palette: &ThemePalette,
+        session: &fchat_core::ChatSession,
+        images: &mut crate::media::ImageCache,
     ) -> Response {
+        let (mut output, _) = self.show_with_paste(ui, id, draft, general, palette);
+        if let Some(choice) = super::completion::show(&output, session, general, images, false) {
+            choice.apply(&mut output.response, draft);
+        }
+        output.response
+    }
+
+    /// Also report a menu paste without text so chat can try an image.
+    pub fn show_with_paste(
+        self,
+        ui: &mut Ui,
+        id: Id,
+        draft: &mut String,
+        general: &mut Preferences,
+        palette: &ThemePalette,
+    ) -> (egui::text_edit::TextEditOutput, bool) {
         let spellcheck =
             general.spellcheck_enabled && !matches!(self, Self::Chat { console: true, .. });
         let mut layouter = |ui: &Ui, text: &str, width: f32| {
@@ -98,7 +116,7 @@ impl Input {
             }
         }
         let mut mosaic = None;
-        let (changed, new_word) = super::menu::attach_text_edit_context_menu(
+        let (changed, new_word, paste_without_text) = super::menu::attach_text_edit_context_menu(
             ui.ctx(),
             &output,
             draft,
@@ -112,10 +130,9 @@ impl Input {
         if let Some(word) = new_word {
             general.custom_dictionary.push(word);
         }
-        let mut response = output.response;
         if changed {
-            response.mark_changed();
+            output.response.mark_changed();
         }
-        response
+        (output, paste_without_text)
     }
 }

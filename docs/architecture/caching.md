@@ -6,7 +6,7 @@ Use this guide when a value goes stale, disappears after eviction or keeps consu
 
 ## Conversation and feed
 
-- [Conversation](../../crates/fchat-core/src/conversation.rs) caps each message ring at 500 entries. Chat, ad and combined views can reference the same message. Persisted history and drafts have independent lifetimes.
+- [Conversation](../../crates/fchat-core/src/conversation.rs) normally caps each message ring at 500 entries. [Scrolling through saved history](../features/chat.md#scroll-through-saved-history) temporarily expands the selected ring. Returning to the bottom or leaving the conversation trims the rings and preserves the log offsets needed to reload older messages. The feed skips parking views larger than 500 messages. Chat, ad and combined views can reference the same message. Persisted history and drafts have independent lifetimes.
 - [FeedCache::begin_view](../../crates/feather-ui/src/chat/feed/cache.rs) keys views by character and conversation. Within the active tab it retains one active view and up to 15 parked views. Returning to a conversation can reuse prepared bodies, filters, groups and geometry. [Switching character tabs](../../crates/feather-ui/src/app/tabs.rs) resets the feed cache.
 - Message IDs identify immutable bodies within a session. Check parser restrictions and message rollover when stale text appears. Search, sender grouping and read boundaries affect visible groups. Width, DPI, font, layout and other geometry changes require remeasurement. A resize alone can reuse parsed text.
 - [Eicon names](../../crates/fchat-protocol/src/api/eicons.rs) share one UTF-8 buffer with 32-bit offsets. Picker matches store positions in that snapshot. [Index replacement](../../crates/feather-ui/src/app/events/sync.rs) must invalidate search results across tabs. The disk representation stays line-oriented.
@@ -16,6 +16,7 @@ Use this guide when a value goes stale, disappears after eviction or keeps consu
 [ProfileCache](../../crates/feather-ui/src/profile/cache.rs) targets 100 full profiles. Reads refresh recency. The minute sweep expires entries idle for 30 minutes, then removes the least recently used unprotected entries above the target. [sweep_profiles](../../crates/feather-ui/src/app/frame.rs) protects signed-in characters, selected DM partners, open and parked viewers and active comparisons.
 
 - A profile entry caches normalized choices and can hold a matching report. Reuse depends on the viewer revision and matching settings. Replacing the target replaces its entry. Mapping refresh clears cached matches.
+- The DM toolbar checks for [Feather-specific metadata](../features/profile-metadata.md#draft-and-protocol-rules) once per profile entry on first use. Refreshing or evicting the profile discards the result.
 - [Appearance storage](../../crates/feather-ui/src/media/appearance.rs) retains custom portrait URLs and name colors independently. Only a successful profile fetch updates them. A cache miss or failed fetch must preserve them.
 - Writers lock `appearance.lock`, merge changes into the latest JSON maps and atomically replace changed files. Running instances read the maps at startup. When diagnosing a missing portrait, check the stored URL separately from the decoded image.
 

@@ -71,10 +71,7 @@ impl FeatherApp {
                             None,
                         );
                         self.modals.visualize.clear_references();
-                        let mut fallback_char =
-                            crate::visualiser::saved_chars::saved_character_from_entries(
-                                own_name, None, None, None,
-                            );
+                        let mut fallback_char = ext.character_snapshot(own_name);
                         fallback_char.body_shape =
                             crate::visualiser::saved_chars::body_shape_to_str(fallback_shape);
                         fallback_char.height_cm = Some(170.0);
@@ -115,6 +112,7 @@ impl FeatherApp {
         cm: f64,
         width_cm: Option<f64>,
         subject: Option<String>,
+        owner: Option<String>,
         preferred_shape: Option<crate::visualize_modal::TargetShape>,
         image_url: Option<String>,
     ) {
@@ -133,7 +131,7 @@ impl FeatherApp {
         );
         // Populate target character data when opened from a character's profile measurement
         // so "Save <Character>" and click-to-switch Person / Penis / Side View work seamlessly.
-        if let Some((owner_name, _)) = subject.as_deref().and_then(|s| s.split_once("'s ")) {
+        if let Some(owner_name) = owner.as_deref() {
             let owner_trim = owner_name.trim();
             if !owner_trim.is_empty() {
                 if let Some(target_prof) = self.profiles.get(&owner_trim.to_lowercase()) {
@@ -151,14 +149,8 @@ impl FeatherApp {
                         self.mappings.as_ref(),
                         target_gender,
                     );
-                    self.modals.visualize.target_character_data = Some(
-                        crate::visualiser::saved_chars::saved_character_from_entries(
-                            owner_trim.to_string(),
-                            ext.height.as_ref(),
-                            ext.penis.as_ref(),
-                            ext.volume.as_ref(),
-                        ),
-                    );
+                    self.modals.visualize.target_character_data =
+                        Some(ext.character_snapshot(owner_trim.to_owned()));
                 }
             }
         }
@@ -167,13 +159,9 @@ impl FeatherApp {
         if let Some(TabMode::Connected(sess)) = self.tabs.get(self.active_tab_idx).map(|t| &t.mode)
         {
             let own_name = sess.own_character.clone();
-            let is_self_subject = subject
-                .as_deref()
-                .map(|s| {
-                    s.to_ascii_lowercase()
-                        .starts_with(&format!("{}'s ", own_name.to_ascii_lowercase()))
-                })
-                .unwrap_or(false);
+            let is_self_subject = owner.as_deref().is_some_and(|name| {
+                name.trim().eq_ignore_ascii_case(&own_name)
+            });
             if !is_self_subject {
                 let is_penis =
                     preferred_shape == Some(crate::visualize_modal::TargetShape::Phallic);

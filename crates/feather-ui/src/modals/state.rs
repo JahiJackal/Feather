@@ -158,6 +158,7 @@ pub struct CharacterDialogs {
     // Eicon picker
     pub eicon_focus_pending: bool,
     pub eicon_mosaics_tab: bool,
+    pub eicon_categories: crate::chat::eicon_picker::Categories,
     pub eicon_query: String,
     pub mosaic_query: String,
     pub eicon_search: crate::chat::eicon_picker::Search,

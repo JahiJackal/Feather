@@ -234,6 +234,7 @@ fn test_export_and_reimport_roundtrip_and_auto_backup_pruning() {
     let mut cs = crate::CharacterSettings::default();
     cs.pinned_channels = vec!["Frontpage".into()];
     cs.favorite_eicons = vec!["party".into()];
+    cs.eicon_usage = vec![("party".into(), 7)];
     src_settings.save_character("Nova", &cs);
 
     src_logs
@@ -314,6 +315,7 @@ fn test_export_and_reimport_roundtrip_and_auto_backup_pruning() {
     let restored_cs = dst_settings.load_character("Nova");
     assert_eq!(restored_cs.pinned_channels, vec!["Frontpage"]);
     assert_eq!(restored_cs.favorite_eicons, vec!["party"]);
+    assert_eq!(restored_cs.eicon_usage, cs.eicon_usage);
 
     // Test auto-backup creation + retention pruning (max_backups_to_keep = 2)
     std::fs::create_dir_all(&backups_dir).unwrap();

@@ -63,6 +63,7 @@ fn with_renderer(test: impl FnOnce(&egui::Context, &mut BBCodeRenderCtx<'_>)) {
         inlines: None,
         underline_users: false,
         pinned_eicons: &[],
+        eicon_categories: &[],
         char_pinned_eicons: &[],
     };
     test(&ctx, &mut rctx);
@@ -142,6 +143,7 @@ fn nested_dropdown_centers_each_wrapped_icon_row() {
                     })
                     .collect();
                 assert_eq!(icons.len(), 3);
+                assert!(icons.iter().all(|rect| rect.size() == Vec2::splat(50.0)));
                 assert!(
                     (icons[0].union(icons[1]).center().x - center).abs() < 1.,
                     "{icons:?}"

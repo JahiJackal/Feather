@@ -7,6 +7,27 @@ use fchat_storage::ThemeKind;
 
 #[test]
 fn drag_across_four_icons_and_save_from_context_menu() {
+    check_context_menu("Save as mosaic");
+}
+
+#[test]
+fn hover_and_pin_entire_mosaic_without_selection() {
+    check_context_menu("Pin entire mosaic");
+}
+
+#[test]
+fn pin_mosaic_to_existing_category_without_selection() {
+    check_context_menu("Pin to category...");
+}
+
+fn check_context_menu(choice: &str) {
+    let mut general = fchat_storage::GeneralSettings::default();
+    if choice == "Pin to category..." {
+        general.eicon_categories.push(fchat_storage::EiconCategory {
+            name: "Faces".into(),
+            ..Default::default()
+        });
+    }
     let ctx = egui::Context::default();
     crate::fonts::apply_fonts(&ctx, None).unwrap();
     let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
@@ -47,6 +68,7 @@ fn drag_across_four_icons_and_save_from_context_menu() {
                         inlines: None,
                         underline_users: false,
                         pinned_eicons: &[],
+                        eicon_categories: &general.eicon_categories,
                         char_pinned_eicons: &[],
                     };
                     if let Some(result) = crate::bbcode_render::render_bbcode(ui, &nodes, &mut rctx)
@@ -71,30 +93,64 @@ fn drag_across_four_icons_and_save_from_context_menu() {
     let start = pos2(16., 20.);
     let end = pos2(98., 90.);
     frame(vec![]);
-    frame(button(start, PointerButton::Primary, true));
     frame(vec![Event::PointerMoved(end)]);
-    frame(button(end, PointerButton::Primary, false));
-    assert_eq!(
-        active_selection_bbcode(&ctx, "mosaic").as_deref(),
-        Some(text)
-    );
+    let hovered = frame(vec![]);
+    assert_eq!(hovered.shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Rect(r) if r.fill == palette.accent.gamma_multiply(0.30) && r.rect.size() == Vec2::splat(50.))).count(), 4);
+    if choice == "Save as mosaic" {
+        frame(button(start, PointerButton::Primary, true));
+        frame(vec![Event::PointerMoved(end)]);
+        frame(button(end, PointerButton::Primary, false));
+        assert_eq!(
+            active_selection_bbcode(&ctx, "mosaic").as_deref(),
+            Some(text)
+        );
+    }
     frame(button(end, PointerButton::Secondary, true));
     frame(button(end, PointerButton::Secondary, false));
     frame(vec![]);
     let output = frame(vec![]);
-    let save = output
-        .shapes
-        .iter()
-        .find_map(|shape| match &shape.shape {
-            egui::Shape::Text(t) if t.galley.text() == "Save as mosaic" => {
-                Some(t.pos + t.galley.size() * 0.5)
-            }
-            _ => None,
-        })
-        .expect("mosaic menu entry");
+    let label = |out: &egui::FullOutput, name: &str| {
+        out.shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) if t.galley.text().contains(name) => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        label(&output, "Pin to category...").len(),
+        general.eicon_categories.len()
+    );
+    assert_eq!(label(&output, "Pin mary11 for this character").len(), 1);
+    let mut save = label(&output, choice)[0];
+    if choice == "Pin to category..." {
+        frame(vec![Event::PointerMoved(save)]);
+        frame(vec![]);
+        let submenu = frame(vec![]);
+        let buttons = label(&submenu, "Faces");
+        assert_eq!(buttons.len(), 2);
+        save = buttons[1];
+        frame(vec![Event::PointerMoved(save)]);
+    }
     frame(button(save, PointerButton::Primary, true));
     frame(button(save, PointerButton::Primary, false));
-    assert!(matches!(action,Some(BBCodeAction::SaveMosaic(code)) if code==text));
+    if choice == "Pin to category..." {
+        let Some(BBCodeAction::ToggleCategory(category, item)) = action else {
+            panic!("missing category action")
+        };
+        item.clone().toggle_saved(&mut general, &category);
+        assert_eq!(general.eicon_mosaics, [text]);
+        assert!(general.eicon_categories[0].mosaics.contains(text));
+        assert!(general.eicon_categories[0].eicons.is_empty());
+        item.toggle_saved(&mut general, &category);
+        assert!(general.eicon_categories[0].mosaics.is_empty());
+        assert_eq!(general.eicon_mosaics, [text]);
+    } else {
+        assert!(matches!(action,Some(BBCodeAction::SaveMosaic(code)) if code==text));
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -118,6 +174,7 @@ fn save_selected_draft_then_click_mosaics_tab_and_append_preview() {
         dir.clone(),
     );
     let mut general = Preferences::new(Default::default());
+    let session = crate::bbcode::editor::completion::test_session(&dir);
     let mut dialogs = ModalStates::default();
     dialogs.active = ActiveModal::StatusSwitcher;
     let code = "[eicon]a[/eicon][eicon]b[/eicon]";
@@ -159,6 +216,8 @@ fn save_selected_draft_then_click_mosaics_tab_and_append_preview() {
                             &mut dialogs.status_msg_draft,
                             &mut general,
                             &palette,
+                            &session,
+                            &mut images,
                         );
                     });
                 }

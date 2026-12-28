@@ -43,7 +43,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Run unit tests
-        run: cargo test --workspace
+        run: cargo test --workspace --features feather-ui/instance-socket-tests,feather-ui/sync-socket-tests
 
       - name: Build release binary
         run: cargo build --release
@@ -144,7 +144,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       - name: Run unit tests
-        run: cargo test --workspace
+        run: cargo test --workspace --features feather-ui/instance-socket-tests,feather-ui/sync-socket-tests
 
       - name: Build release binary
         run: cargo build --release

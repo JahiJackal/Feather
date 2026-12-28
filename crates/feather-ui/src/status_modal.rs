@@ -135,7 +135,7 @@ pub fn show_status_switcher(
             let show_preview = modals.status_toolbar.preview;
 
             let te_resp = crate::bbcode::editor::Input::Status.show(
-                ui, st_edit_id, &mut modals.status_msg_draft, general, palette,
+                ui, st_edit_id, &mut modals.status_msg_draft, general, palette, sess, images,
             );
             let byte_len = modals.status_msg_draft.len();
             let over_limit = byte_len > 255;
@@ -198,6 +198,7 @@ pub fn show_status_switcher(
                             inlines: None,
                             underline_users: false,
                             pinned_eicons: &general.pinned_eicons,
+                            eicon_categories: &general.eicon_categories,
                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                         };
                         if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
@@ -275,6 +276,7 @@ pub fn show_status_switcher(
                     statusmsg: modals.status_msg_draft.clone(),
                 });
                 if !modals.status_msg_draft.trim().is_empty() {
+                    sess.record_eicons(&modals.status_msg_draft);
                     sess.char_settings
                         .status_history
                         .retain(|h| h != &modals.status_msg_draft);
@@ -471,6 +473,7 @@ fn render_status_history_card(
                             inlines: None,
                             underline_users: false,
                             pinned_eicons: &general.pinned_eicons,
+                            eicon_categories: &general.eicon_categories,
                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                         };
                         if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {

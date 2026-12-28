@@ -1,6 +1,8 @@
 mod channel_lists;
 mod drafts;
+mod eicons;
 mod horizon;
+mod history;
 
 use super::conversations::{merge_saved_order, move_item_relative};
 use super::{ChatSession, ConnectionStatus, WsControl, WsEvent, POST_THROTTLE_MS};
@@ -272,6 +274,7 @@ fn test_reconnect_restores_status_and_rejoins_channels() {
     assert!(sent
         .iter()
         .any(|c| matches!(c, ClientCommand::Jch { channel } if channel == "frontpage")));
+    h.join_channel("frontpage", "Frontpage");
     h.session.last_join_sent = Some(Instant::now() - Duration::from_millis(200));
     assert!(h.session.tick(&h.general, true));
     let sent2 = h.drain_sent();

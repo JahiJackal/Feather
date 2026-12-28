@@ -107,7 +107,10 @@ impl FeedCache {
         if self.character != character || self.conversation != key {
             if !self.character.is_empty() || !self.conversation.is_empty() {
                 let old = self.take_active_view();
-                self.parked.push(old);
+                // Deep scrollback is discarded on navigation. Drop its prepared bodies too.
+                if old.ids.len() <= fchat_core::MAX_RING_MESSAGES {
+                    self.parked.push(old);
+                }
                 if self.parked.len() > MAX_PARKED_VIEWS {
                     self.parked.remove(0);
                 }
@@ -279,6 +282,8 @@ fn can_group(prev: &ChatMessage, msg: &ChatMessage) -> bool {
         msg.msg_type,
         LogMessageType::Message | LogMessageType::Action
     ) && !msg.sender.is_empty()
+        // Prepended pages have newer IDs. Preserve the existing first group as a scroll anchor.
+        && prev.id < msg.id
         && prev.msg_type == msg.msg_type
         && prev.sender == msg.sender
         && prev.is_highlight == msg.is_highlight

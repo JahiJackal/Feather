@@ -23,11 +23,20 @@ The independent Documentation job runs the [checker tests and local link scan](d
 
 [CI](../../.github/workflows/ci.yml) runs workspace tests on pushes and pull requests targeting `main`, using stable Rust. Both jobs deny warnings. The Windows job also requests static CRT linkage. The [release workflow](../../.github/workflows/release.yml) has separate packaging checks.
 
+Five local-socket tests (one Unix single-instance launch test and four TCP sync tests) are gated behind `feather-ui/instance-socket-tests` and `feather-ui/sync-socket-tests`. Plain `cargo test --workspace` skips them so sandboxed environments pass. In CI, [scripts/workspace.py](../../scripts/workspace.py) inspects the Git diff and enables only the affected socket test groups; [release builds](../../.github/workflows/release.yml) and [macOS release packaging](../../scripts/build-macos-release.sh) always enable both groups.
+
 Linux shell, including the project's release build check
 
 ```sh
 RUSTFLAGS="-D warnings" cargo test --workspace
+RUSTFLAGS="-D warnings" python3 scripts/workspace.py
 RUSTFLAGS="-D warnings" cargo build --release
+```
+
+To run all socket tests explicitly:
+
+```sh
+RUSTFLAGS="-D warnings" cargo test --workspace --features feather-ui/instance-socket-tests,feather-ui/sync-socket-tests
 ```
 
 Native Windows PowerShell, in a dedicated shell

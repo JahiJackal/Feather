@@ -264,6 +264,7 @@ pub fn render_status_event_card(
                         inlines: None,
                         underline_users: true,
                         pinned_eicons: &general.pinned_eicons,
+                        eicon_categories: &general.eicon_categories,
                         char_pinned_eicons,
                     };
                     if let Some(act) = nodes.render(ui, &mut rctx) {
@@ -295,6 +296,7 @@ pub fn render_status_event_card(
                         inlines: None,
                         underline_users: true,
                         pinned_eicons: &general.pinned_eicons,
+                        eicon_categories: &general.eicon_categories,
                         char_pinned_eicons,
                     };
                     if let Some(act) = nodes.render(ui, &mut rctx) {

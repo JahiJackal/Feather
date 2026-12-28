@@ -154,6 +154,7 @@ pub(super) fn render_chat_message_group(
                             inlines: None,
                             underline_users: !is_console,
                             pinned_eicons: &general.pinned_eicons,
+                            eicon_categories: &general.eicon_categories,
                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                         };
                         super::classic::render(
@@ -198,6 +199,7 @@ pub(super) fn render_chat_message_group(
                                 inlines: None,
                                 underline_users: !is_console,
                                 pinned_eicons: &general.pinned_eicons,
+                                eicon_categories: &general.eicon_categories,
                                 char_pinned_eicons: &sess.char_settings.favorite_eicons,
                             };
                             if let Some(act) = nodes.render(ui, &mut rctx) {
@@ -323,6 +325,7 @@ pub(super) fn render_chat_message_group(
                                         inlines: None,
                                         underline_users: !is_console,
                                         pinned_eicons: &general.pinned_eicons,
+                                        eicon_categories: &general.eicon_categories,
                                         char_pinned_eicons: &sess.char_settings.favorite_eicons,
                                     };
                                     let act = if msg.msg_type == LogMessageType::Action {

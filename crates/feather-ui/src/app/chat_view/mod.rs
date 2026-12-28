@@ -2,6 +2,7 @@ use crate::app::tabs::ChatUi;
 use crate::hover_card::clear_hovered_character;
 use crate::media::ImageCache;
 use crate::modals::{ModalAction, ModalStates};
+use crate::profile::cache::ProfileCache;
 use crate::settings::preferences::Preferences;
 use crate::theme::ThemePalette;
 use fchat_core::ChatSession;
@@ -29,6 +30,7 @@ pub(super) fn render_chat_view(
     chat_ui: &mut ChatUi,
     rt_handle: &tokio::runtime::Handle,
     modals: &mut ModalStates,
+    profiles: &ProfileCache,
     memos: &HashMap<String, (u64, String)>,
     feed_cache: &mut crate::chat::feed::FeedCache,
 ) -> Vec<ModalAction> {
@@ -42,6 +44,7 @@ pub(super) fn render_chat_view(
         chat_ui,
         rt_handle,
         modals,
+        profiles,
         memos,
         feed_cache,
         actions: Vec::new(),
@@ -61,6 +64,7 @@ struct ChatView<'a> {
     chat_ui: &'a mut ChatUi,
     rt_handle: &'a tokio::runtime::Handle,
     modals: &'a mut ModalStates,
+    profiles: &'a ProfileCache,
     memos: &'a HashMap<String, (u64, String)>,
     feed_cache: &'a mut crate::chat::feed::FeedCache,
     actions: Vec<ModalAction>,

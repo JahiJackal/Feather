@@ -411,6 +411,9 @@ impl ChatSession {
             }
             ConversationKind::Console => return false,
         }
+        if self.record_eicons(formatted) {
+            self.save_char_settings();
+        }
         true
     }
 

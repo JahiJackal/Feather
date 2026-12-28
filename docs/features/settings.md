@@ -13,6 +13,10 @@
 
 The [settings modal](../../crates/feather-ui/src/settings_modal.rs) selects a section and dispatches to its renderer. Keep section identifiers aligned with the dispatch branches and the [settings search catalog](../../crates/feather-ui/src/settings/search/catalog.rs) when changing the sidebar or adding settings. Check Windows-only installation controls with both portable and regular builds.
 
+## Uploader
+
+Under **Active Uploader**, **Supports video (MP4 and WebM)** applies to the selected provider. Catbox defaults to enabled. ImgChest and each custom ShareX uploader default to disabled. [Uploader settings](../../crates/fchat-storage/src/settings/uploader.rs) store overrides by provider key in `image_uploader.video_support`. Switch providers and reopen Settings to verify that each selection retains its own value.
+
 ## Trace a missing edit
 
 1. Inspect [open_settings and apply_settings_edits](../../crates/feather-ui/src/settings/edits.rs). Highlight words, highlighted users, disallowed tags and the custom log directory use text buffers. Closing Settings or navigating to Manage Data must commit those edits. Check the relaunch path too.

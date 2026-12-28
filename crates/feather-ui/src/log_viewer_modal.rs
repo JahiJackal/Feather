@@ -286,6 +286,7 @@ pub fn show_log_viewer_modal(
                                             inlines: None,
                                             underline_users: true,
                                             pinned_eicons: &general.pinned_eicons,
+                                            eicon_categories: &general.eicon_categories,
                                             char_pinned_eicons: session
                                                 .map(|s| s.char_settings.favorite_eicons.as_slice())
                                                 .unwrap_or(&[]),
@@ -391,6 +392,7 @@ pub fn show_log_viewer_modal(
                                                 inlines: None,
                                                 underline_users: true,
                                                 pinned_eicons: &general.pinned_eicons,
+                                                eicon_categories: &general.eicon_categories,
                                             char_pinned_eicons: session
                                                 .map(|s| s.char_settings.favorite_eicons.as_slice())
                                                 .unwrap_or(&[]),

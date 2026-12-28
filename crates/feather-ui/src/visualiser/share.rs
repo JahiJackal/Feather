@@ -452,6 +452,7 @@ pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapsho
                 image_url: active_url,
                 front_image_url: front,
                 side_image_url: side,
+                colors: Default::default(),
                 shared_tones: i.rgb.as_deref().and_then(super::encoding::decode_tones),
                 force_model: false,
                 remote_state: RemoteImageState::None,

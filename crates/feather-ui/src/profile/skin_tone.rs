@@ -18,11 +18,21 @@ pub(super) fn from_items(items: &[(String, String)]) -> Option<[u8; 3]> {
 }
 
 fn first_color(value: &str) -> Option<[u8; 3]> {
-    value
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|s| !s.is_empty())
-        .find_map(|word| {
-            Some(match word.to_ascii_lowercase().as_str() {
+    // Match the longest SVG name at each word, including "light sky blue".
+    // Punctuation other than hyphens separates descriptions.
+    for phrase in value.split(|c: char| !c.is_alphanumeric() && !c.is_whitespace() && c != '-') {
+        let lower = phrase.to_ascii_lowercase();
+        let words: Vec<_> = lower
+            .split([' ', '-', '\t', '\n'])
+            .filter(|s| !s.is_empty())
+            .collect();
+        for (i, word) in words.iter().enumerate() {
+            for n in (2..=4.min(words.len() - i)).rev() {
+                if let Some(rgb) = named_color(&words[i..i + n].concat()) {
+                    return Some(rgb);
+                }
+            }
+            let rgb = match *word {
                 "pale" | "porcelain" | "alabaster" => [255, 232, 220],
                 "white" | "fair" | "ivory" | "light" => SKIN_TONES[0],
                 "peach" | "beige" | "cream" => SKIN_TONES[1],
@@ -32,9 +42,22 @@ fn first_color(value: &str) -> Option<[u8; 3]> {
                 "mocha" | "coffee" | "cocoa" => SKIN_TONES[4],
                 "dark" | "chocolate" | "espresso" => SKIN_TONES[5],
                 "black" | "ebony" => SKIN_TONES[6],
-                _ => return None,
-            })
-        })
+                "golden" => [255, 215, 0],
+                "rebeccapurple" => [102, 51, 153],
+                other => match named_color(other) {
+                    Some(rgb) => rgb,
+                    None => continue,
+                },
+            };
+            return Some(rgb);
+        }
+    }
+    None
+}
+
+fn named_color(name: &str) -> Option<[u8; 3]> {
+    let color = name.parse::<svgtypes::Color>().ok()?;
+    (color.alpha == 255).then_some([color.red, color.green, color.blue])
 }
 
 #[cfg(test)]
@@ -53,6 +76,26 @@ mod tests {
         assert_eq!(first_color("black"), Some(SKIN_TONES[6]));
         assert_eq!(first_color("White"), Some(SKIN_TONES[0]));
         assert_eq!(first_color("lightning blackberries paler"), None);
+    }
+
+    #[test]
+    fn recognizes_unusual_colors_and_keeps_them_without_structured_measurements() {
+        assert_eq!(first_color("Blue with cyan"), Some([0, 0, 255]));
+        assert_eq!(first_color("Light sky-blue"), Some([135, 206, 250]));
+        assert_eq!(first_color("Dark Cyan"), Some([0, 139, 139]));
+        assert_eq!(first_color("Grey"), Some([128; 3]));
+        assert_eq!(first_color("blueberry"), None);
+        let mut profile = fchat_protocol::CharacterProfile::default();
+        profile.infotags.insert("Skin Color".into(), "CYAN".into());
+        let ext = crate::profile::measurements::extract_profile_compare_entries(
+            &profile,
+            None,
+            fchat_protocol::Gender::None,
+        );
+        assert_eq!(
+            ext.character_snapshot("Alice".into()).skin_tone,
+            Some([0, 255, 255])
+        );
     }
 
     #[test]

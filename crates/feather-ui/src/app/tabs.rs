@@ -299,7 +299,8 @@ impl AppTab {
             buf.push(' ');
         }
         if done.wrap_in_url_tag {
-            buf.push_str(&format!("[url={}]Image[/url]", done.url));
+            let label = if done.is_video { "Video" } else { "Image" };
+            buf.push_str(&format!("[url={}]{label}[/url]", done.url));
         } else {
             buf.push_str(&done.url);
         }

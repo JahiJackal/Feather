@@ -99,6 +99,7 @@ impl CustomStageInput {
                 },
                 character_data: Some(ch),
                 character: true,
+                colors: Default::default(),
                 shared_tones: None,
                 force_model: false,
                 remote_state: RemoteImageState::None,
@@ -193,6 +194,7 @@ impl VisualizeState {
         self.selected_saved_chars.remove(name);
         self.saved_char_views.remove(name);
         self.saved_char_models.remove(name);
+        self.saved_colors.remove(name);
         self.saved_char_scales.remove(name);
     }
 
@@ -342,6 +344,7 @@ impl VisualizeState {
             .and_then(|ch| CustomStageInput::from_character(ch, view))
         {
             next.label = input.label.clone();
+            next.colors = input.colors;
             if (prev_scale - 1.0).abs() > 1e-6 {
                 next.apply_scale(prev_scale);
             }

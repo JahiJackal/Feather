@@ -14,6 +14,7 @@ pub fn open(modals: &mut ModalStates) {
     modals.active = ActiveModal::EIconPicker;
     modals.eicon_focus_pending = true;
     modals.eicon_mosaics_tab = false;
+    modals.eicon_categories = Default::default();
 }
 
 pub fn pick(

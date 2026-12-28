@@ -1,5 +1,6 @@
 //! Shared formatting tools. The caller owns its draft, text edit and submit behavior.
 mod colors;
+pub mod completion;
 mod input;
 mod menu;
 pub use input::Input;
@@ -52,7 +53,7 @@ enum Face {
 use Action::Wrap;
 use Face::{Glyph, Icon};
 
-// One definition for both mouse and keyboard activation.
+// The smile button opens the picker while its shortcut wraps the selection.
 #[rustfmt::skip]
 const TOOLS: &[(Key, Face, &str, Action)] = &[
     (Key::B, Glyph("B"), "Bold (Ctrl+B)", Wrap("[b]", "[/b]")),
@@ -65,7 +66,7 @@ const TOOLS: &[(Key, Face, &str, Action)] = &[
     (Key::L, Icon(IconKind::Link), "Insert URL (Ctrl+L)", Wrap("[url=]", "[/url]")),
     (Key::R, Icon(IconKind::User), "Character link (Ctrl+R)", Wrap("[user]", "[/user]")),
     (Key::O, Icon(IconKind::UserCircle), "Character avatar (Ctrl+O)", Wrap("[icon]", "[/icon]")),
-    (Key::E, Icon(IconKind::Smile), "Eicon picker (Ctrl+E)", Action::Eicon),
+    (Key::E, Icon(IconKind::Smile), "Eicon picker (Ctrl+E inserts tags)", Action::Eicon),
     (Key::K, Icon(IconKind::EyeSlash), "Spoiler (Ctrl+K)", Wrap("[spoiler]", "[/spoiler]")),
     (Key::N, Icon(IconKind::Ban), "NoParse (Ctrl+N)", Wrap("[noparse]", "[/noparse]")),
 ];
@@ -118,6 +119,9 @@ impl Toolbar {
             }
             if allow_submit && input.consume_key(Modifiers::COMMAND, Key::Enter) {
                 return Some(Action::Submit);
+            }
+            if input.consume_key(Modifiers::COMMAND, Key::E) {
+                return Some(Wrap("[eicon]", "[/eicon]"));
             }
             TOOLS.iter().find_map(|(key, _, _, action)| {
                 input
@@ -272,7 +276,10 @@ mod tests {
     #[test]
     fn editors_share_shortcuts_but_chat_owns_enter() {
         for modal in [true, false] {
-            assert_eq!(shortcut(Key::E, false, modal), Some(Action::Eicon));
+            assert_eq!(
+                shortcut(Key::E, false, modal),
+                Some(Wrap("[eicon]", "[/eicon]"))
+            );
             assert_eq!(shortcut(Key::P, true, modal), Some(Action::Preview));
             assert_eq!(shortcut(Key::B, false, modal), Some(Wrap("[b]", "[/b]")));
             assert_eq!(

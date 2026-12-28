@@ -23,6 +23,7 @@ impl VisualizeState {
         self.selected_saved_chars.clear();
         self.saved_char_views.clear();
         self.saved_char_models.clear();
+        self.saved_colors.clear();
         self.custom_inputs.clear();
     }
     fn pick_defaults(&mut self, preferred_shape: Option<TargetShape>) {

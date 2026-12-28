@@ -20,6 +20,7 @@ impl ChatSession {
         match evt {
             WsEvent::StatusChanged(new_status) => {
                 if self.status == ConnectionStatus::Connected && new_status != self.status {
+                    self.pending_join = None;
                     self.flush_drafts();
                 }
                 if matches!(
@@ -59,6 +60,7 @@ impl ChatSession {
                 self.last_connection_error = Some(err.clone());
                 self.add_console_event(format!("Connection error: {err}"), true, general);
             }
+            WsEvent::AccountCharacters(names) => self.account_characters = names,
             WsEvent::FriendsLoaded(pairs) => {
                 self.friend_list.clear();
                 self.character_friend_list.clear();
@@ -140,6 +142,8 @@ pub(super) async fn run_ws_loop(
         {
             Ok(res) => {
                 invalid_ticket = None;
+                let names = res.characters.into_keys().collect();
+                let _ = evt_tx.send(WsEvent::AccountCharacters(names));
                 res.ticket
             }
             Err(e) => {

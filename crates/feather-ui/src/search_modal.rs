@@ -699,6 +699,7 @@ fn render_search_results_view(
                                             inlines: None,
                                             underline_users: false,
                                             pinned_eicons: &general.pinned_eicons,
+                                            eicon_categories: &general.eicon_categories,
                                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                                         };
                                         if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {

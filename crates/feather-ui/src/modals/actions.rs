@@ -51,6 +51,7 @@ pub enum ModalAction {
     OpenUrl(String),
     OpenMediaLightbox(String),
     SaveMosaic(String),
+    ToggleCategory(String, crate::chat::eicon_picker::CategoryItem),
     TogglePinEIcon {
         name: String,
         global: bool,
@@ -60,6 +61,7 @@ pub enum ModalAction {
         cm: f64,
         width_cm: Option<f64>,
         subject: Option<String>,
+        owner: Option<String>,
         preferred_shape: Option<crate::visualize_modal::TargetShape>,
         image_url: Option<String>,
     },
@@ -110,6 +112,7 @@ impl From<BBCodeAction> for ModalAction {
             BBCodeAction::JoinChannel(channel) => Self::JoinChannel(channel),
             BBCodeAction::OpenUrl(url) => Self::OpenUrl(url),
             BBCodeAction::OpenMediaLightbox(url) => Self::OpenMediaLightbox(url),
+            BBCodeAction::ToggleCategory(category, item) => Self::ToggleCategory(category, item),
             BBCodeAction::SaveMosaic(code) => Self::SaveMosaic(code),
             BBCodeAction::TogglePinEIcon { name, global } => Self::TogglePinEIcon { name, global },
             BBCodeAction::VisualizeMeasurement {
@@ -121,6 +124,7 @@ impl From<BBCodeAction> for ModalAction {
                 cm,
                 width_cm: None,
                 subject: None,
+                owner: None,
                 preferred_shape: None,
                 image_url,
             },
@@ -132,8 +136,9 @@ impl From<BBCodeAction> for ModalAction {
 impl ModalAction {
     pub fn for_subject(action: BBCodeAction, name: &str) -> Self {
         let mut action = Self::from(action);
-        if let Self::VisualizeMeasurement { subject, .. } = &mut action {
+        if let Self::VisualizeMeasurement { subject, owner, .. } = &mut action {
             *subject = Some(name.to_owned());
+            *owner = Some(name.to_owned());
         }
         action
     }
@@ -156,6 +161,7 @@ mod tests {
         ));
         let ModalAction::VisualizeMeasurement {
             subject,
+            owner,
             image_url,
             cm,
             ..
@@ -163,6 +169,7 @@ mod tests {
         else {
             panic!("expected a measurement")
         };
+        assert_eq!(owner, subject);
         assert_eq!(subject.as_deref(), Some("Alice"));
         assert_eq!(image_url.as_deref(), Some("picture"));
         assert_eq!(cm, 200.);

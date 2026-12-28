@@ -40,7 +40,7 @@ echo "==> [macOS] Ensuring Rust targets (aarch64-apple-darwin + x86_64-apple-dar
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 
 echo "==> [macOS] Running unit tests..."
-cargo test --workspace
+cargo test --workspace --features feather-ui/instance-socket-tests,feather-ui/sync-socket-tests
 
 echo "==> [macOS] Building Apple Silicon (arm64) release binary..."
 cargo build --release --target aarch64-apple-darwin

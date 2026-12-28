@@ -4,6 +4,66 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.14.1] - 2026-12-28
+
+### BBCode autocomplete
+
+Place the caret between matching tags in chat, a status or an ad to see suggestions. Press **Tab** to accept the highlighted suggestion or click any result. The caret moves past the closing tag so you can keep typing.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.14.1/assets/changelog/v0.14.1/autocomplete.png" width="560" alt="Chat composer with [user]r[/user] showing the character autocomplete popup with portraits and Tab hint">
+
+- **Ctrl+E** now inserts `[eicon][/eicon]` with the caret inside. The card shows your character’s five most-used eicons. Feather starts counting uses with this update and fills any empty spots with recent picks and pins. Start typing to search your pinned eicons. The smile button still opens the full picker.
+- **Ctrl+O** for `[icon]` and **Ctrl+R** for `[user]` show names and portraits for all your account’s characters, friends and bookmarks, including offline contacts. In a channel, suggestions also include everyone in that room. Type the start of a name to narrow the list or scroll through all matches.
+
+### Eicons, categories and mosaics
+
+- **Custom categories** — Right-click any eicon or saved mosaic in the picker and choose **Pin to category...** to create categories and organize favorites across all characters. Once a category exists, centered tabs with item counts appear under both **Eicons** and **Mosaics**. Category pins work independently of character and global pins. Drag category tabs to reorder them across both sections, or right-click a tab to delete it after confirmation.
+
+  <img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.14.1/assets/changelog/v0.14.1/categories.png" width="660" alt="Eicon picker showing centered category tabs with counts under the search bar">
+
+- Feather now recognizes rectangular mosaics of two or more adjacent eicons, including single rows and columns. Hover over any tile to highlight the whole mosaic. Right-click to pin just that eicon or choose **Pin entire mosaic**.
+- Once you create a category in the Eicon picker, right-click an eicon in a message and choose **Pin to category...** to add the individual eicon or the entire mosaic.
+- Mosaics wait for every tile to load before animated GIFs start playing in sync. This also works in picker previews.
+- Fixed a sizing mismatch that made `[icon]` images smaller than `[eicon]` images. Both now use the same 50 × 50 square.
+
+Thanks to **Kinako Mochi** for suggesting improvements and finding bugs in Eicons!
+
+### Shaky text
+
+Type `[i=shaky]…[/i]` to make letters wobble vertically with a subtle sideways shake in chat, profiles and character hover cards while keeping line breaks, selection positions and inline eicons steady. Other clients display ordinary italics. Combine with `[i]` in either order for shaky italics; copying a selection preserves both styles.
+
+In direct messages, expanding **Aa** adds a **Shaky** button whenever the recipient’s profile includes validated Feather metadata.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.14.1/assets/changelog/v0.14.1/shaky.png" width="620" alt="Direct message preview showing shaky text and shaky italics above the formatting bar with the Shaky button">
+
+### Chat history and uploads
+
+- **Scroll through saved history** — Private messages and channels open with the latest 100 local log records and automatically load older pages of 100 records as you scroll toward the top. Reading position stays anchored across page loads, and **Chat**, **Ads** and **Both** keep independent history cursors. Inline **Find** pauses history paging while a query is active.
+- **Video uploads (MP4 and WebM)** — Drop or choose MP4 and WebM videos in conversations alongside images. Videos skip image optimization and wrap as `[url=…]Video[/url]` when BBCode link wrapping is enabled. **Settings → Uploader** adds a per-provider **Supports video (MP4 and WebM)** toggle (enabled by default for Catbox; disabled by default for ImgChest and custom ShareX uploaders). Files now load in the background and upload errors wrap cleanly inside a dismissible card.
+
+### Visualiser 3D models
+
+- **Per-model color editing** — In **UI Options → 3D model colors**, each visible 3D model now has its own skin, tip and base controls (or skin, nail and sole controls for foot models), along with **Match skin tone** and an independent **Reset** button. Edits stay local to the scene, carry over into shared comparisons and leave global defaults and saved characters unchanged.
+
+  <img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.14.1/assets/changelog/v0.14.1/model-colors.png" width="720" alt="UI Options 3D model colors panel editing two foot models independently with natural and custom light sky blue palettes">
+
+- **Expanded profile skin colors** — Profile skin tone detection now recognizes over 140 named colors, including unusual colors such as blue, cyan, purple, turquoise, grey and multi-word names like light sky blue.
+- Fixed a bug where opening a visualiser measurement from a profile could miss the target character’s profile data and fall back to the default skin color instead.
+
+Thanks to **Aubrey Meadows** for helping me spot this problem on the 3D models!
+
+### Fixed
+
+- **Clipboard image paste** — Fixed pasting screenshots into private and channel chat inputs via **Ctrl+V** (**⌘V** on Mac) or the right-click **Paste** menu while still giving text priority when the clipboard contains both text and an image.
+- **Missing channels at sign-in** — Feather now joins saved pinned and grouped channels one at a time and automatically removes channels the server cannot locate (error #26) from that character’s saved pins and groups, leaving settings untouched on other errors.
+- Feather now hides pings in matching BBCode closing tags, just like Horizon. For example, `[b]Hello[/b=Alice] there` displays as **Hello** there.
+  Thanks to **Yaguara** for helping me spot this bug!
+
+### Development
+
+- Gated the five local-socket tests behind `feather-ui/instance-socket-tests` and `feather-ui/sync-socket-tests`. Plain `cargo test --workspace` skips them, CI enables only the groups affected by the Git diff via `scripts/workspace.py`, and release builds always run all of them.
+- Split BBCode parsing, eicon picker categories and tiles, uploader file/request handling, log backlog paging and uploader settings into focused modules and added regression coverage across autocomplete, categories, mosaics, shaky text, chat history paging, channel join cleanup and 3D model colors.
+
 ## [0.14.0] - 2026-12-28
 
 ### Sync chat history across computers

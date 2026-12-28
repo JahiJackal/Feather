@@ -9,7 +9,7 @@ For a bug, check nearby tests for the expected behavior before following calls i
 | Task | Where to start |
 | --- | --- |
 | Understand why a constraint exists | [Architecture decisions](decisions/README.md) |
-| Explore proposals | [Roadmap](ROADMAP.md) |
+| Explore proposals or possible future features | [Roadmap](ROADMAP.md) |
 | Plan a refactor | [Technical debt](TECHNICAL_DEBT.md) |
 | Check a known failure or limitation | [Known issues](KNOWN_ISSUES.md) |
 | Add a guide, record a decision or hand off unfinished work | [Maintaining documentation](development/documentation.md) |

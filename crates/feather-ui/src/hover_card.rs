@@ -14,7 +14,7 @@ use fchat_core::ChatSession;
 use fchat_protocol::{eicon_url, Gender, Status};
 use fchat_storage::GeneralSettings;
 use std::collections::{HashMap, HashSet};
-use text::{build_status_layout_job, layout_wrapped_line};
+use text::{layout_status, layout_wrapped_line};
 
 const HOVERED_CHAR_KEY: &str = "fchat_rs_hovered_character_card";
 
@@ -337,14 +337,14 @@ pub fn render_character_hover_card(
 
         let parser = BBCodeParser::chat().with_disallowed(general.disallowed_tags.clone());
         let nodes = parser.parse(&status_text);
-        let (st_job, eicons) = build_status_layout_job(
+        let (st_g, eicons) = layout_status(
+            ctx,
             &nodes,
             palette,
             (general.font_size * 0.90).max(11.5),
             content_w,
         );
-        if !st_job.text.trim().is_empty() {
-            let st_g = ctx.fonts(|f| f.layout_job(st_job));
+        if !st_g.text().trim().is_empty() {
             painter.galley(
                 Pos2::new(content_left, cur_y),
                 st_g.clone(),

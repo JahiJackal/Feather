@@ -49,6 +49,9 @@ impl FeatherApp {
                     self.modals.media_lightbox_url = Some(url);
                     self.modals.media_lightbox_zoom = None;
                 }
+                ModalAction::ToggleCategory(category, item) => {
+                    item.toggle_saved(&mut self.general, &category);
+                }
                 ModalAction::SaveMosaic(code) => {
                     crate::chat::eicon_picker::save_mosaic(&mut self.general, code);
                 }
@@ -58,6 +61,7 @@ impl FeatherApp {
                     cm,
                     width_cm,
                     subject,
+                    owner,
                     preferred_shape,
                     image_url,
                 } => self.visualize_measurement(
@@ -65,6 +69,7 @@ impl FeatherApp {
                     cm,
                     width_cm,
                     subject,
+                    owner,
                     preferred_shape,
                     image_url,
                 ),

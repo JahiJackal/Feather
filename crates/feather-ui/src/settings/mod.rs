@@ -8,3 +8,4 @@ pub mod matching;
 pub mod preferences;
 pub mod search;
 pub mod theme;
+pub mod uploader;

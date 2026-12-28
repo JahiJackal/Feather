@@ -1,9 +1,10 @@
 //! Prepare logical lines once, independent of available width, theme and UI state.
-use super::{flatten_inline_items, BBCodeNode, InlineItem, TextStyleState};
+use super::{flatten_inline_items, BBCodeNode, InlineItem, TextStyleState, INLINE_ICON_SIZE};
 
 #[derive(Default)]
 pub(crate) struct PreparedText {
     pub(super) lines: Vec<Line>,
+    pub(super) mosaics: Vec<super::mosaics::Rectangle>,
     pub(super) has_eicon: bool,
 }
 
@@ -55,10 +56,10 @@ impl PreparedText {
             match &item {
                 Item::Widget(BBCodeNode::EIcon(_), _) => {
                     doc.has_eicon = true;
-                    line.icon_height = 50.;
+                    line.icon_height = INLINE_ICON_SIZE;
                 }
                 Item::Widget(BBCodeNode::Icon(_), _) => {
-                    line.icon_height = line.icon_height.max(40.)
+                    line.icon_height = INLINE_ICON_SIZE;
                 }
                 Item::Container(kind, body, _) => {
                     doc.has_eicon |= body.has_eicon;
@@ -76,6 +77,9 @@ impl PreparedText {
             }
         }
         doc.lines.push(line);
+        if doc.has_eicon {
+            doc.mosaics = super::mosaics::detect(&doc.lines);
+        }
         doc
     }
 }
@@ -146,6 +150,7 @@ impl Item {
             N::Text(_)
             | N::Bold(_)
             | N::Italic(_)
+            | N::Shaky(_)
             | N::Underline(_)
             | N::Strikethrough(_)
             | N::Sub(_)

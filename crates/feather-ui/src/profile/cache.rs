@@ -22,6 +22,7 @@ struct Entry {
     profile: CharacterProfile,
     used: Cell<Instant>,
     revision: u64,
+    feather_metadata: OnceCell<bool>,
     choices: OnceCell<Choices>,
     report: RefCell<Option<CachedReport>>,
 }
@@ -46,6 +47,7 @@ impl ProfileCache {
             Entry {
                 profile,
                 revision: self.revision,
+                feather_metadata: OnceCell::new(),
                 choices: OnceCell::new(),
                 report: RefCell::new(None),
                 used: Cell::new(Instant::now()),
@@ -63,6 +65,18 @@ impl ProfileCache {
         let entry = self.entries.get_mut(key)?;
         entry.used.set(Instant::now());
         Some(&mut entry.profile)
+    }
+
+    /// Shared FPM fields are also used by other clients. Only count validated extensions.
+    pub fn has_feather_metadata(&self, name: &str) -> bool {
+        self.entries.get(&name.to_lowercase()).is_some_and(|entry| {
+            *entry.feather_metadata.get_or_init(|| {
+                fchat_protocol::parse_fpm_metadata(&entry.profile.description)
+                    .diagnostics
+                    .iter()
+                    .any(|field| field.accepted && field.key.starts_with("feather"))
+            })
+        })
     }
 
     pub fn clear_matches(&mut self) {

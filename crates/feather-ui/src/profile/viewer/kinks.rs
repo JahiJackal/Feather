@@ -207,6 +207,7 @@ impl ProfileView<'_> {
                             for (key, name, desc, children) in customs {
                                 render_kink_card(
                                     ui,
+                                    &prof.name,
                                     &key,
                                     &name,
                                     &desc,
@@ -223,6 +224,7 @@ impl ProfileView<'_> {
                             for (key, name, desc, highlight) in stocks {
                                 render_kink_card(
                                     ui,
+                                    &prof.name,
                                     &key,
                                     &name,
                                     &desc,
@@ -266,6 +268,7 @@ fn kink_choice_color(choice: &str, palette: &ThemePalette) -> Color32 {
 #[allow(clippy::too_many_arguments)]
 fn render_kink_card(
     ui: &mut egui::Ui,
+    owner: &str,
     key: &str,
     name: &str,
     desc: &str,
@@ -342,6 +345,7 @@ fn render_kink_card(
                         label: lbl,
                         cm,
                         width_cm: None,
+                        owner: Some(owner.to_owned()),
                         subject: Some(name.to_string()),
                         preferred_shape: crate::visualize_modal::infer_profile_shape(
                             Some(name),

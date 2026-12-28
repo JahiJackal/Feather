@@ -96,6 +96,7 @@ fn run_mode(a: &Shared, b: &Shared, wrong: bool, full: bool) -> String {
 }
 
 #[test]
+#[cfg_attr(not(feature = "sync-socket-tests"), ignore = "requires local sockets")]
 fn pair_merge_restart_and_relay_to_another_device() {
     let left = tempfile::tempdir().unwrap();
     let right = tempfile::tempdir().unwrap();
@@ -136,6 +137,7 @@ fn pair_merge_restart_and_relay_to_another_device() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "sync-socket-tests"), ignore = "requires local sockets")]
 fn wrong_code_does_not_pair_or_transfer() {
     let left = tempfile::tempdir().unwrap();
     let right = tempfile::tempdir().unwrap();
@@ -236,6 +238,7 @@ fn manage_data_shows_nearby_devices_and_sync_button() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "sync-socket-tests"), ignore = "requires local sockets")]
 fn accepted_stream_waits_for_delayed_handshake() {
     use std::io::{Read, Write};
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -267,6 +270,7 @@ fn accepted_stream_waits_for_delayed_handshake() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "sync-socket-tests"), ignore = "requires local sockets")]
 fn incremental_restarts_repairs_deletions_and_checks_monthly() {
     let left = tempfile::tempdir().unwrap();
     let right = tempfile::tempdir().unwrap();

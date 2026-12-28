@@ -1,5 +1,5 @@
 use super::ChatSession;
-use crate::conversation::{ChatMessage, Conversation, UnreadState, CONSOLE_KEY};
+use crate::conversation::{Conversation, UnreadState, CONSOLE_KEY};
 use fchat_protocol::{ClientCommand, TypingStatus};
 use std::collections::HashSet;
 
@@ -43,6 +43,7 @@ impl ChatSession {
             return;
         }
         if let Some(prev) = self.conversation_mut(&self.selected_key.clone()) {
+            prev.release_history();
             prev.mark_read();
         }
         self.selected_key = key.to_string();
@@ -66,6 +67,7 @@ impl ChatSession {
             let key = self.nav_history[self.nav_index].clone();
             if self.conversation(&key).is_some() {
                 if let Some(prev) = self.conversation_mut(&self.selected_key.clone()) {
+                    prev.release_history();
                     prev.mark_read();
                 }
                 self.selected_key = key.clone();
@@ -82,6 +84,7 @@ impl ChatSession {
             let key = self.nav_history[self.nav_index].clone();
             if self.conversation(&key).is_some() {
                 if let Some(prev) = self.conversation_mut(&self.selected_key.clone()) {
+                    prev.release_history();
                     prev.mark_read();
                 }
                 self.selected_key = key.clone();
@@ -131,16 +134,7 @@ impl ChatSession {
         if !self.private_convs.iter().any(|c| c.key == key) {
             let mut conv = Conversation::private(partner);
             self.drafts.restore(&mut conv);
-            // Load last 100 messages from Horizon-compatible binary log
-            if let Ok(backlog) = self.log_store.get_backlog(&self.own_character, &key, 100) {
-                for rec in backlog {
-                    let id = self.alloc_msg_id();
-                    let is_own = rec.sender.eq_ignore_ascii_case(&self.own_character);
-                    let mut m = ChatMessage::new(id, rec.msg_type, rec.sender, rec.text, is_own);
-                    m.time = rec.time;
-                    conv.push_message(m);
-                }
-            }
+            self.restore_backlog(&mut conv);
             self.private_convs.push(conv);
             self.apply_private_order();
             // Update recent PMs (cap 50)

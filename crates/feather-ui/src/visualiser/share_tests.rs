@@ -439,3 +439,51 @@ fn camera_zoom_and_pan_roundtrip_and_omit_defaults() {
     assert_eq!(legacy.stage_zoom, super::super::zoom::STAGE_ZOOM_MIN);
     assert_eq!(legacy.stage_pan, egui::Vec2::ZERO);
 }
+
+#[test]
+fn scene_color_edits_follow_each_model_and_reset_independently() {
+    let mut vis = VisualizeState::default();
+    let mut general = GeneralSettings::default();
+    let mut ch = saved("Target");
+    ch.skin_tone = Some([15, 25, 35]);
+    ch.penis_image_url = None;
+    vis.clear_references();
+    vis.set_target_view(CharacterViewKind::Penis, ch.clone());
+    for name in ["One", "Two"] {
+        ch.name = name.into();
+        vis.custom_inputs
+            .push(CustomStageInput::from_character(ch.clone(), CharacterViewKind::Penis).unwrap());
+    }
+    ch.name = "Saved".into();
+    vis.selected_saved_chars.insert(ch.name.clone());
+    let saved_id = ItemRef::SavedChar(ch.name.clone());
+    general.saved_visualiser_characters.push(ch);
+    let original = Comparison::for_dialog(&vis, &general).figures[0].model_tones;
+    let shape = TargetShape::Phallic;
+    let target = Some([[1, 2, 3]; 3]);
+    let input = Some([[4, 5, 6]; 3]);
+    let saved = Some([[7, 8, 9]; 3]);
+    vis.set_model_colors(&ItemRef::Target, shape, target);
+    vis.set_model_colors(&ItemRef::Input(0), shape, input);
+    vis.set_model_colors(&saved_id, shape, saved);
+    vis.custom_inputs.swap(0, 1);
+    vis.set_input_view(1, CharacterViewKind::Foot);
+    let foot = Some([[10, 11, 12]; 3]);
+    vis.set_model_colors(&ItemRef::Input(1), TargetShape::Foot, foot);
+    let restored = roundtrip(&vis, &general);
+    let colors: Vec<_> = Comparison::for_inline(&restored)
+        .figures
+        .iter()
+        .map(|f| f.model_tones)
+        .collect();
+    assert_eq!(colors, [target, original, foot, saved]);
+    vis.remove_input(0);
+    vis.set_input_view(0, CharacterViewKind::Penis);
+    vis.set_model_colors(&ItemRef::Target, shape, None);
+    let scene = Comparison::for_dialog(&vis, &general);
+    assert_eq!(scene.figures[0].model_tones, original);
+    assert_eq!(scene.figures[1].model_tones, input);
+    assert_eq!(scene.figures[2].model_tones, saved);
+    vis.remove_item(&saved_id);
+    assert!(vis.model_colors(&saved_id).is_none());
+}

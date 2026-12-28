@@ -32,17 +32,22 @@ pub fn tones(general: &GeneralSettings) -> Tones {
 
 pub(super) fn character_tones(general: &GeneralSettings, profile: Option<[u8; 3]>) -> Tones {
     let shaft = profile.unwrap_or(general.visualiser_skin_tone);
+    let mut tones = matched_tones(shaft);
+    tones[1] = general.visualiser_tip_tone.unwrap_or(tones[1]);
+    tones[2] = general.visualiser_base_tone.unwrap_or(tones[2]);
+    tones
+}
+
+pub(super) fn matched_tones(shaft: [u8; 3]) -> Tones {
     let [r, g, b] = shaft;
     [
         shaft,
-        general.visualiser_tip_tone.unwrap_or([
+        [
             r.saturating_add(14),
             (g as f32 * 0.84) as u8,
             b.saturating_add(8),
-        ]),
-        general
-            .visualiser_base_tone
-            .unwrap_or_else(|| shaft.map(|v| (v as f32 * 0.84) as u8)),
+        ],
+        shaft.map(|v| (v as f32 * 0.84) as u8),
     ]
 }
 

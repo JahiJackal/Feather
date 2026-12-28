@@ -321,6 +321,7 @@ pub(super) fn render_ad_center_tab(
                                                             inlines: None,
                                                             underline_users: false,
                                                             pinned_eicons: &general.pinned_eicons,
+                                                            eicon_categories: &general.eicon_categories,
                                                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                                                         };
                                                         if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
@@ -445,7 +446,7 @@ pub(super) fn render_ad_center_tab(
 
                                 // 4. Multiline BBCode editor with spellcheck & context menu
                                 crate::bbcode::editor::Input::Ad { preview: show_preview }.show(
-                                    ui, ad_edit_id, &mut modals.ad_edit_content, general, palette,
+                                    ui, ad_edit_id, &mut modals.ad_edit_content, general, palette, sess, images,
                                 );
 
                                 // Byte counter + unsaved status
@@ -574,6 +575,7 @@ pub(super) fn render_ad_center_tab(
                                                             inlines: None,
                                                             underline_users: false,
                                                             pinned_eicons: &general.pinned_eicons,
+                                                            eicon_categories: &general.eicon_categories,
                                                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                                                         };
                                                         if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {

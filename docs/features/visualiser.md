@@ -17,11 +17,14 @@ Shares contain resolved measurements. Applying the sender’s multiplier again o
 
 ## Images and 3D models
 
+In **UI Options → 3D model colors**, each visible model has its own skin and accent controls. **Match skin tone** derives tip and base or nail and sole colors from the current skin. **Reset** discards edits for that model and restores its shared, profile or default colors. The two model types keep separate palettes through view changes. Edits travel with reordered inputs and are included in shared comparisons. They leave saved characters and the defaults in Settings unchanged.
+
 The dialog prefers a linked image for a phallic figure. Without one it uses the model. The user can switch a linked figure to 3D locally. An active URL clears model tones in the resolved comparison. Saved character textures load on demand and are released when the visualiser and its settings close.
 
 - [Model projection](../../crates/feather-ui/src/visualiser/model.rs) uses orthographic views of `assets/visualiser/johnson.obj`. Clip the bottom 25% before measuring, computing bounds or building outlines. The remaining 75% spans the requested length. The reference diameter uses the cross-section at Z = 0. [Profile extraction](../../crates/feather-ui/src/profile/measurements.rs) already converts circumference to diameter.
-- [Skin tone extraction](../../crates/feather-ui/src/profile/skin_tone.rs) uses the first recognized word in the profile field. Explicit profile metadata can override skin and nail colors. The [packing example](../../crates/feather-ui/examples/pack_visualiser.rs) combines the normal map and three mask alphas into `material.png`.
+- [Skin tone extraction](../../crates/feather-ui/src/profile/skin_tone.rs) uses the first recognized color in the profile field. Feather keeps its natural skin swatches and accepts SVG color names, including spaced and hyphenated names such as light sky blue. Measurement actions carry the profile owner separately from the display label, including links in prose without a structured measurement. Explicit profile metadata can override skin and nail colors. The [packing example](../../crates/feather-ui/examples/pack_visualiser.rs) combines the normal map and three mask alphas into `material.png`.
 - [Foot projection](../../crates/feather-ui/src/visualiser/model/foot.rs) distinguishes sole, top, upright side and resting side poses. Check the pose and stage orientation independently when a preview appears rotated.
+- Static `.obj` models do not currently support bones or blendshapes; see the [future 3D customization proposal](../ROADMAP.md#future-feature--visualiser-3d-bones-blendshapes-and-profile-metadata-customization) for planned rigging, morph-target and profile metadata integration.
 
 ## Zoom and capture
 

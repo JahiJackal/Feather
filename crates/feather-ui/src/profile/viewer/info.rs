@@ -160,6 +160,7 @@ impl ProfileView<'_> {
                                                             label: lbl,
                                                             cm,
                                                             width_cm: None,
+                                                            owner: Some(prof.name.clone()),
                                                             subject: Some(
                                                                 crate::profile::measurements::format_profile_subject(
                                                                     &prof.name,

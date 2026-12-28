@@ -17,8 +17,12 @@ The [gallery picker](../../crates/feather-ui/src/settings/fpm_tab/gallery.rs) fi
 
 ## Draft and protocol rules
 
+The [DM composer](../../crates/feather-ui/src/app/chat_view/composer.rs) uses the recipient's existing profile fetch to offer [Feather formatting](bbcode.md#shaky-text). Only accepted FPM keys starting with `feather` count. Shared fields such as `avatar`, `namecolor` and `timezone` alone give no indication of Feather use. Even a valid extension is only a hint about the recipient's current client.
+
 The editor tracks owner, source, draft and a description hash. A changed owner resets editor state. Refreshing an unchanged source preserves work. If both the remote fields and the user's draft changed independently, the wizard records a conflict.
 
 The [protocol implementation](../../crates/fchat-protocol/src/fpm.rs) parses and generates `[i=fpm1://<payload>][/i]`. It limits an individual payload to 2,048 Unicode code points, a URL to 500 and a scan to 16 candidate records. Check host validation and parser diagnostics before changing image rendering.
 
 [Wizard tests](../../crates/feather-ui/src/settings/fpm_tab/tests.rs) cover timezone defaults, switching characters, gallery links, round trips and the numeric editor URL.
+
+For planned 3D model customization parameters (bones and blendshapes) in profile metadata, see the [Visualiser 3D customization proposal](../ROADMAP.md#future-feature--visualiser-3d-bones-blendshapes-and-profile-metadata-customization).

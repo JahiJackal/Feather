@@ -3,6 +3,15 @@ use fchat_protocol::{EIconIndex, EIconIndexBuilder};
 use std::fs;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct EiconCategory {
+    pub name: String,
+    pub eicons: Vec<String>,
+    // Saved BBCode is stable across additions and drag reordering.
+    pub mosaics: std::collections::BTreeSet<String>,
+}
+
 impl SettingsStore {
     pub fn load_eicon_cache(&self) -> Option<(i64, EIconIndex)> {
         let file = fs::File::open(self.data_dir().join("eicon_index.cache")).ok()?;
@@ -64,6 +73,19 @@ impl SettingsStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn picker_categories_are_optional_and_round_trip() {
+        let mut settings: crate::GeneralSettings = serde_json::from_str("{}").unwrap();
+        assert!(settings.eicon_categories.is_empty());
+        settings.eicon_categories.push(EiconCategory {
+            name: "Pets".into(),
+            eicons: vec!["cat".into()],
+            mosaics: ["[eicon]a[/eicon][eicon]b[/eicon]".into()].into(),
+        });
+        let json = serde_json::to_string(&settings).unwrap();
+        assert_eq!(settings, serde_json::from_str(&json).unwrap());
+    }
+
     #[test]
     fn packed_index_round_trips_existing_text_format() {
         let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());

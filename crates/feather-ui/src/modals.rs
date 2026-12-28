@@ -353,6 +353,8 @@ fn dismiss_topmost(ctx: &egui::Context, modals: &mut ModalStates) {
         modals.media_lightbox_url = None;
     } else if modals.gallery_lightbox_idx.is_some() {
         modals.gallery_lightbox_idx = None;
+    } else if modals.active == ActiveModal::EIconPicker && modals.eicon_categories.close_dialog() {
+        modals.eicon_focus_pending = true;
     } else if modals.active == ActiveModal::ImportBackup {
         modals.horizon.dismiss();
         modals.dismiss();

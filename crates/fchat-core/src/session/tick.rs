@@ -16,6 +16,13 @@ impl ChatSession {
             changed = true;
         }
 
+        // A lost reply must not block the remaining joins indefinitely.
+        if self.pending_join.is_some()
+            && self.last_join_sent.is_some_and(|t| t.elapsed() >= Duration::from_secs(10))
+        {
+            self.pending_join = None;
+        }
+
         // 1. Drain incoming WebSocket events
         let mut events = Vec::new();
         if let Some(rx) = &mut self.ws_rx {
@@ -29,7 +36,10 @@ impl ChatSession {
         }
 
         // 2. Staggered channel auto-join queue (100ms spacing like Horizon)
-        if self.status == ConnectionStatus::Connected && !self.join_queue.is_empty() {
+        if self.status == ConnectionStatus::Connected
+            && self.pending_join.is_none()
+            && !self.join_queue.is_empty()
+        {
             let ready = self
                 .last_join_sent
                 .map(|t| t.elapsed() >= Duration::from_millis(100))
@@ -37,7 +47,6 @@ impl ChatSession {
             if ready {
                 if let Some(chan) = self.join_queue.pop_front() {
                     self.send_protocol(ClientCommand::Jch { channel: chan });
-                    self.last_join_sent = Some(Instant::now());
                     changed = true;
                 }
             }

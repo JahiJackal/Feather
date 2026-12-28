@@ -80,10 +80,10 @@ pub(in crate::app) enum BgResult {
         result: Result<fchat_storage::BackupExportReport, String>,
         manual: bool,
     },
-    UploadRead {
+    UploadPicked {
         tab_id: usize,
         conv_key: String,
-        file: std::io::Result<(String, Vec<u8>)>,
+        file: PathBuf,
     },
     BackupInspected(Result<BackupInspection, String>),
     BackupImported {
@@ -200,11 +200,11 @@ impl FeatherApp {
                 BgResult::AutoBackupFinished { result, manual } => {
                     self.auto_backup_finished(result, manual)
                 }
-                BgResult::UploadRead {
+                BgResult::UploadPicked {
                     tab_id,
                     conv_key,
                     file,
-                } => self.upload_read(ctx, tab_id, conv_key, file),
+                } => self.upload_picked(ctx, tab_id, conv_key, file),
                 BgResult::BackupInspected(res) => self.backup_inspected(res),
                 BgResult::BackupImported {
                     result,

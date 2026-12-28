@@ -281,6 +281,7 @@ impl ChatView<'_> {
                                 inlines: None,
                                 underline_users: true,
                                 pinned_eicons: &general.pinned_eicons,
+                                eicon_categories: &general.eicon_categories,
                                 char_pinned_eicons: &sess.char_settings.favorite_eicons,
                             };
                             if let Some(act) = description.render(ui, &mut rctx) {

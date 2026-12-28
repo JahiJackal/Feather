@@ -30,7 +30,7 @@ pub fn show(
     revealed_spoilers: &mut HashSet<String>,
     collapsed_embeds: &mut HashSet<String>,
     actions: &mut Vec<ModalAction>,
-) {
+) -> HistoryAction {
     let ctx = &ui.ctx().clone();
     let conv = sess.active_conversation();
     let conv_key = &conv.key;
@@ -253,6 +253,24 @@ pub fn show(
             );
         }
     }
+    if is_console || modal_open || ctx.will_discard() || !query.is_empty() {
+        HistoryAction::None
+    } else if !force_scroll_bottom
+        && scroll_out.state.offset.y <= 160.0
+        && (max_scroll_y <= 18.0 || dist_from_bottom > 18.0)
+    {
+        HistoryAction::Load
+    } else if settled_at_bottom {
+        HistoryAction::Release
+    } else {
+        HistoryAction::None
+    }
+}
+
+pub enum HistoryAction {
+    None,
+    Load,
+    Release,
 }
 
 fn sender_divider(ui: &mut egui::Ui, palette: &ThemePalette) {
@@ -342,3 +360,6 @@ mod tests {
 
 #[cfg(all(test, debug_assertions))]
 mod integration_tests;
+
+#[cfg(all(test, debug_assertions))]
+mod history_tests;

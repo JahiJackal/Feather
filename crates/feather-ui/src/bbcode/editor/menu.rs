@@ -13,7 +13,8 @@ fn char_idx_to_byte(s: &str, char_idx: usize) -> usize {
 }
 
 /// Attach a classic Cut / Copy / Paste / Select All + Spellcheck Suggestions right-click context
-/// menu to a `TextEditOutput`. Returns whether the draft changed and any new dictionary entry.
+/// menu to a `TextEditOutput`. Returns whether the draft changed, any new dictionary entry,
+/// and whether Paste found no text.
 pub(super) fn attach_text_edit_context_menu(
     ctx: &egui::Context,
     output: &egui::text_edit::TextEditOutput,
@@ -21,7 +22,7 @@ pub(super) fn attach_text_edit_context_menu(
     spellcheck_enabled: bool,
     custom_dict: &[String],
     mut save_mosaic: impl FnMut(String),
-) -> (bool, Option<String>) {
+) -> (bool, Option<String>, bool) {
     let text_edit_id = output.response.id;
     let rclick_idx_key = text_edit_id.with("spellcheck_rclick_char_idx");
 
@@ -36,6 +37,7 @@ pub(super) fn attach_text_edit_context_menu(
     }
 
     let mut changed = false;
+    let mut paste_without_text = false;
     let mut new_word = None;
 
     output.response.context_menu(|ui| {
@@ -174,6 +176,8 @@ pub(super) fn attach_text_edit_context_menu(
                 state.store(ctx, text_edit_id);
                 ctx.memory_mut(|m| m.request_focus(text_edit_id));
                 changed = true;
+            } else {
+                paste_without_text = true;
             }
             ui.close_menu();
         }
@@ -195,5 +199,5 @@ pub(super) fn attach_text_edit_context_menu(
         }
     });
 
-    (changed, new_word)
+    (changed, new_word, paste_without_text)
 }

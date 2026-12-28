@@ -5,22 +5,42 @@ use std::collections::HashSet;
 #[derive(Default)]
 pub struct Search {
     query: String,
+    pin_count: usize,
     character: Vec<String>,
     global: Vec<String>,
+    category: Option<Vec<String>>,
     leading: Vec<(String, bool, bool)>,
     matches: Vec<u32>,
 }
 
 impl Search {
+    pub(super) fn pin_count(&self, character: &[String], global: &[String]) -> usize {
+        if self.character == character && self.global == global {
+            return self.pin_count;
+        }
+        character
+            .iter()
+            .chain(global)
+            .map(|s| s.to_lowercase())
+            .collect::<HashSet<_>>()
+            .len()
+    }
+
     pub(super) fn update(
         &mut self,
         query: &str,
         character: &[String],
         global: &[String],
         index: &EIconIndex,
+        category: Option<&[String]>,
     ) -> bool {
+        let category = category.filter(|_| query.trim().is_empty());
         let reset = self.query != query;
-        if !reset && self.character == character && self.global == global {
+        if !reset
+            && self.character == character
+            && self.global == global
+            && self.category.as_deref() == category
+        {
             return false;
         }
         let q = query.trim().to_lowercase();
@@ -33,7 +53,7 @@ impl Search {
         let shared = keys(global);
         let mut leading = Vec::new();
         let mut seen = HashSet::new();
-        if !q.is_empty() {
+        if category.is_none() && !q.is_empty() {
             let exact = character
                 .iter()
                 .chain(global)
@@ -42,14 +62,18 @@ impl Search {
             leading.push((exact.clone(), local.contains(&q), shared.contains(&q)));
             seen.insert(q.clone());
         }
-        for name in character.iter().chain(global) {
+        let (first, second) = match category {
+            Some(names) => (names, &[][..]),
+            None => (character, global),
+        };
+        for name in first.iter().chain(second) {
             let key = name.to_lowercase();
             if key.contains(&q) && seen.insert(key.clone()) {
                 leading.push((name.clone(), local.contains(&key), shared.contains(&key)));
             }
         }
         let mut matches = Vec::new();
-        if !q.is_empty() {
+        if category.is_none() && !q.is_empty() {
             for prefix in [true, false] {
                 matches.extend((0u32..).zip(index.iter()).filter_map(|(i, name)| {
                     let hit = if prefix {
@@ -63,8 +87,10 @@ impl Search {
         }
         *self = Self {
             query: query.to_owned(),
+            pin_count: local.union(&shared).count(),
             character: character.to_vec(),
             global: global.to_vec(),
+            category: category.map(<[String]>::to_vec),
             leading,
             matches,
         };
@@ -101,17 +127,31 @@ mod tests {
         let packed = EIconIndex::from_names(index).unwrap();
         let index = &packed;
         let mut search = Search::default();
-        search.update(query, character, global, index);
+        search.update(query, character, global, index, None);
         (0..search.len())
             .map(|i| search.item(i, index).0.to_owned())
             .collect()
     }
 
     #[test]
+    fn search_ignores_categories_and_clearing_it_restores_the_category() {
+        let index = EIconIndex::from_names(["cat", "cats"]).unwrap();
+        let mut search = Search::default();
+        let global = ["Catnap".into()];
+        let names = ["catnap".into(), "dog".into()];
+        search.update("cat", &global, &global, &index, Some(&names));
+        assert_eq!(search.len(), 3);
+        assert_eq!(search.pin_count(&global, &global), 1);
+        search.update("", &global, &global, &index, Some(&names));
+        assert_eq!(search.len(), 2);
+        assert_eq!(search.item(0, &index), ("catnap", true, true));
+    }
+
+    #[test]
     fn compact_results_keep_utf8_names_and_large_positions() {
         let index = EIconIndex::from_names((0..70_000).map(|i| format!("猫{i}"))).unwrap();
         let mut search = Search::default();
-        search.update("猫", &[], &[], &index);
+        search.update("猫", &[], &[], &index, None);
         assert_eq!(search.matches.len(), 70_000);
         assert_eq!(std::mem::size_of_val(search.matches.as_slice()), 70_000 * 4);
         assert_eq!(search.item(70_000, &index).0, "猫69999");
@@ -121,16 +161,16 @@ mod tests {
     fn scroll_past_first_page_and_refresh_pins() {
         let index = EIconIndex::from_names((0..1000).map(|i| format!("cat{i}"))).unwrap();
         let mut search = Search::default();
-        assert!(search.update("cat", &[], &[], &index));
+        assert!(search.update("cat", &[], &[], &index, None));
         assert_eq!(search.item(1000, &index).0, "cat999");
         let storage = search.matches.as_ptr();
-        assert!(!search.update("cat", &[], &[], &index));
+        assert!(!search.update("cat", &[], &[], &index, None));
         assert_eq!(storage, search.matches.as_ptr());
         let pins = ["Cat999".to_owned()];
-        assert!(!search.update("cat", &pins, &pins, &index));
+        assert!(!search.update("cat", &pins, &pins, &index, None));
         assert_eq!(search.item(1, &index), ("Cat999", true, true));
         assert_eq!(search.len(), 1001);
-        assert!(search.update("", &pins, &[], &index));
+        assert!(search.update("", &pins, &[], &index, None));
         assert_eq!(search.len(), 1);
     }
     #[test]

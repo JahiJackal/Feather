@@ -5,7 +5,6 @@ use egui::{
     ScrollArea, Sense, Stroke, Ui, Vec2,
 };
 use fchat_bbcode::mosaic::Mosaic;
-use fchat_protocol::eicon_url;
 use fchat_storage::GeneralSettings;
 
 const DRAG_STATE_ID: &str = "feather_mosaic_drag";
@@ -37,6 +36,7 @@ pub(crate) fn save_mosaic(general: &mut GeneralSettings, code: String) {
 
 pub(super) enum Action {
     Insert(usize),
+    Pin(usize),
     Remove(usize),
     Reorder {
         from: usize,
@@ -117,7 +117,10 @@ impl DragTracker {
                     rect.left() - CARD_GAP * 0.5
                 };
                 ui.painter().line_segment(
-                    [egui::pos2(bar_x, rect.top()), egui::pos2(bar_x, rect.bottom())],
+                    [
+                        egui::pos2(bar_x, rect.top()),
+                        egui::pos2(bar_x, rect.bottom()),
+                    ],
                     Stroke::new(3.0_f32, palette.accent),
                 );
                 self.drop_target = Some((idx, insert_after));
@@ -234,12 +237,14 @@ pub(super) fn matches_query(code: &str, query: &str) -> bool {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn show(
     ui: &mut Ui,
-    query: &mut String,
-    just_opened: bool,
-    chat_input: Option<Id>,
+    query: &str,
+    reset_grid: bool,
+    enter_pressed: bool,
     general: &GeneralSettings,
+    category: Option<&fchat_storage::EiconCategory>,
     palette: &ThemePalette,
     images: &mut ImageCache,
 ) -> Option<Action> {
@@ -254,81 +259,30 @@ pub(super) fn show(
         return None;
     }
 
-    let mut enter_pressed = false;
-    let mut query_changed = false;
-    ui.horizontal(|ui| {
-        let search_w = (ui.available_width() - 120.0).max(200.0);
-        let resp = ui.add(
-            egui::TextEdit::singleline(query)
-                .hint_text("Search saved mosaics by eicon name...")
-                .desired_width(search_w),
-        );
-        if just_opened {
-            ui.ctx()
-                .memory_mut(|memory| memory.request_focus(chat_input.unwrap_or(resp.id)));
-        }
-        if resp.changed() {
-            query_changed = true;
-        }
-        if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-            enter_pressed = true;
-        }
-        if !query.is_empty() && ui.small_button("×").on_hover_text("Clear search").clicked() {
-            query.clear();
-            query_changed = true;
-            resp.request_focus();
-        }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let count_lbl = if saved.len() == 1 {
-                "1 mosaic".to_string()
-            } else {
-                format!("{} mosaics", saved.len())
-            };
-            ui.label(RichText::new(count_lbl).small().color(palette.text_muted));
-        });
-    });
-
-    ui.add_space(4.0);
     let is_searching = !query.trim().is_empty();
-    let visible: Vec<usize> = if is_searching {
+    let category = category.filter(|_| !is_searching);
+    let filtered = is_searching || category.is_some();
+    let visible: Vec<usize> = if filtered {
         saved
             .iter()
             .enumerate()
+            .filter(|(_, code)| category.is_none_or(|c| c.mosaics.contains(*code)))
             .filter_map(|(idx, code)| matches_query(code, query).then_some(idx))
             .collect()
     } else {
         (0..saved.len()).collect()
     };
 
-    ui.horizontal(|ui| {
-        let section_lbl = if is_searching {
-            format!("🔍 Search Results ({})", visible.len())
-        } else {
-            format!("Saved Mosaics ({})", visible.len())
-        };
-        ui.label(
-            RichText::new(section_lbl)
-                .small()
-                .strong()
-                .color(palette.text_primary),
-        );
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let hint = if is_searching {
-                "Click: Insert • Right-click: Remove"
-            } else {
-                "Click: Insert • Drag: Reorder • Right-click: Remove"
-            };
-            ui.label(RichText::new(hint).small().color(palette.text_muted));
-        });
-    });
-    ui.separator();
-
-    let mut drag = DragTracker::begin(ui.ctx(), !is_searching);
+    let mut drag = DragTracker::begin(ui.ctx(), !filtered);
     if visible.is_empty() {
         ui.add_space(16.0);
         ui.label(
-            RichText::new(format!("No saved mosaics match “{}”.", query.trim()))
-                .color(palette.text_muted),
+            RichText::new(if is_searching {
+                format!("No saved mosaics match “{}”.", query.trim())
+            } else {
+                "No mosaics in this category.".into()
+            })
+            .color(palette.text_muted),
         );
         let _ = drag.finish(ui.ctx(), saved, general.animated_eicons, palette, images);
         return None;
@@ -342,10 +296,13 @@ pub(super) fn show(
     let scroll = ui.spacing().scroll;
     let width = ui.available_width() - scroll.allocated_width().max(scroll.bar_width + 2.);
     let cols = ((width + CARD_GAP) / 130.).floor().max(1.) as usize;
-    let card_size = vec2(((width + CARD_GAP) / cols as f32 - CARD_GAP).floor(), CARD_HEIGHT);
+    let card_size = vec2(
+        ((width + CARD_GAP) / cols as f32 - CARD_GAP).floor(),
+        CARD_HEIGHT,
+    );
     ui.spacing_mut().item_spacing = Vec2::splat(CARD_GAP);
     let mut area = ScrollArea::vertical().id_salt("mosaic_grid");
-    if query_changed || just_opened {
+    if reset_grid {
         area = area.vertical_scroll_offset(0.0);
     }
     area.show_rows(ui, card_size.y, visible.len().div_ceil(cols), |ui, rows| {
@@ -353,7 +310,7 @@ pub(super) fn show(
             ui.horizontal(|ui| {
                 for vis_idx in row * cols..((row + 1) * cols).min(visible.len()) {
                     let idx = visible[vis_idx];
-                    let sense = if is_searching {
+                    let sense = if filtered {
                         Sense::click()
                     } else {
                         Sense::click_and_drag()
@@ -390,10 +347,14 @@ pub(super) fn show(
                             action = Some(Action::Insert(idx));
                         }
                     }
-                    if !is_searching {
+                    if !filtered {
                         drag.handle_card(ui, rect, &response, idx, palette);
                     }
                     response.context_menu(|ui| {
+                        if ui.button("Pin to category...").clicked() {
+                            action = Some(Action::Pin(idx));
+                            ui.close_menu();
+                        }
                         if ui.button("Remove mosaic").clicked() {
                             action = Some(Action::Remove(idx));
                             ui.close_menu();
@@ -436,11 +397,12 @@ fn paint_preview(
         .min(super::EICON_TILE_SIZE);
     let origin = bounds.center() - vec2(width, height) * (side / 2.);
     let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+    let mut textures = images.mosaic_textures(ctx, mosaic, animated).into_iter();
     for (y, row) in mosaic.rows.iter().enumerate() {
-        for (x, name) in row.iter().enumerate() {
+        for x in 0..row.len() {
             let tile =
                 Rect::from_min_size(origin + vec2(x as f32, y as f32) * side, Vec2::splat(side));
-            if let Some(tex) = images.get_or_load(ctx, &eicon_url(name, animated)) {
+            if let Some(tex) = textures.next().flatten() {
                 painter.image(tex.id(), tile, uv, tint);
             } else {
                 painter.rect_filled(tile, 0., palette.panel_bg);

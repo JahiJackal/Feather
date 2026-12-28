@@ -106,6 +106,7 @@ fn upload_only_updates_original_tab_even_with_same_partner() {
         target_conv_key: Conversation::private("Same partner").key,
         url: "image".into(),
         wrap_in_url_tag: true,
+        is_video: false,
     };
     tabs.swap(0, 1);
     tabs.iter_mut()
@@ -113,6 +114,15 @@ fn upload_only_updates_original_tab_even_with_same_partner() {
         .unwrap()
         .insert_upload(done.clone());
     assert_eq!(draft(&tabs[1]), "[url=image]Image[/url]");
+    tabs[1].insert_upload(uploader::CompletedUpload {
+        is_video: true,
+        url: "clip".into(),
+        ..done.clone()
+    });
+    assert_eq!(
+        draft(&tabs[1]),
+        "[url=image]Image[/url] [url=clip]Video[/url]"
+    );
     assert_eq!(draft(&tabs[0]), "");
     let TabMode::Connected(sess) = &mut tabs[1].mode else {
         unreachable!()
@@ -161,6 +171,7 @@ fn ordinary_chat_repaints_do_not_schedule_preferences_checks() {
                 &mut tab.ui,
                 rt.handle(),
                 &mut modals,
+                &Default::default(),
                 &HashMap::new(),
                 &mut feed,
             );
@@ -236,6 +247,7 @@ fn dm_header_avatar_load_causes_zero_chat_feed_shift() {
                     &mut tab.ui,
                     rt.handle(),
                     &mut modals,
+                    &Default::default(),
                     &memos,
                     &mut feed,
                 );
@@ -320,6 +332,7 @@ fn right_sidebar_auto_switches_to_members_in_channels_and_friends_in_dm_or_conso
                     chat_ui,
                     rt.handle(),
                     &mut modals,
+                    &Default::default(),
                     &memos,
                     &mut feed,
                 );
@@ -350,4 +363,114 @@ fn right_sidebar_auto_switches_to_members_in_channels_and_friends_in_dm_or_conso
     sess.select_conversation(fchat_core::CONSOLE_KEY);
     frame(sess, &mut tab.ui);
     assert_eq!(tab.ui.right_tab, 0);
+}
+
+#[test]
+fn shaky_button_tracks_the_active_dm_profile_and_wraps_selection() {
+    use crate::profile::cache::ProfileCache;
+    use egui::text::{CCursor, CCursorRange};
+
+    let mut tab = tab(11, "Alice");
+    let TabMode::Connected(sess) = &mut tab.mode else {
+        unreachable!()
+    };
+    let ctx = egui::Context::default();
+    crate::fonts::apply_fonts(&ctx, None).unwrap();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut images = ImageCache::new(
+        reqwest::Client::new(),
+        rt.handle().clone(),
+        dir.path().into(),
+    );
+    let mut prefs = Preferences::new(GeneralSettings::default());
+    let palette = ThemePalette::for_theme(prefs.theme);
+    let mut modals = ModalStates::default();
+    modals.tab_id = tab.id;
+    let id = eicon::chat_id(&modals, &sess.selected_key);
+    let mut feed = crate::chat::feed::FeedCache::default();
+    let mut profiles = ProfileCache::default();
+    let profile = |name: &str, fields: &str| fchat_protocol::CharacterProfile {
+        name: name.into(),
+        description: format!("[i=fpm1://{fields}][/i]"),
+        ..Default::default()
+    };
+    let mut frame = |sess: &mut ChatSession, profiles: &ProfileCache, events| {
+        let out = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    Vec2::new(1200., 800.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                render_chat_view(
+                    ctx,
+                    sess,
+                    &mut prefs,
+                    &palette,
+                    &mut images,
+                    &mut tab.ui,
+                    rt.handle(),
+                    &mut modals,
+                    profiles,
+                    &HashMap::new(),
+                    &mut feed,
+                );
+            },
+        );
+        out.shapes.iter().find_map(|shape| match &shape.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Shaky" => {
+                Some(t.pos + t.galley.size() * 0.5)
+            }
+            _ => None,
+        })
+    };
+    profiles.insert(profile("Alice", "featherfootlen=28cm"));
+    assert!(frame(sess, &profiles, vec![]).is_none());
+    profiles.insert(profile(
+        "SAME PARTNER",
+        "namecolor=cyan;featherunknown=yes;featherfootlen=bad",
+    ));
+    assert!(frame(sess, &profiles, vec![]).is_none());
+    profiles.insert(profile("Same partner", "featherskincolor=#123456"));
+    *sess.active_conversation_mut().entered_text_mut() = "A猫!".into();
+    let pos = frame(sess, &profiles, vec![]).unwrap();
+    let mut state = egui::TextEdit::load_state(&ctx, id).unwrap();
+    state
+        .cursor
+        .set_char_range(Some(CCursorRange::two(CCursor::new(1), CCursor::new(2))));
+    state.store(&ctx, id);
+    for pressed in [true, false] {
+        frame(
+            sess,
+            &profiles,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: Default::default(),
+                },
+            ],
+        );
+    }
+    assert_eq!(
+        sess.active_conversation().entered_text(),
+        "A[i=shaky]猫[/i]!"
+    );
+    let partner = sess.selected_key.clone();
+    let other = Conversation::private("Other");
+    sess.selected_key = other.key.clone();
+    sess.private_convs.push(other);
+    assert!(frame(sess, &profiles, vec![]).is_none());
+    sess.selected_key = partner;
+    assert!(frame(sess, &profiles, vec![]).is_some());
+    profiles.insert(profile("Same partner", "timezone=America/New_York"));
+    assert!(frame(sess, &profiles, vec![]).is_none());
 }

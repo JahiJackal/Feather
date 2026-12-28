@@ -146,7 +146,8 @@ impl ChatView<'_> {
         let feed_height = (ui.available_height() - bottom_reserved).max(120.0);
 
         let modal_open = modals.active != ActiveModal::None || modals.media_lightbox_url.is_some();
-        crate::chat::feed::show(
+        use crate::chat::feed::HistoryAction;
+        match crate::chat::feed::show(
             ui,
             feed_cache,
             sess,
@@ -160,7 +161,11 @@ impl ChatView<'_> {
             revealed_spoilers,
             collapsed_embeds,
             actions,
-        );
+        ) {
+            HistoryAction::Load if sess.load_older_messages() => ctx.request_repaint(),
+            HistoryAction::Release => sess.active_conversation_mut().release_history(),
+            _ => {}
+        }
         if let Some(info) = sess.active_conversation().info_text.clone() {
             ui.horizontal(|ui| {
                 ui.colored_label(palette.accent_hover, info);

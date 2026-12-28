@@ -77,29 +77,23 @@ impl FeatherApp {
         }
     }
 
-    pub(super) fn upload_read(
+    pub(super) fn upload_picked(
         &mut self,
         ctx: &egui::Context,
         tab_id: usize,
         conv_key: String,
-        file: std::io::Result<(String, Vec<u8>)>,
+        file: PathBuf,
     ) {
         let Some(tab) = AppTab::upload_target(&mut self.tabs, tab_id, &conv_key) else {
             return;
         };
-        match file {
-            Ok((name, bytes)) => {
-                tab.ui.uploader.start_upload(
-                    self.rt.handle(),
-                    ctx.clone(),
-                    conv_key,
-                    name,
-                    bytes,
-                    self.general.image_uploader.clone(),
-                );
-            }
-            Err(err) => tracing::warn!("Could not read image for upload: {err}"),
-        }
+        tab.ui.uploader.start_upload(
+            self.rt.handle(),
+            ctx.clone(),
+            conv_key,
+            uploader::UploadFile::Path(file),
+            self.general.image_uploader.clone(),
+        );
     }
 
     pub(super) fn pick_spellcheck_dict(&mut self) {
@@ -136,24 +130,16 @@ impl FeatherApp {
     }
 
     pub(super) fn pick_image_to_upload(&self, tab_id: usize, conv_key: String) {
-        self.spawn_optional(async move {
-            let picked = rfd::AsyncFileDialog::new()
-                .set_title("Upload Image to Conversation")
-                .add_filter("Images", &["png", "jpg", "jpeg", "gif", "webp", "bmp"])
-                .pick_file()
-                .await?;
-            let path = picked.path();
-            let name = path
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("image.png")
-                .to_owned();
-            let file = tokio::fs::read(path).await.map(|bytes| (name, bytes));
-            Some(BgResult::UploadRead {
+        self.pick_path(
+            rfd::AsyncFileDialog::new()
+                .set_title("Upload Image or Video to Conversation")
+                .add_filter("Images and videos", uploader::EXTENSIONS)
+                .pick_file(),
+            move |file| BgResult::UploadPicked {
                 tab_id,
                 conv_key,
                 file,
-            })
-        });
+            },
+        );
     }
 }

@@ -1,5 +1,5 @@
 use crate::bbcode::inline_layout::{
-    flatten_inline_items, text_format_for_style, InlineItem, TextStyleState,
+    flatten_inline_items, text_format_for_style, InlineItem, ShakySections, TextStyleState,
 };
 use crate::theme::ThemePalette;
 use egui::{
@@ -29,12 +29,14 @@ pub(super) fn layout_wrapped_line(
     ctx.fonts(|f| f.layout_job(job))
 }
 
-pub(super) fn build_status_layout_job(
+pub(super) fn layout_status(
+    ctx: &egui::Context,
     nodes: &[BBCodeNode],
     palette: &ThemePalette,
     base_size: f32,
     max_width: f32,
-) -> (LayoutJob, Vec<String>) {
+) -> (std::sync::Arc<egui::Galley>, Vec<String>) {
+    let mut shaky = ShakySections::default();
     let mut items = Vec::new();
     flatten_inline_items(nodes, TextStyleState::default(), &mut items);
 
@@ -45,6 +47,9 @@ pub(super) fn build_status_layout_job(
     for item in items {
         match item {
             InlineItem::TextSpan { text, style } => {
+                if style.tags.shaky {
+                    shaky.mark(&job);
+                }
                 job.append(text, 0.0, text_format_for_style(style, palette, base_size));
             }
             InlineItem::Newline => {
@@ -129,5 +134,5 @@ pub(super) fn build_status_layout_job(
         }
     }
 
-    (job, eicons)
+    (shaky.layout(ctx, job), eicons)
 }

@@ -76,7 +76,7 @@ impl ChatSession {
     }
 
     pub(super) fn maybe_log(
-        &self,
+        &mut self,
         conv_key: &str,
         conv_name: &str,
         kind: ConversationKind,
@@ -108,7 +108,7 @@ impl ChatSession {
         if !should_log {
             return;
         }
-        let _ = self.log_store.append(
+        let result = self.log_store.append_with_offset(
             &self.own_character,
             conv_key,
             conv_name,
@@ -119,6 +119,17 @@ impl ChatSession {
                 text: msg.text.clone(),
             },
         );
+        if let (Ok(end), Some(conv)) = (result, self.conversation_mut(conv_key)) {
+            for queue in [
+                &mut conv.both_messages,
+                &mut conv.chat_messages,
+                &mut conv.ad_messages,
+            ] {
+                if let Some(last) = queue.back_mut().filter(|m| m.id == msg.id) {
+                    last.log_end = Some(end);
+                }
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

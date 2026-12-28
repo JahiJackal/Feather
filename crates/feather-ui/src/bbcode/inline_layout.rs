@@ -4,6 +4,9 @@
 //! `[big]`, `[small]`, `[color]`, and plain text) into a single `LayoutJob` so closing an inline
 //! tag like `[/b]` never forces a spurious line break when followed by wrapped text.
 
+mod shaky;
+pub(crate) use shaky::ShakySections;
+
 use crate::bbcode_select::{SelectableAtom, StyleTags};
 use crate::theme::ThemePalette;
 use egui::text::{LayoutJob, TextFormat};
@@ -70,6 +73,11 @@ pub fn flatten_inline_items<'a>(
             BBCodeNode::Italic(c) => {
                 let mut s = style;
                 s.tags.italic = true;
+                flatten_inline_items(c, s, out);
+            }
+            BBCodeNode::Shaky(c) => {
+                let mut s = style;
+                s.tags.shaky = true;
                 flatten_inline_items(c, s, out);
             }
             BBCodeNode::Underline(c) => {
@@ -286,6 +294,9 @@ fn render_plain_styled_text_run(
         egui::Align::Max => egui::pos2(rect.max.x, rect.min.y),
         egui::Align::Min => rect.min,
     };
+    if ui.is_rect_visible(rect) && spans.iter().any(|(_, _, tags)| tags.shaky) {
+        shaky::animate(ui.ctx(), &mut galley, |index| spans[index].2.shaky);
+    }
     ui.painter()
         .galley(galley_pos, galley.clone(), palette.text_primary);
 
@@ -403,6 +414,8 @@ pub fn layout_inline_bbcode_title(
     let mut base = TextStyleState::default();
     base.tags.color = inherited.tags.color;
     base.tags.bold = true;
+    base.tags.shaky = inherited.tags.shaky;
+    let mut shaky = ShakySections::default();
     let mut items = Vec::new();
     flatten_inline_items(&nodes, base, &mut items);
 
@@ -412,6 +425,9 @@ pub fn layout_inline_bbcode_title(
         match item {
             InlineItem::TextSpan { text, style } => {
                 if !text.is_empty() {
+                    if style.tags.shaky {
+                        shaky.mark(&job);
+                    }
                     let fmt = text_format_for_style(style, palette, base_font_size);
                     job.append(text, 0.0, fmt);
                 }
@@ -426,7 +442,7 @@ pub fn layout_inline_bbcode_title(
             InlineItem::Widget { .. } => {}
         }
     }
-    ui.fonts(|f| f.layout_job(job))
+    shaky.layout(ui.ctx(), job)
 }
 
 #[cfg(test)]

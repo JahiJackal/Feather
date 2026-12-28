@@ -2,6 +2,7 @@ mod blocks;
 mod document;
 mod eicons;
 mod menus;
+mod mosaics;
 mod rows;
 #[cfg(test)]
 mod tests;
@@ -23,6 +24,8 @@ use fchat_protocol::{inline_image_url, Character, ProfileInlineImage};
 use fchat_storage::ColorblindMode;
 use std::collections::{HashMap, HashSet};
 
+const INLINE_ICON_SIZE: f32 = 50.0;
+
 #[derive(Debug, Clone)]
 pub enum BBCodeAction {
     LeftClickUser(String),
@@ -31,6 +34,7 @@ pub enum BBCodeAction {
     OpenUrl(String),
     OpenMediaLightbox(String),
     SaveMosaic(String),
+    ToggleCategory(String, crate::chat::eicon_picker::CategoryItem),
     TogglePinEIcon {
         name: String,
         global: bool,
@@ -61,7 +65,8 @@ pub struct BBCodeRenderCtx<'a> {
     pub inlines: Option<&'a HashMap<String, ProfileInlineImage>>,
     /// Whether `[user]` character mentions are underlined (false on Console, where names are bold only).
     pub underline_users: bool,
-    /// Currently pinned eicons (for right-click Pin / Unpin on any `[eicon]`).
+    /// Existing picker categories and pins for the eicon context menu.
+    pub eicon_categories: &'a [fchat_storage::EiconCategory],
     pub pinned_eicons: &'a [String],
     pub char_pinned_eicons: &'a [String],
 }
@@ -84,6 +89,7 @@ fn collect_urls<'a>(nodes: &'a [BBCodeNode], out: &mut Vec<String>, seen: &mut H
             }
             BBCodeNode::Bold(c)
             | BBCodeNode::Italic(c)
+            | BBCodeNode::Shaky(c)
             | BBCodeNode::Underline(c)
             | BBCodeNode::Strikethrough(c)
             | BBCodeNode::Sub(c)
@@ -238,6 +244,7 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
             if doc.has_eicon || compact_breaks {
                 ui.spacing_mut().item_spacing.y = 0.;
             }
+            let mut groups = mosaics::Groups::new(doc);
             for (index, line) in doc.lines.iter().enumerate() {
                 if index > 0 {
                     self.atoms.push(SelectableAtom::Newline);
@@ -258,7 +265,7 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
                     }
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing.x = 0.;
-                        self.line(ui, &line.items, align, prefix.take());
+                        self.line(ui, &line.items, align, prefix.take(), &mut groups);
                     });
                 });
             }
@@ -272,7 +279,14 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
         style
     }
 
-    fn line(&mut self, ui: &mut Ui, items: &[Item], align: egui::Align, prefix: Prefix<'_>) {
+    fn line(
+        &mut self,
+        ui: &mut Ui,
+        items: &[Item],
+        align: egui::Align,
+        prefix: Prefix<'_>,
+        groups: &mut mosaics::Groups<'_>,
+    ) {
         let mut rows =
             rows::widget_rows(ui, items, align, self.ctx.base_font_size, self.ctx.palette)
                 .into_iter()
@@ -307,7 +321,7 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
                 }
                 Item::Widget(node, style) => {
                     self.flush_text(ui, &mut run);
-                    self.widget(ui, node, self.style(*style));
+                    self.widget(ui, node, self.style(*style), groups);
                 }
                 Item::Container(kind, body, style) => {
                     self.flush_text(ui, &mut run);

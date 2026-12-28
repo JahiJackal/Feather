@@ -8,7 +8,7 @@ Start by asking which values two characters on the same server should see in com
 | --- | --- | --- |
 | Application | [FeatherApp](../../crates/feather-ui/src/app.rs) | General preferences, media and profile caches, mappings, eicon index, backup jobs, update checks and ad coordinator |
 | Server host | [SharedServerState](../../crates/fchat-core/src/shared_state.rs) in `shared_servers` | Character table, online presence and recent user ads |
-| Character session | [ChatSession](../../crates/fchat-core/src/session/mod.rs) | Own identity, joined rooms and members, PMs, console, character friends, ignores, pending notifications and character settings |
+| Character session | [ChatSession](../../crates/fchat-core/src/session/mod.rs) | Own identity, account characters from the connection ticket, account friends and bookmarks, joined rooms and members, PMs, console, character friends, ignores, pending notifications and character settings |
 | Tab | [AppTab and ChatUi](../../crates/feather-ui/src/app/tabs.rs) | Login, character selection or connected session, chat controls, filters, spoiler visibility and upload queue |
 | Character dialogs | [CharacterDialogs](../../crates/feather-ui/src/modals/state.rs) | Profile viewer, metadata draft, gallery picker and other character-specific dialogs |
 | Conversation | [Conversation](../../crates/fchat-core/src/conversation.rs) | Chat and ad inputs, messages, typing state, unread counts and read position |

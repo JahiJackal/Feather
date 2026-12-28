@@ -59,6 +59,7 @@ mod tests {
     use std::time::Duration;
 
     #[test]
+    #[cfg_attr(not(feature = "instance-socket-tests"), ignore = "requires local sockets")]
     fn launches_queue_by_build_id_and_recover_after_exit() {
         let temp_dir = std::env::temp_dir();
         let dir = tempfile::Builder::new()

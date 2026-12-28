@@ -125,3 +125,71 @@ fn test_wrapped_subtext_keeps_full_line_height_and_bottom_alignment() {
         });
     });
 }
+
+#[test]
+fn shaky_moves_only_marked_letters_and_preserves_selection() {
+    let ctx = egui::Context::default();
+    crate::fonts::apply_fonts(&ctx, None).unwrap();
+    let palette = ThemePalette::for_theme(fchat_storage::ThemeKind::DefaultNavy);
+    for (markup, italic) in [
+        ("[i=shaky]B C[/i]", false),
+        ("[i][i=shaky]B C[/i][/i]", true),
+        ("[i=shaky][i]B C[/i][/i]", true),
+    ] {
+        let nodes = BBCodeParser::chat().parse(&format!("A{markup}D"));
+        let mut items = Vec::new();
+        flatten_inline_items(&nodes, TextStyleState::default(), &mut items);
+        let run: Vec<_> = items
+            .iter()
+            .map(|item| match item {
+                InlineItem::TextSpan { text, style } => (*text, *style),
+                _ => panic!("expected inline text"),
+            })
+            .collect();
+        assert_eq!(run[1].1.tags.italic, italic);
+        let frame = |time| {
+            let mut atoms = Vec::new();
+            let input = egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    render_styled_text_run(ui, &run, &palette, 16., &mut atoms);
+                });
+            });
+            let expected = if italic {
+                "[i][i=shaky]B C[/i][/i]"
+            } else {
+                markup
+            };
+            assert_eq!(serialize_all_atoms(&atoms), format!("A{expected}D"));
+            let SelectableAtom::RichText {
+                galley: Some(g), ..
+            } = atoms.remove(0)
+            else {
+                panic!()
+            };
+            g
+        };
+        let a = frame(1.);
+        let b = frame(1.1);
+        assert_eq!(a.rect, b.rect);
+        let vertices = |g: &egui::Galley| {
+            g.rows[0]
+                .visuals
+                .mesh
+                .vertices
+                .iter()
+                .step_by(4)
+                .map(|v| v.pos)
+                .collect::<Vec<_>>()
+        };
+        let (x, y) = (vertices(&a), vertices(&b));
+        assert_eq!(x.len(), 4);
+        assert_eq!(x[0], y[0]);
+        assert_ne!(x[1].y, y[1].y);
+        assert_ne!(x[2].y, y[2].y);
+        assert_eq!(x[3], y[3]);
+    }
+}

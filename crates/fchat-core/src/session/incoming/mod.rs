@@ -188,6 +188,7 @@ impl ChatSession {
                 self.add_console_event(message, true, general);
             }
             ServerCommand::Err { number, message } => {
+                self.handle_join_error(number);
                 // Search error codes
                 if matches!(number, 18 | 50 | 72) && self.search_in_progress {
                     self.search_in_progress = false;

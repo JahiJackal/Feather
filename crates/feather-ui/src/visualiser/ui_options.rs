@@ -182,9 +182,9 @@ impl StageColors {
 /// Render the collapsible **UI Options** section at the bottom of the Visualiser sidebar.
 pub fn render_ui_options_section(
     ui: &mut Ui,
-    opts: &mut StageUiOptions,
+    vis: &mut super::VisualizeState,
     palette: &ThemePalette,
-    model_settings: Option<&mut fchat_storage::GeneralSettings>,
+    general: &fchat_storage::GeneralSettings,
 ) {
     egui::CollapsingHeader::new(
         RichText::new("UI Options")
@@ -195,12 +195,13 @@ pub fn render_ui_options_section(
     .id_salt("vis_cat_ui_options")
     .default_open(false)
     .show(ui, |ui| {
-        if let Some(general) = model_settings {
+        if vis.mode != super::stage::VisualizeMode::Volume {
             ui.collapsing("3D model colors", |ui| {
-                super::model_settings::tone_picker(ui, general, palette);
+                super::model_settings::scene_picker(ui, vis, general, palette);
             });
             ui.add_space(6.);
         }
+        let opts = &mut vis.ui_options;
         ui.label(
             RichText::new("Background")
                 .small()

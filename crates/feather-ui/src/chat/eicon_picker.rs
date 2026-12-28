@@ -4,15 +4,17 @@
 //!   (`general.pinned_eicons`) by default when the search bar is empty
 //! - Searches immediately as you type (exact match first, including unindexed names)
 //! - Left-click inserts and closes; Shift+Left-click inserts and keeps the picker open
-//! - Right-click opens menu: "Pin/Unpin for this character" & "Pin/Unpin for all characters"
+//! - Right-click manages character, global and category pins.
 
 use crate::media::ImageCache;
 use crate::modals::{show_centered_modal_tabs, ModalAction, ModalStates};
 use crate::theme::ThemePalette;
-use egui::{Color32, RichText, ScrollArea, Vec2};
+use egui::{RichText, ScrollArea, Vec2};
 use fchat_core::ChatSession;
-use fchat_protocol::eicon_url;
 use fchat_storage::GeneralSettings;
+mod categories;
+pub use categories::Categories;
+pub(crate) use categories::Item as CategoryItem;
 #[cfg(test)]
 mod focus_tests;
 mod mosaics;
@@ -24,112 +26,7 @@ pub use search::Search;
 const EICON_TILE_SIZE: f32 = 50.0;
 const EICON_TILE_GAP: f32 = 6.0;
 
-#[allow(clippy::too_many_arguments)]
-fn render_eicon_tile(
-    ui: &mut egui::Ui,
-    name: &str,
-    is_char_pinned: bool,
-    is_global_pinned: bool,
-    show_pin_border: bool,
-    has_character: bool,
-    animated: bool,
-    palette: &ThemePalette,
-    images: &mut ImageCache,
-    mut drag: Option<&mut reorder::DragTracker>,
-    picked_eicon: &mut Option<(String, bool)>,
-    toggle_pin: &mut Option<(String, bool)>,
-) {
-    let url = eicon_url(name, animated);
-    let badge_note = match (is_char_pinned, is_global_pinned) {
-        (true, true) => " (Character & Global Pin)",
-        (true, false) => " (Character Pin)",
-        (false, true) => " (Global Pin)",
-        (false, false) => "",
-    };
-    let tooltip = if drag.is_some() {
-        format!(
-            "{name}{badge_note}\nClick: Insert • Shift+Click: Keep open • Drag: Reorder • Right-click: Pin"
-        )
-    } else {
-        format!(
-            "{name}{badge_note}\nClick: Insert • Shift+Click: Keep open • Right-click: Pin options"
-        )
-    };
-
-    // Fixed 50x50 cell (uniform size so the grid can be virtualized and only visible tiles load).
-    let sense = if drag.is_some() {
-        egui::Sense::click_and_drag()
-    } else {
-        egui::Sense::click()
-    };
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(50.0), sense);
-    let dragging = drag.as_ref().is_some_and(|d| d.active.is_some());
-    let resp = if dragging {
-        resp
-    } else {
-        resp.on_hover_text(&tooltip)
-    };
-
-    if let Some(tex) = images.get_or_load(ui.ctx(), &url) {
-        egui::Image::new((tex.id(), Vec2::splat(50.0)))
-            .corner_radius(0.0)
-            .paint_at(ui, rect);
-    } else {
-        ui.painter().rect_filled(rect, 4.0, palette.sidebar_bg);
-        ui.painter().rect_stroke(
-            rect,
-            4.0,
-            egui::Stroke::new(1.0_f32, palette.border),
-            egui::StrokeKind::Inside,
-        );
-    }
-
-    if show_pin_border && (is_char_pinned || is_global_pinned) {
-        let stroke_col = if is_char_pinned {
-            palette.accent
-        } else {
-            Color32::from_rgb(235, 190, 75)
-        };
-        ui.painter().rect_stroke(
-            rect,
-            0.0,
-            egui::Stroke::new(2.0_f32, stroke_col),
-            egui::StrokeKind::Inside,
-        );
-    }
-
-    if let Some(tracker) = drag.as_deref_mut() {
-        tracker.handle_tile(ui, rect, &resp, name, is_char_pinned, palette);
-    }
-
-    if resp.clicked() && !dragging {
-        let keep_open = ui.input(|i| i.modifiers.shift);
-        *picked_eicon = Some((name.to_string(), keep_open));
-    }
-
-    resp.context_menu(|ui| {
-        if has_character {
-            let lbl = if is_char_pinned {
-                format!("📌 Unpin {name} for this character")
-            } else {
-                format!("📌 Pin {name} for this character")
-            };
-            if ui.button(lbl).clicked() {
-                *toggle_pin = Some((name.to_string(), false));
-                ui.close_menu();
-            }
-        }
-        let glbl = if is_global_pinned {
-            format!("🌐 Unpin {name} for all characters")
-        } else {
-            format!("🌐 Pin {name} for all characters")
-        };
-        if ui.button(glbl).clicked() {
-            *toggle_pin = Some((name.to_string(), true));
-            ui.close_menu();
-        }
-    });
-}
+mod tile;
 
 fn grid_columns(width: f32) -> (usize, f32) {
     const MIN_GAP: f32 = 4.0;
@@ -183,6 +80,8 @@ pub fn show_eicon_picker(
     eicon_syncing: bool,
     actions: &mut Vec<ModalAction>,
 ) {
+    let mut category_reorder = None;
+    let mut category_item = None;
     let mut mosaic_action = None;
     let mut just_opened = std::mem::take(&mut modals.eicon_focus_pending);
     let chat_input = if general.keep_chat_focus_in_eicon_picker && modals.return_to_modal.is_none()
@@ -212,7 +111,7 @@ pub fn show_eicon_picker(
         "eicon_picker",
         &["Eicons", "Mosaics"],
         &mut active_tab,
-        [580.0, 500.0],
+        [725.0, 700.0],
         palette,
         &mut open,
         |ui, tab_idx, tab_changed| {
@@ -220,121 +119,113 @@ pub fn show_eicon_picker(
             if tab_changed {
                 just_opened = true;
             }
-            ui.add_space(4.);
-            if modals.eicon_mosaics_tab {
+            let dialogs = &mut modals.character;
+            let mosaics_tab = dialogs.eicon_mosaics_tab;
+            let query = if mosaics_tab {
+                &mut dialogs.mosaic_query
+            } else {
+                &mut dialogs.eicon_query
+            };
+            ui.add_space(6.);
+            let mut enter_pressed = false;
+            let mut reset_grid = just_opened;
+            ui.horizontal(|ui| {
+                let width = (ui.available_width() - 96.).clamp(100., 420.);
+                ui.add_space((ui.available_width() - width) * 0.5);
+                let resp = ui.add_sized(
+                    [width, 30.],
+                    egui::TextEdit::singleline(query)
+                        .id_salt(("picker_search", mosaics_tab))
+                        .horizontal_align(egui::Align::Center)
+                        .vertical_align(egui::Align::Center)
+                        .hint_text("Search"),
+                );
+                if just_opened {
+                    ctx.memory_mut(|memory| memory.request_focus(chat_input.unwrap_or(resp.id)));
+                }
+                enter_pressed = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                reset_grid |= resp.changed();
+                if !query.is_empty() && ui.small_button("×").on_hover_text("Clear search").clicked()
+                {
+                    query.clear();
+                    reset_grid = true;
+                    resp.request_focus();
+                }
+                if !mosaics_tab && eicon_syncing {
+                    ui.spinner().on_hover_text("Updating eicon index");
+                }
+            });
+            ui.add_space(6.);
+            if !general.eicon_categories.is_empty() {
+                let total = if mosaics_tab {
+                    general.eicon_mosaics.len()
+                } else {
+                    dialogs.eicon_search.pin_count(char_pins, global_pins)
+                };
+                let mut tab_clicked = false;
+                category_reorder = dialogs.eicon_categories.tabs(
+                    ui,
+                    &general.eicon_categories,
+                    &mut tab_clicked,
+                    categories::TabCounts {
+                        total,
+                        mosaics: mosaics_tab,
+                        searching: !query.trim().is_empty(),
+                        muted: palette.text_muted,
+                    },
+                );
+                if tab_clicked {
+                    query.clear();
+                    reset_grid = true;
+                    dialogs.eicon_focus_pending = true;
+                }
+                ui.add_space(6.);
+            }
+            let category = dialogs.eicon_categories.selected(&general.eicon_categories);
+            if mosaics_tab {
                 mosaic_action = mosaics::show(
                     ui,
-                    &mut modals.mosaic_query,
-                    just_opened,
-                    chat_input,
+                    query,
+                    reset_grid,
+                    enter_pressed,
                     general,
+                    category,
                     palette,
                     images,
                 );
                 return;
             }
-            // Single unified search bar
-            let mut enter_pressed = false;
-            let mut shift_held_on_enter = false;
-            ui.horizontal(|ui| {
-                let search_w = (ui.available_width() - 150.0).max(200.0);
-                let resp = ui.add(
-                    egui::TextEdit::singleline(&mut modals.eicon_query)
-                        .hint_text("Search eicons by name...")
-                        .desired_width(search_w),
-                );
-                if just_opened {
-                    ctx.memory_mut(|memory| memory.request_focus(chat_input.unwrap_or(resp.id)));
-                }
-                if resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                    enter_pressed = true;
-                    shift_held_on_enter = ui.input(|i| i.modifiers.shift);
-                }
-                if !modals.eicon_query.is_empty()
-                    && ui.small_button("×").on_hover_text("Clear search").clicked()
-                {
-                    modals.eicon_query.clear();
-                    resp.request_focus();
-                }
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if eicon_syncing && eicon_index.is_empty() {
-                        ui.label(
-                            RichText::new("Downloading index...")
-                                .small()
-                                .color(palette.text_muted),
-                        );
-                        ui.spinner();
-                    } else if eicon_syncing {
-                        ui.label(
-                            RichText::new(format!("{} eicons", eicon_index.len()))
-                                .small()
-                                .color(palette.text_muted),
-                        );
-                        ui.spinner();
-                    } else if !eicon_index.is_empty() {
-                        ui.label(
-                            RichText::new(format!("{} eicons", eicon_index.len()))
-                                .small()
-                                .color(palette.text_muted),
-                        );
-                    } else {
-                        ui.label(RichText::new("Offline").small().color(palette.text_muted));
-                    }
-                });
-            });
-
-            ui.add_space(4.0);
-            let is_searching = !modals.eicon_query.trim().is_empty();
-            let list = &mut modals.character.eicon_search;
+            let is_searching = !query.trim().is_empty();
+            let shift_held_on_enter = ui.input(|i| i.modifiers.shift);
+            let list = &mut dialogs.eicon_search;
             let reset = list.update(
-                &modals.character.eicon_query,
+                query,
                 char_pins,
                 global_pins,
                 eicon_index,
+                category.map(|c| c.eicons.as_slice()),
             );
             if enter_pressed && list.len() > 0 {
                 picked_eicon = Some((list.item(0, eicon_index).0.to_owned(), shift_held_on_enter));
             }
 
-            // Context header + interaction hint
-            ui.horizontal(|ui| {
-                let section_lbl = if is_searching {
-                    format!("🔍 Search Results ({})", list.len())
-                } else {
-                    format!("📌 Pinned ({})", list.len())
-                };
-                ui.label(
-                    RichText::new(section_lbl)
-                        .small()
-                        .strong()
-                        .color(palette.text_primary),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let hint = if is_searching {
-                        "Click: Insert • Shift+Click: Keep open • Right-click: Pin"
-                    } else {
-                        "Click: Insert • Drag: Reorder • Right-click: Pin"
-                    };
-                    ui.label(RichText::new(hint).small().color(palette.text_muted));
-                });
-            });
-            ui.separator();
-
-            let mut drag = reorder::DragTracker::begin(ctx, !is_searching);
+            let can_reorder = !is_searching && category.is_none();
+            let mut drag = reorder::DragTracker::begin(ctx, can_reorder);
             if list.len() == 0 {
                 ui.add_space(16.0);
                 ui.label(
-                    RichText::new(
-                        "No pinned eicons yet. Type in the search bar above to find eicons, then right-click any eicon to pin it for this character or for all characters.",
-                    )
+                    RichText::new(if category.is_some() {
+                        "No eicons in this category."
+                    } else {
+                        "No pinned eicons yet."
+                    })
                     .color(palette.text_muted),
                 );
             } else {
-                let offset = (reset || just_opened).then_some(0.0);
+                let offset = (reset || reset_grid).then_some(0.0);
                 render_eicon_grid(ui, list.len(), offset, |ui, idx| {
                     let (name, local, global) = list.item(idx, eicon_index);
-                    render_eicon_tile(
+                    tile::render_eicon_tile(
                         ui,
                         name,
                         local,
@@ -344,8 +235,9 @@ pub fn show_eicon_picker(
                         general.animated_eicons,
                         palette,
                         images,
-                        (!is_searching).then_some(&mut drag),
+                        can_reorder.then_some(&mut drag),
                         &mut picked_eicon,
+                        &mut category_item,
                         &mut toggle_pin,
                     );
                 });
@@ -353,6 +245,12 @@ pub fn show_eicon_picker(
             pin_reorder = drag.finish(ctx, general.animated_eicons, palette, images);
         },
     );
+
+    if let Some((from, to)) = category_reorder {
+        let category = general.eicon_categories.remove(from);
+        general.eicon_categories.insert(to, category);
+        actions.push(ModalAction::SaveGeneralSettings);
+    }
 
     match mosaic_action {
         Some(mosaics::Action::Insert(index)) => {
@@ -364,8 +262,16 @@ pub fn show_eicon_picker(
             );
             open = false;
         }
+        Some(mosaics::Action::Pin(index)) => {
+            category_item = Some(categories::Item::Mosaic(
+                general.eicon_mosaics[index].clone(),
+            ));
+        }
         Some(mosaics::Action::Remove(index)) => {
-            general.eicon_mosaics.remove(index);
+            let code = general.eicon_mosaics.remove(index);
+            for category in &mut general.eicon_categories {
+                category.mosaics.remove(&code);
+            }
             actions.push(ModalAction::SaveGeneralSettings);
         }
         Some(mosaics::Action::Reorder {
@@ -443,6 +349,19 @@ pub fn show_eicon_picker(
             }
         }
         open = keep_open;
+    }
+
+    if let Some(item) = category_item {
+        modals.eicon_categories.pin(item);
+    }
+    let dialogs = &mut modals.character;
+    if dialogs.eicon_categories.show_dialog(
+        ctx,
+        &mut general.eicon_categories,
+        palette,
+        &mut dialogs.eicon_focus_pending,
+    ) {
+        actions.push(ModalAction::SaveGeneralSettings);
     }
 
     if !open {

@@ -6,16 +6,6 @@ use std::path::Path;
 
 const ALPHA_THRESHOLD: u8 = 30;
 
-pub fn is_supported_image_path(path: &Path) -> bool {
-    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
-        return false;
-    };
-    matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "bmp"
-    )
-}
-
 pub fn mime_for_filename(filename: &str) -> &'static str {
     let ext = Path::new(filename)
         .extension()

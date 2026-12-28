@@ -45,6 +45,13 @@ impl ChatSession {
         let chan_lower = channel.to_lowercase();
         let is_self = character.eq_ignore_ascii_case(&self.own_character);
         if is_self {
+            if self
+                .pending_join
+                .as_ref()
+                .is_some_and(|id| id.eq_ignore_ascii_case(&channel))
+            {
+                self.pending_join = None;
+            }
             let chan = self
                 .channels
                 .entry(chan_lower.clone())
@@ -60,19 +67,7 @@ impl ChatSession {
                     .unwrap_or(ChannelMode::Both);
                 let mut conv = Conversation::channel(channel.clone(), title.clone(), saved_mode);
                 self.drafts.restore(&mut conv);
-                // Load last 100 backlog messages
-                if let Ok(backlog) = self
-                    .log_store
-                    .get_backlog(&self.own_character, &conv_key, 100)
-                {
-                    for rec in backlog {
-                        let id = self.alloc_msg_id();
-                        let own = rec.sender.eq_ignore_ascii_case(&self.own_character);
-                        let mut m = ChatMessage::new(id, rec.msg_type, rec.sender, rec.text, own);
-                        m.time = rec.time;
-                        conv.push_message(m);
-                    }
-                }
+                self.restore_backlog(&mut conv);
                 self.channel_convs.push(conv);
                 self.apply_channel_order();
                 // Record recent channel
@@ -360,6 +355,29 @@ impl ChatSession {
                     false,
                 ));
             }
+        }
+    }
+
+    pub(super) fn handle_join_error(&mut self, number: i32) {
+        let Some(id) = self.pending_join.take() else {
+            return;
+        };
+        // Only "Could not locate the requested channel" is permanent.
+        if number != 26 {
+            return;
+        }
+        let settings = &mut self.char_settings;
+        let mut changed = false;
+        for channels in std::iter::once(&mut settings.pinned_channels).chain(
+            settings.channel_groups.iter_mut().map(|group| &mut group.channels),
+        ) {
+            let before = channels.len();
+            channels.retain(|channel| !channel.eq_ignore_ascii_case(&id));
+            changed |= channels.len() != before;
+        }
+        if changed {
+            self.join_queue.retain(|channel| !channel.eq_ignore_ascii_case(&id));
+            self.save_char_settings();
         }
     }
 }

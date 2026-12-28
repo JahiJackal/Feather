@@ -1,4 +1,6 @@
+mod backlog;
 use crate::safe_path_component;
+pub use backlog::BacklogPage;
 use chrono::{DateTime, Local, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -120,6 +122,18 @@ impl LogStore {
         conv_name: &str,
         record: &LogRecord,
     ) -> Result<(), LogError> {
+        self.append_with_offset(character, conv_key, conv_name, record)
+            .map(|_| ())
+    }
+
+    /// Return the exclusive end offset so an evicted message can be paged back in.
+    pub fn append_with_offset(
+        &self,
+        character: &str,
+        conv_key: &str,
+        conv_name: &str,
+        record: &LogRecord,
+    ) -> Result<u64, LogError> {
         let _writer = LOG_WRITE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = self.logs_dir(character);
         fs::create_dir_all(&dir)?;
@@ -187,7 +201,7 @@ impl LogStore {
             idx_file.write_all(&entry)?;
         }
 
-        Ok(())
+        Ok(start_offset + buf.len() as u64)
     }
 
     /// Read the `.idx` header name and day-offset entries.
@@ -223,45 +237,6 @@ impl LogStore {
             pos += 7;
         }
         Ok((name, entries))
-    }
-
-    /// Reverse-scan from EOF using the 2-byte trailer to load the last `limit` records in O(limit) seeks.
-    pub fn get_backlog(
-        &self,
-        character: &str,
-        conv_key: &str,
-        limit: usize,
-    ) -> Result<Vec<LogRecord>, LogError> {
-        let data_path = self.data_path(character, conv_key);
-        if !data_path.exists() || limit == 0 {
-            return Ok(Vec::new());
-        }
-        let mut file = File::open(&data_path)?;
-        let mut cursor = file.metadata()?.len();
-        let mut records = Vec::with_capacity(limit);
-
-        while cursor >= 2 && records.len() < limit {
-            file.seek(SeekFrom::Start(cursor - 2))?;
-            let mut trailer = [0u8; 2];
-            file.read_exact(&mut trailer)?;
-            let body_len = u16::from_le_bytes(trailer) as u64;
-            if body_len < 8 || cursor < body_len + 2 {
-                break;
-            }
-            let record_start = cursor - 2 - body_len;
-            file.seek(SeekFrom::Start(record_start))?;
-            let mut body = vec![0u8; body_len as usize];
-            file.read_exact(&mut body)?;
-            if let Ok(rec) = decode_record(&body) {
-                records.push(rec);
-            } else {
-                break;
-            }
-            cursor = record_start;
-        }
-
-        records.reverse();
-        Ok(records)
     }
 
     /// Load all messages for a specific calendar day (or all days if `day` is `None`).

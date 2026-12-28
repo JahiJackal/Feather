@@ -34,6 +34,7 @@ pub struct SfcMeta {
 #[derive(Debug, Clone)]
 pub struct ChatMessage {
     pub id: u64,
+    pub(crate) log_end: Option<u64>,
     pub time: DateTime<Utc>,
     pub msg_type: LogMessageType,
     pub sender: String,
@@ -53,6 +54,7 @@ impl ChatMessage {
     ) -> Self {
         Self {
             id,
+            log_end: None,
             time: Utc::now(),
             msg_type,
             sender: sender.into(),
@@ -77,6 +79,7 @@ pub struct Conversation {
     pub chat_messages: VecDeque<ChatMessage>,
     pub ad_messages: VecDeque<ChatMessage>,
     pub both_messages: VecDeque<ChatMessage>,
+    pub(crate) history: [History; 3],
     pub view_mode: ChannelMode,
     pub is_sending_ads: bool,
     pub entered_chat: String,
@@ -142,6 +145,7 @@ impl Conversation {
             chat_messages: VecDeque::with_capacity(128),
             ad_messages: VecDeque::with_capacity(64),
             both_messages: VecDeque::with_capacity(128),
+            history: Default::default(),
             view_mode: ChannelMode::Both,
             is_sending_ads: false,
             entered_chat: String::new(),
@@ -194,25 +198,34 @@ impl Conversation {
 
     pub fn push_message(&mut self, msg: ChatMessage) {
         self.last_activity = msg.time;
-        match self.kind {
-            ConversationKind::Channel => match msg.msg_type {
-                LogMessageType::Ad => {
-                    push_capped(&mut self.ad_messages, msg.clone());
-                    push_capped(&mut self.both_messages, msg);
+        if self.kind == ConversationKind::Channel {
+            for mode in [ChannelMode::Chat, ChannelMode::Ads] {
+                if accepts(mode, msg.msg_type) {
+                    let (messages, history) = self.queue(mode);
+                    history.push(messages, msg.clone());
                 }
-                LogMessageType::Warn | LogMessageType::Event => {
-                    push_capped(&mut self.chat_messages, msg.clone());
-                    push_capped(&mut self.ad_messages, msg.clone());
-                    push_capped(&mut self.both_messages, msg);
-                }
-                _ => {
-                    push_capped(&mut self.chat_messages, msg.clone());
-                    push_capped(&mut self.both_messages, msg);
-                }
-            },
-            _ => {
-                push_capped(&mut self.both_messages, msg);
             }
+        }
+        let (messages, history) = self.queue(ChannelMode::Both);
+        history.push(messages, msg);
+    }
+
+    pub(crate) fn queue(
+        &mut self,
+        mode: ChannelMode,
+    ) -> (&mut VecDeque<ChatMessage>, &mut History) {
+        match mode {
+            ChannelMode::Both => (&mut self.both_messages, &mut self.history[0]),
+            ChannelMode::Chat => (&mut self.chat_messages, &mut self.history[1]),
+            ChannelMode::Ads => (&mut self.ad_messages, &mut self.history[2]),
+        }
+    }
+
+    pub fn release_history(&mut self) {
+        for mode in [ChannelMode::Both, ChannelMode::Chat, ChannelMode::Ads] {
+            let (messages, history) = self.queue(mode);
+            history.expanded = false;
+            history.trim(messages);
         }
     }
 
@@ -235,6 +248,7 @@ impl Conversation {
     }
 
     pub fn clear(&mut self) {
+        self.history = Default::default();
         self.chat_messages.clear();
         self.ad_messages.clear();
         self.both_messages.clear();
@@ -263,11 +277,35 @@ impl Conversation {
     }
 }
 
-fn push_capped(buf: &mut VecDeque<ChatMessage>, msg: ChatMessage) {
-    if buf.len() >= MAX_RING_MESSAGES {
-        buf.pop_front();
+pub(crate) fn accepts(mode: ChannelMode, kind: LogMessageType) -> bool {
+    match kind {
+        LogMessageType::Ad => mode != ChannelMode::Chat,
+        LogMessageType::Warn | LogMessageType::Event => true,
+        _ => mode != ChannelMode::Ads,
     }
-    buf.push_back(msg);
+}
+
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct History {
+    pub before: u64,
+    pub expanded: bool,
+}
+
+impl History {
+    fn push(&mut self, messages: &mut VecDeque<ChatMessage>, msg: ChatMessage) {
+        messages.push_back(msg);
+        if !self.expanded {
+            self.trim(messages);
+        }
+    }
+
+    fn trim(&mut self, messages: &mut VecDeque<ChatMessage>) {
+        while messages.len() > MAX_RING_MESSAGES {
+            if let Some(end) = messages.pop_front().and_then(|m| m.log_end) {
+                self.before = end;
+            }
+        }
+    }
 }
 
 pub use fchat_protocol::channel_conv_key;

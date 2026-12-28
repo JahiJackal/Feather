@@ -229,7 +229,21 @@ pub struct ProfileCompareContext {
     pub own_volume: Option<ProfileVolumeEntry>,
 }
 
+impl ExtractedProfileCompare {
+    pub fn character_snapshot(&self, name: String) -> fchat_storage::SavedVisualiserCharacter {
+        let mut character = crate::visualiser::saved_chars::saved_character_from_entries(
+            name, self.height.as_ref(), self.penis.as_ref(), self.volume.as_ref(),
+        );
+        // A measurement linked in prose may be the profile's only measurement.
+        character.skin_tone = self.skin_tone;
+        character.nail_color = self.nail_color;
+        character
+    }
+}
+
 pub struct ExtractedProfileCompare {
+    skin_tone: Option<[u8; 3]>,
+    nail_color: Option<[u8; 3]>,
     pub height: Option<ProfileCompareEntry>,
     pub penis: Option<ProfileCompareEntry>,
     pub volume: Option<ProfileVolumeEntry>,
@@ -422,6 +436,8 @@ pub fn extract_profile_compare_entries(
         });
 
     ExtractedProfileCompare {
+        skin_tone,
+        nail_color,
         height: height_entry,
         penis: penis_entry,
         volume: volume_entry,

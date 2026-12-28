@@ -84,10 +84,7 @@ fn dragging_mosaic_card_reorders_without_inserting() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let dir = std::env::temp_dir().join(format!(
-        "feather-mosaic-reorder-{}",
-        uuid::Uuid::new_v4()
-    ));
+    let dir = std::env::temp_dir().join(format!("feather-mosaic-reorder-{}", uuid::Uuid::new_v4()));
     let mut images = ImageCache::new(
         reqwest::Client::new(),
         runtime.handle().clone(),
@@ -168,10 +165,7 @@ fn searching_mosaics_filters_grid_and_clicks_insert_matched_item() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let dir = std::env::temp_dir().join(format!(
-        "feather-mosaic-search-{}",
-        uuid::Uuid::new_v4()
-    ));
+    let dir = std::env::temp_dir().join(format!("feather-mosaic-search-{}", uuid::Uuid::new_v4()));
     let mut images = ImageCache::new(
         reqwest::Client::new(),
         runtime.handle().clone(),
@@ -215,7 +209,11 @@ fn searching_mosaics_filters_grid_and_clicks_insert_matched_item() {
     let _ = run(vec![]);
     let output = run(vec![]);
     let card_rects = find_card_rects(&output);
-    assert_eq!(card_rects.len(), 1, "expected only the matching mosaic card");
+    assert_eq!(
+        card_rects.len(),
+        1,
+        "expected only the matching mosaic card"
+    );
 
     let pos = card_rects[0].center();
     run(vec![
@@ -236,5 +234,123 @@ fn searching_mosaics_filters_grid_and_clicks_insert_matched_item() {
 
     assert_eq!(modals.status_msg_draft, format!("\n{m1}"));
     assert_eq!(modals.active, ActiveModal::StatusSwitcher);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn right_click_creates_category_and_tab_filters_to_pinned_mosaic() {
+    let ctx = Context::default();
+    let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let dir = std::env::temp_dir().join(uuid::Uuid::new_v4().to_string());
+    let mut images = ImageCache::new(
+        reqwest::Client::new(),
+        runtime.handle().clone(),
+        dir.clone(),
+    );
+    let mut general = GeneralSettings::default();
+    let code = "[eicon]cat[/eicon][eicon]dog[/eicon]";
+    general.eicon_mosaics = vec!["[eicon]a[/eicon][eicon]b[/eicon]".into(), code.into()];
+    let mut modals = ModalStates::default();
+    modals.active = ActiveModal::EIconPicker;
+    modals.eicon_mosaics_tab = true;
+    modals.return_to_modal = Some(ActiveModal::StatusSwitcher);
+    let mut actions = Vec::new();
+    let mut frame = |events| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, vec2(800., 600.))),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                show_eicon_picker(
+                    ctx,
+                    &mut modals,
+                    None,
+                    &mut general,
+                    &palette,
+                    &mut images,
+                    &Default::default(),
+                    false,
+                    &mut actions,
+                )
+            },
+        )
+    };
+    fn label(output: &egui::FullOutput, name: &str) -> Option<egui::Pos2> {
+        output.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == name => Some(t.pos + t.galley.size() * 0.5),
+            _ => None,
+        })
+    }
+    let click = |pos, button| {
+        vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button,
+                pressed: true,
+                modifiers: Default::default(),
+            },
+            egui::Event::PointerButton {
+                pos,
+                button,
+                pressed: false,
+                modifiers: Default::default(),
+            },
+        ]
+    };
+    frame(vec![]);
+    let initial = frame(vec![]);
+    assert!(label(&initial, "All 2").is_none());
+    frame(click(
+        find_card_rects(&initial)[1].center(),
+        PointerButton::Secondary,
+    ));
+    let menu = frame(vec![]);
+    frame(click(
+        label(&menu, "Pin to category...").unwrap(),
+        PointerButton::Primary,
+    ));
+    frame(vec![]);
+    let dialog = frame(vec![egui::Event::Text(" Pets ".into())]);
+    frame(click(
+        label(&dialog, "Create & pin").unwrap(),
+        PointerButton::Primary,
+    ));
+    let dialog = frame(vec![]);
+    frame(click(
+        label(&dialog, "Done").unwrap(),
+        PointerButton::Primary,
+    ));
+    let picker = frame(vec![]);
+    let all = label(&picker, "All 2").unwrap();
+    let pets = label(&picker, "Pets 1").unwrap();
+    assert!((label(&picker, "Search").unwrap().x - 400.).abs() < 1.);
+    assert!(label(&picker, "Search").unwrap().y < all.y);
+    assert!(all.y < find_card_rects(&picker)[0].top());
+    assert!(((all.x + pets.x) / 2. - 400.).abs() < 6.);
+    frame(click(
+        label(&picker, "Pets 1").unwrap(),
+        PointerButton::Primary,
+    ));
+    let category = frame(vec![]);
+    assert_eq!(find_card_rects(&category).len(), 1);
+    // Only the other mosaic contains "b". A blank result would mean search is still scoped.
+    let results = frame(vec![egui::Event::Text("b".into())]);
+    assert!((label(&results, "b").unwrap().x - 400.).abs() < 1.);
+    assert_eq!(find_card_rects(&results).len(), 1);
+    frame(click(label(&results, "×").unwrap(), PointerButton::Primary));
+    let cards = find_card_rects(&frame(vec![]));
+    assert_eq!(cards.len(), 1);
+    frame(click(cards[0].center(), PointerButton::Primary));
+    assert_eq!(modals.status_msg_draft, format!("\n{code}"));
+    assert!(general.eicon_categories[0].mosaics.contains(code));
+    assert!(actions
+        .iter()
+        .any(|a| matches!(a, ModalAction::SaveGeneralSettings)));
     let _ = std::fs::remove_dir_all(dir);
 }

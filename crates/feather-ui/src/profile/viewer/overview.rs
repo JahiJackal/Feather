@@ -36,6 +36,7 @@ impl ProfileView<'_> {
             inlines: Some(&prof.inlines),
             underline_users: true,
             pinned_eicons: &general.pinned_eicons,
+            eicon_categories: &general.eicon_categories,
             char_pinned_eicons: session
                 .as_deref()
                 .map(|s| s.char_settings.favorite_eicons.as_slice())
@@ -58,6 +59,7 @@ impl ProfileView<'_> {
                         label,
                         cm,
                         width_cm: None,
+                        owner: Some(prof.name.clone()),
                         subject: Some(prof.name.clone()),
                         preferred_shape,
                         image_url,

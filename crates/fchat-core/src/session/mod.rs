@@ -1,5 +1,7 @@
 mod conversations;
 mod drafts;
+mod eicons;
+mod history;
 mod incoming;
 mod logging;
 mod outgoing;
@@ -37,6 +39,7 @@ pub enum ConnectionStatus {
 pub enum WsEvent {
     StatusChanged(ConnectionStatus),
     ServerCmd(ServerCommand),
+    AccountCharacters(Vec<String>),
     FriendsLoaded(Vec<FriendPair>),
     BookmarksLoaded(Vec<String>),
     TransportError(String),
@@ -72,6 +75,7 @@ pub struct ChatSession {
     pub account: String,
     pub password: String,
     pub own_character: String,
+    pub account_characters: Vec<String>,
     pub host: String,
     pub status: ConnectionStatus,
     pub reconnect_at: Option<Instant>,
@@ -116,6 +120,7 @@ pub struct ChatSession {
     pub(super) last_post_at: Option<Instant>,
     pub(super) pending_sends: VecDeque<PendingSend>,
     pub(super) join_queue: VecDeque<String>,
+    pub(super) pending_join: Option<String>,
     pub(super) last_join_sent: Option<Instant>,
     pub(super) was_connected: bool,
     pub(super) joined_before_disconnect: Vec<String>,
@@ -142,6 +147,7 @@ impl ChatSession {
             account,
             password,
             own_character: own_character.clone(),
+            account_characters: Vec::new(),
             host,
             status: ConnectionStatus::Disconnected,
             reconnect_at: None,
@@ -181,6 +187,7 @@ impl ChatSession {
             last_post_at: None,
             pending_sends: VecDeque::new(),
             join_queue: VecDeque::new(),
+            pending_join: None,
             last_join_sent: None,
             was_connected: false,
             joined_before_disconnect: Vec::new(),
@@ -266,17 +273,38 @@ impl ChatSession {
         if let Some(tx) = self.ws_tx.take() {
             let _ = tx.send(WsControl::Disconnect);
         }
+        self.pending_join = None;
         self.ws_rx = None;
         self.status = ConnectionStatus::Disconnected;
         self.shared.mark_tab_disconnected(&self.own_character);
     }
 
-    pub fn send_protocol(&self, cmd: ClientCommand) {
+    pub fn send_protocol(&mut self, cmd: ClientCommand) {
         self.try_send_protocol(cmd);
     }
 
-    fn try_send_protocol(&self, cmd: ClientCommand) -> bool {
-        self.ws_tx.as_ref().is_some_and(|tx| tx.send(WsControl::Send(cmd)).is_ok())
+    fn try_send_protocol(&mut self, cmd: ClientCommand) -> bool {
+        let Some(tx) = &self.ws_tx else {
+            return false;
+        };
+        // ERR #26 omits the channel ID. Keep manual and automatic joins in
+        // the same queue so only one channel can be awaiting a reply.
+        if let ClientCommand::Jch { channel } = cmd {
+            if self.pending_join.is_some() {
+                self.join_queue.push_back(channel);
+                return true;
+            }
+            let join = ClientCommand::Jch {
+                channel: channel.clone(),
+            };
+            if tx.send(WsControl::Send(join)).is_err() {
+                return false;
+            }
+            self.pending_join = Some(channel);
+            self.last_join_sent = Some(Instant::now());
+            return true;
+        }
+        tx.send(WsControl::Send(cmd)).is_ok()
     }
 
     /// Record an RP ad posted by `character` in `channel_id` (shared across all tabs).

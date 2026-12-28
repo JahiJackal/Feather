@@ -12,9 +12,9 @@ Prefer the existing `[i=…]…[/i]` convention. Put versioned extension data in
 | --- | --- | --- |
 | [Profile metadata](../features/profile-metadata.md) | `[i=fpm1://namecolor=cyan][/i]` | No visible text or extra space |
 | [Visualiser comparison](../features/visualiser.md) | `[i=fvis1://<payload>]Comparison: A (1 m)[/i]` | *Comparison: A (1 m)* |
-| New formatting, hypothetical | `[i=style1://demo]Hello 世界[/i]` | *Hello 世界* |
+| [Shaky text](../features/bbcode.md#shaky-text) | `[i=shaky]Hello 世界[/i]` | *Hello 世界* |
 
-The placeholder represents encoded data. The formatting example is hypothetical. Avoid standalone custom tags, visible payloads and instructions to install Feather. If a destination strips or exposes the parameter, send the readable fallback alone or omit metadata there.
+The visualiser placeholder represents encoded data. Use italic tag parameters for special formatting. Avoid standalone custom tags, visible payloads and instructions to install Feather. If a destination strips or exposes the parameter, send the readable fallback alone or omit metadata there.
 
 In the Horizon checkout, `bbcode/core.ts` registers `i` as an `em` element. `BBCodeSimpleTag` in `bbcode/parser.ts` renders its children and can report an unexpected parameter when warnings are enabled. The parameter stays out of the displayed text. Raw BBCode, logs and exports can still contain it. Never embed secrets or private local state.
 

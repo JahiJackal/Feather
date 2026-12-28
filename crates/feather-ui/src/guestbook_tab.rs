@@ -313,6 +313,7 @@ pub fn render_guestbook_tab(
                     inlines: Some(&prof.inlines),
                     underline_users: true,
                     pinned_eicons: &general.pinned_eicons,
+                    eicon_categories: &general.eicon_categories,
                     char_pinned_eicons: session
                         .map(|s| s.char_settings.favorite_eicons.as_slice())
                         .unwrap_or(&[]),
@@ -363,6 +364,7 @@ pub fn render_guestbook_tab(
                                 inlines: Some(&prof.inlines),
                                 underline_users: true,
                                 pinned_eicons: &general.pinned_eicons,
+                                eicon_categories: &general.eicon_categories,
                                 char_pinned_eicons: session
                                     .map(|s| s.char_settings.favorite_eicons.as_slice())
                                     .unwrap_or(&[]),

@@ -1,6 +1,6 @@
 use super::ChatView;
 use crate::app::tabs::ChatUi;
-use crate::bbcode::editor::eicon;
+use crate::bbcode::editor::{completion, eicon, Action, Input};
 use crate::bbcode_render::BBCodeRenderCtx;
 use crate::icons::{toolbar_glyph_button, toolbar_icon_button, IconKind};
 use crate::modals::{ActiveModal, ModalAction};
@@ -107,7 +107,7 @@ impl ChatView<'_> {
                         ui,
                         IconKind::ImageUpload,
                         &format!(
-                            "Upload Image via {} (or Drag & Drop / Ctrl+V)",
+                            "Upload an image or video via {} (drop files or paste images)",
                             ImageUploadManager::active_provider_label(&general.image_uploader)
                         ),
                         false,
@@ -119,6 +119,33 @@ impl ChatView<'_> {
                     .clicked()
                     {
                         actions.push(ModalAction::PickImageToUpload(conv_key.clone()));
+                    }
+                }
+                if conv_kind == ConversationKind::Private
+                    && sess
+                        .active_conversation()
+                        .partner
+                        .as_deref()
+                        .is_some_and(|name| self.profiles.has_feather_metadata(name))
+                {
+                    ui.separator();
+                    if ui
+                        .add(
+                            egui::Button::new(
+                                RichText::new("Shaky")
+                                    .small()
+                                    .strong()
+                                    .color(palette.accent_hover),
+                            )
+                            .frame(false)
+                            .min_size(Vec2::new(0., 26.)),
+                        )
+                        .on_hover_text(
+                            "Shake text (Feather)\nThis profile uses Feather metadata. Other clients may show italics.",
+                        )
+                        .clicked()
+                    {
+                        formatting = Some(Action::Wrap("[i=shaky]", "[/i]"));
                     }
                 }
             }
@@ -208,6 +235,7 @@ impl ChatView<'_> {
                             inlines: None,
                             underline_users: true,
                             pinned_eicons: &general.pinned_eicons,
+                            eicon_categories: &general.eicon_categories,
                             char_pinned_eicons: &sess.char_settings.favorite_eicons,
                         };
                         let _ = preview.render(ui, &mut rctx);
@@ -216,6 +244,7 @@ impl ChatView<'_> {
         }
 
         input_changed |= self.uploads(ui, text_edit_id, &conv_key);
+        let images = &mut *self.images;
         let sess = &mut *self.sess;
         let general = &mut *self.general;
         let chat_toolbar = &self.chat_ui.chat_toolbar;
@@ -231,6 +260,7 @@ impl ChatView<'_> {
         };
         let rem_h = ui.available_height().max(base_input_h);
 
+        let mut menu_paste = false;
         let input_frame = egui::Frame::new()
             .fill(input_fill)
             .stroke(Stroke::new(1.0_f32, palette.border))
@@ -248,16 +278,29 @@ impl ChatView<'_> {
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let buf = sess.active_conversation_mut().entered_text_mut();
-                        let resp = crate::bbcode::editor::Input::Chat {
+                        let (mut output, paste_without_text) = Input::Chat {
                             size: Vec2::new(input_inner_w, (rem_h - 16.0).max(54.0)),
                             console: conv_kind == ConversationKind::Console,
                             sending_ads: is_sending_ads,
                         }
-                        .show(ui, text_edit_id, buf, general, palette);
+                        .show_with_paste(ui, text_edit_id, buf, general, palette);
+                        if !modal_open && !chat_toolbar.picking_color() {
+                            if let Some(choice) =
+                                completion::show(&output, sess, general, images, true)
+                            {
+                                choice.apply(
+                                    &mut output.response,
+                                    sess.active_conversation_mut().entered_text_mut(),
+                                );
+                            }
+                        }
+                        let resp = output.response;
+                        menu_paste = paste_without_text;
                         if resp.changed() {
                             input_changed = true;
                         }
                         if resp.has_focus() && enter_only {
+                            let buf = sess.active_conversation_mut().entered_text_mut();
                             if buf.ends_with('\n') {
                                 buf.pop();
                             }
@@ -308,5 +351,6 @@ impl ChatView<'_> {
         if should_send {
             sess.send_input(&conv_key, general);
         }
+        self.paste_image(text_edit_id, &conv_key, menu_paste);
     }
 }

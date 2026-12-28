@@ -457,21 +457,29 @@ pub const SETTINGS_INDEX: &[SettingEntry] = &[
             "data",
         ],
     },
-    // ─── Image Uploader (4) ────────────────────────────────────────────────
+    // ─── Uploader (4) ────────────────────────────────────────────────
     SettingEntry {
         id: "uploader_enabled",
         tab: 4,
-        category: "Image Uploader",
-        title: "Enable drag-and-drop & Ctrl+V image uploading",
-        description: "Upload pasted or dropped images directly into conversations.",
+        category: "Uploader",
+        title: "Enable image and video uploads in conversations",
+        description: "Drop images or videos into chat, or paste images with Ctrl+V.",
         keywords: &[
             "upload", "uploader", "image", "drag", "drop", "paste", "ctrl+v", "clipboard",
         ],
     },
     SettingEntry {
+        id: "uploader_video",
+        tab: 4,
+        category: "Uploader",
+        title: "Supports video (MP4 and WebM)",
+        description: "Allow video uploads through the active uploader.",
+        keywords: &["video", "mp4", "webm", "provider", "upload"],
+    },
+    SettingEntry {
         id: "uploader_provider",
         tab: 4,
-        category: "Image Uploader",
+        category: "Uploader",
         title: "Active Uploader Provider",
         description: "Choose Catbox, ImgChest, or a custom ShareX uploader and test uploads.",
         keywords: &["catbox", "imgchest", "sharex", "provider", "host", "test", "upload"],
@@ -479,7 +487,7 @@ pub const SETTINGS_INDEX: &[SettingEntry] = &[
     SettingEntry {
         id: "catbox_userhash",
         tab: 4,
-        category: "Image Uploader",
+        category: "Uploader",
         title: "Catbox Userhash",
         description: "Optional Catbox account hash for associating uploaded images.",
         keywords: &["catbox", "userhash", "token", "account", "upload"],
@@ -487,7 +495,7 @@ pub const SETTINGS_INDEX: &[SettingEntry] = &[
     SettingEntry {
         id: "imgchest_api_key",
         tab: 4,
-        category: "Image Uploader",
+        category: "Uploader",
         title: "ImgChest API Key",
         description: "Bearer token from imgchest.com for ImgChest image uploads.",
         keywords: &["imgchest", "api", "key", "token", "bearer", "upload"],
@@ -495,7 +503,7 @@ pub const SETTINGS_INDEX: &[SettingEntry] = &[
     SettingEntry {
         id: "sharex_sxcu",
         tab: 4,
-        category: "Image Uploader",
+        category: "Uploader",
         title: "ShareX Custom Uploaders (.sxcu)",
         description: "Import or paste ShareX .sxcu JSON custom uploader configurations.",
         keywords: &["sharex", "sxcu", "custom", "json", "import", "uploader"],
@@ -503,7 +511,7 @@ pub const SETTINGS_INDEX: &[SettingEntry] = &[
     SettingEntry {
         id: "uploader_optimize",
         tab: 4,
-        category: "Image Uploader",
+        category: "Uploader",
         title: "Image Optimization (Resize & JPEG Quality)",
         description: "Resize large images and compress opaque PNGs before uploading.",
         keywords: &[
@@ -520,9 +528,9 @@ pub const SETTINGS_INDEX: &[SettingEntry] = &[
     SettingEntry {
         id: "uploader_wrap_url",
         tab: 4,
-        category: "Image Uploader",
-        title: "Wrap uploaded link in [url=...]Image[/url] BBCode tag",
-        description: "Automatically format uploaded image links as BBCode URL tags.",
+        category: "Uploader",
+        title: "Wrap uploaded links in BBCode with an Image or Video label",
+        description: "Automatically format uploaded image and video links as BBCode URL tags.",
         keywords: &["wrap", "url", "bbcode", "tag", "link", "format"],
     },
     // ─── Visualiser (5) ────────────────────────────────────────────────────

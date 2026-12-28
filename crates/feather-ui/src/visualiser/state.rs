@@ -52,6 +52,8 @@ pub struct VisualizeState {
     pub target_shape: TargetShape,
     /// Active anatomical view (`Person` / `Penis` / `PenisSide`) of the target figure.
     pub target_view: CharacterViewKind,
+    pub(super) target_colors: super::model_settings::SceneColors,
+    pub(super) saved_colors: HashMap<String, super::model_settings::SceneColors>,
     pub(super) target_shared_tones: Option<super::model::Tones>,
     /// Full character profile measurements for the target (for Save Character & click-to-switch).
     pub target_character_data: Option<SavedVisualiserCharacter>,
@@ -117,6 +119,8 @@ impl Default for VisualizeState {
             volume_draft_value: "2L".to_string(),
             target_shape: TargetShape::Male,
             target_view: CharacterViewKind::Person,
+            target_colors: Default::default(),
+            saved_colors: HashMap::new(),
             target_shared_tones: None,
             target_character_data: None,
             remote_image_url: None,
@@ -198,7 +202,16 @@ impl VisualizeState {
         } else if let Some(pc) = self.profile_compare.take() {
             let prev_target_scale = self.target_scale;
             let prev_own_scale = self.custom_inputs.first().map(|i| i.scale).unwrap_or(1.0);
+            let target_colors = self.target_colors;
+            let own_colors = self.custom_inputs.iter().find_map(|i| {
+                let ch = i.character_data.as_ref()?;
+                (Some(&ch.name) == pc.own_character_name.as_ref()).then_some(i.colors)
+            });
             self.load_profile(pc, mode);
+            self.target_colors = target_colors;
+            if let (Some(own), Some(colors)) = (self.custom_inputs.first_mut(), own_colors) {
+                own.colors = colors;
+            }
             if (prev_target_scale - 1.0).abs() > 1e-6 {
                 self.apply_target_scale(prev_target_scale);
             }

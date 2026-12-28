@@ -1,6 +1,12 @@
 use super::*;
 impl Renderer<'_, '_> {
-    pub(super) fn widget(&mut self, ui: &mut Ui, node: &BBCodeNode, style: TextStyleState) {
+    pub(super) fn widget(
+        &mut self,
+        ui: &mut Ui,
+        node: &BBCodeNode,
+        style: TextStyleState,
+        groups: &mut mosaics::Groups<'_>,
+    ) {
         let rctx = &mut *self.ctx;
         let atoms = &mut self.atoms;
         let action = &mut self.action;
@@ -173,9 +179,10 @@ impl Renderer<'_, '_> {
 
             BBCodeNode::Icon(name) => {
                 let resp = if let Some((tex, sz)) = rctx.images.get_or_load_avatar(ui.ctx(), name) {
-                    add_avatar_image(ui, &tex, sz, 40.0, 4.0, Sense::click())
+                    add_avatar_image(ui, &tex, sz, INLINE_ICON_SIZE, 4.0, Sense::click())
                 } else {
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::click());
+                    let (rect, resp) =
+                        ui.allocate_exact_size(Vec2::splat(INLINE_ICON_SIZE), Sense::click());
                     ui.painter().rect_filled(rect, 4.0, rctx.palette.panel_bg);
                     resp.on_hover_text(format!("Loading [icon]{name}[/icon]"))
                 };
@@ -199,9 +206,7 @@ impl Renderer<'_, '_> {
                 });
                 ui.end_row();
             }
-            BBCodeNode::EIcon(name) => {
-                eicons::render(ui, name, rctx, atoms, action);
-            }
+            BBCodeNode::EIcon(name) => eicons::render(ui, name, rctx, atoms, action, groups),
             BBCodeNode::InlineImage { id, alt } => {
                 if let Some(inl) = rctx.inlines.and_then(|map| map.get(id)) {
                     let url = inline_image_url(&inl.hash, &inl.extension);

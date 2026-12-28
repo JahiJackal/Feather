@@ -2,6 +2,22 @@
 
 [Developer index](../INDEX.md) · [Chat](chat.md) · [Profiles](profiles.md)
 
+## Character autocomplete
+
+Press **Ctrl+O** for `[icon][/icon]` or **Ctrl+R** for `[user][/user]`. The [suggestion card](../../crates/feather-ui/src/bbcode/editor/completion.rs) also opens when the caret moves inside an existing pair. Type a prefix to narrow the list, scroll through matches, then press **Tab** for the highlighted row or click a name or portrait. The caret moves past the closing tag.
+
+[Name matching](../../crates/feather-ui/src/bbcode/editor/completion/people.rs) ignores case and removes duplicates. An exact match comes first, followed by the active character, other account characters, friends and bookmarks. Offline contacts are included. In a channel composer, all current members of that channel are eligible, regardless of sidebar filters. Private messages, status and the standalone ad editor use account lists only.
+
+For **Ctrl+E** and pinned eicons, see [inline eicon completion](eicons.md#inline-completion).
+
+## Shaky text
+
+In a direct message, expand **Aa**. A fourth toolbar section with **Shaky** appears when the recipient's [profile metadata](profile-metadata.md#draft-and-protocol-rules) contains a validated Feather extension. Select text to wrap it or click with no selection to type between the tags. Channels and the console omit this section. You can still enter the markup manually.
+
+Type `[i=shaky]Hello[/i]` to make letters wobble vertically with a small sideways shake. The effect leaves the font upright by default. For shaky italics, use either `[i][i=shaky]Hello[/i][/i]` or `[i=shaky][i]Hello[/i][/i]`.
+
+Chat and profile text support both forms. Copying a selection preserves both styles and may put ordinary italics on the outside. The [animation](../../crates/feather-ui/src/bbcode/inline_layout/shaky.rs) moves painted letters while keeping line breaks and selection positions fixed. Inline widgets such as eicons stay still.
+
 ## Adding Feather-specific BBCode
 
 **Other clients must see the intended text with at most italics, or nothing at all for metadata.** Prefer `[i=…]text[/i]` for visible content and `[i=…][/i]` for metadata. Keep extension syntax and encoded data out of the body. Follow the [cross-client fallback rule and test cases](../compatibility/horizon.md#bbcode-fallback-rule).
@@ -12,7 +28,9 @@
 
 ## Identify the parser first
 
-The [parser](../../crates/fchat-bbcode/src/lib.rs) produces `BBCodeNode` values. Both modes accept inline styles, links, users, icons and spoilers. [Chat](../../crates/feather-ui/src/chat/feed/cache.rs) uses `BBCodeParser::chat()` with configured tag restrictions. [Profile Overview](../../crates/feather-ui/src/profile/viewer/overview.rs) uses `standard()`, which also accepts block tags such as `center`, `collapse`, `quote` and `img`. Check `is_tag_supported` and the resulting nodes before editing the renderer.
+The [parser](../../crates/fchat-bbcode/src/parser.rs) produces `BBCodeNode` values. Both modes accept inline styles, links, users, icons and spoilers. [Chat](../../crates/feather-ui/src/chat/feed/cache.rs) uses `BBCodeParser::chat()` with configured tag restrictions. [Profile Overview](../../crates/feather-ui/src/profile/viewer/overview.rs) uses `standard()`, which also accepts block tags such as `center`, `collapse`, `quote` and `img`. Check `is_tag_supported` and the resulting nodes before editing the renderer.
+
+Both modes ignore everything after the first `=` in a matching closing tag, as Horizon does. For example, `[b]Hi[/b=Alice] there` bolds only “Hi” and hides the ping. Unmatched closing tags remain literal.
 
 ## Locate the failing step
 
@@ -23,6 +41,8 @@ The [parser](../../crates/fchat-bbcode/src/lib.rs) produces `BBCodeNode` values.
 | Nested text loses alignment or a spoiler opens unexpectedly | [Document preparation](../../crates/feather-ui/src/bbcode/render/document.rs) carries inherited styles, logical lines, icon heights and source-order IDs. Hidden descendants still occupy IDs. |
 | Width or wrapping drifts between cards | The [line loop](../../crates/feather-ui/src/bbcode/render/mod.rs) draws each level. Check [blocks](../../crates/feather-ui/src/bbcode/render/blocks.rs) for container width and [rows](../../crates/feather-ui/src/bbcode/render/rows.rs) for mixed text and icons. |
 | A click or copy loses formatting | Inspect [widgets](../../crates/feather-ui/src/bbcode/render/widgets.rs), [eicons](../../crates/feather-ui/src/bbcode/render/eicons.rs) and the scoped selectable atoms in [selection serialization](../../crates/feather-ui/src/bbcode_select.rs). |
+
+Inline `[icon]` and `[eicon]` images share a 50 × 50 point square. Use `INLINE_ICON_SIZE` for loading placeholders, image slots, line heights and row widths so loading an image preserves the layout.
 
 Preserve prepared text across repaints. Width, theme and action-message styling belong to the draw pass. Check `BBCodeRenderCtx` for view-specific inline images, spoiler state and visualiser permissions.
 

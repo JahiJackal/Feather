@@ -18,6 +18,6 @@ Verify stale-file revalidation, disk path sanitization, texture eviction and sta
 
 ## Medium · Finish separating settings sections
 
-[settings_modal.rs](../crates/feather-ui/src/settings_modal.rs) contains the navigation shell and renderers for appearance, notifications, logging and image uploading. Other sections already live under [settings/](../crates/feather-ui/src/settings/).
+[settings_modal.rs](../crates/feather-ui/src/settings_modal.rs) contains the navigation shell and renderers for appearance, notifications and logging. Other sections already live under [settings/](../crates/feather-ui/src/settings/).
 
 Move one section at a time while retaining stable section identifiers. Test buffered values when closing the modal, navigating to Manage Data and relaunching. Keep Windows-only sections guarded. See [settings persistence](features/settings.md).
