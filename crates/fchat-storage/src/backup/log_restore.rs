@@ -44,6 +44,7 @@ pub(super) fn validated_records(data: &[u8]) -> io::Result<Vec<LogRecord>> {
 pub(super) enum Source<'a> {
     Folder(&'a Path),
     Archive(Vec<LogRecord>),
+    Sync(Vec<LogRecord>),
 }
 
 type Stamp = Option<(u64, std::time::SystemTime)>;
@@ -78,9 +79,10 @@ pub(super) fn restore(
     let dest = target.join(key);
     let idx = target.join(format!("{key}.idx"));
     let initial = (stamp(&dest)?, stamp(&idx)?);
+    let syncing = matches!(source, Source::Sync(_));
     let folder = match &source {
         Source::Folder(dir) => Some(*dir),
-        Source::Archive(_) => None,
+        Source::Archive(_) | Source::Sync(_) => None,
     };
     let name = name
         .or_else(|| index_name(target, key))
@@ -105,7 +107,7 @@ pub(super) fn restore(
         source => {
             let incoming = match source {
                 Source::Folder(dir) => validated_records(&fs::read(dir.join(key))?)?,
-                Source::Archive(records) => records,
+                Source::Archive(records) | Source::Sync(records) => records,
             };
             let existing = if merge && initial.0.is_some() {
                 validated_records(&fs::read(&dest)?)?
@@ -113,7 +115,9 @@ pub(super) fn restore(
                 Vec::new()
             };
             let old_len = existing.len();
-            let records = if merge && old_len > 0 {
+            let records = if syncing {
+                super::sync_logs::merge(existing, incoming)
+            } else if merge && old_len > 0 {
                 merge_log_records(existing, incoming)
             } else {
                 let mut records = incoming;
@@ -122,7 +126,7 @@ pub(super) fn restore(
                 }
                 records
             };
-            if folder.is_some() && records.len() == old_len && initial.1.is_some() {
+            if (syncing || folder.is_some()) && records.len() == old_len && initial.1.is_some() {
                 return Ok(0);
             }
             if records.iter().any(|r| {
@@ -136,7 +140,7 @@ pub(super) fn restore(
                 .write_records("staging", key, &name, &records)
                 .map_err(io::Error::other)?;
             // Folder reports count additions. ZIP reports count restored records.
-            if folder.is_some() {
+            if syncing || folder.is_some() {
                 records.len() - old_len
             } else {
                 records.len()
@@ -158,6 +162,9 @@ fn publish(
     key: &str,
     initial: (Stamp, Stamp),
 ) -> io::Result<()> {
+    let _writer = crate::logs::LOG_WRITE
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let dest = target.join(key);
     let idx = target.join(format!("{key}.idx"));
     let staged = LogStore::new(temp.path()).logs_dir("staging");

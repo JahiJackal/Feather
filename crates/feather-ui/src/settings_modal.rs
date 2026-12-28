@@ -4,13 +4,14 @@ use crate::audio;
 use crate::fonts::{bold_font_family, font_label_for_path};
 use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
 use crate::settings::chat::render_chat_bbcode_tab;
+use crate::settings::search as settings_search;
 use crate::theme::ThemePalette;
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
 use fchat_core::SoundId;
 use fchat_protocol::CLIENT_VERSION;
 use fchat_storage::{ChatLayoutMode, ColorblindMode, EmojiStyle, GeneralSettings};
 
-const SETTINGS_CATEGORIES: &[(usize, &str)] = &[
+pub(crate) const SETTINGS_CATEGORIES: &[(usize, &str)] = &[
     (0, "Appearance"),
     (8, "Theme"),
     (1, "Chat & BBCode"),
@@ -36,6 +37,10 @@ pub fn show_settings(
     let modal_w = (screen.width() * 0.84).clamp(780.0, 960.0);
     let modal_h = (screen.height() * 0.82).clamp(520.0, 660.0);
 
+    if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::F)) {
+        modals.settings_search_focus_req = true;
+    }
+
     let mut open = true;
     let mut done_clicked = false;
     show_centered_modal(
@@ -46,7 +51,59 @@ pub fn show_settings(
         palette,
         &mut open,
         |ui| {
-            let body_h = (ui.available_height() - 48.0).max(260.0);
+            // ─── TOP SETTINGS SEARCH BAR ───────────────────────────────────
+            let mut enter_jump = false;
+            ui.horizontal(|ui| {
+                let has_query = !modals.settings_search.is_empty();
+                let clear_reserve = if has_query { 34.0 } else { 0.0 };
+                let search_w = (ui.available_width() - clear_reserve).max(160.0);
+                let search_resp = ui.add(
+                    egui::TextEdit::singleline(&mut modals.settings_search)
+                        .hint_text(
+                            "🔍 Search settings (e.g. font, spellcheck, sound, theme, logs)...",
+                        )
+                        .desired_width(search_w),
+                );
+                if modals.settings_search_focus_req {
+                    search_resp.request_focus();
+                    modals.settings_search_focus_req = false;
+                }
+                if search_resp.changed() {
+                    modals.settings_search_target = None;
+                }
+                if (search_resp.has_focus() || search_resp.lost_focus())
+                    && ctx.input(|i| i.key_pressed(egui::Key::Enter))
+                {
+                    enter_jump = true;
+                }
+                if has_query
+                    && ui
+                        .add(
+                            egui::Button::new(RichText::new("✕").color(palette.text_muted))
+                                .min_size(Vec2::new(26.0, 22.0)),
+                        )
+                        .on_hover_text("Clear search (Esc)")
+                        .clicked()
+                {
+                    modals.settings_search.clear();
+                }
+            });
+            ui.add_space(6.0);
+
+            let searching = !modals.settings_search.trim().is_empty();
+            let search_results = if searching {
+                settings_search::search_settings(&modals.settings_search)
+            } else {
+                Vec::new()
+            };
+            if enter_jump {
+                if let Some(&first) = search_results.first() {
+                    settings_search::navigate_to_entry(modals, first);
+                }
+            }
+            let searching = !modals.settings_search.trim().is_empty();
+
+            let body_h = (ui.available_height() - 48.0).max(220.0);
             let total_w = ui.available_width();
             let sidebar_w = 195.0_f32;
             let gap = 12.0_f32;
@@ -72,7 +129,15 @@ pub fn show_settings(
                                     ui.spacing_mut().item_spacing.y = 4.0;
                                     let row_h = ((body_h - 42.) / SETTINGS_CATEGORIES.len() as f32 - 4.).clamp(23., 34.);
                                     for &(idx, label) in SETTINGS_CATEGORIES {
-                                        let active = modals.settings_tab == idx;
+                                        let match_count = if searching {
+                                            settings_search::count_matches_for_tab(
+                                                &search_results,
+                                                idx,
+                                            )
+                                        } else {
+                                            0
+                                        };
+                                        let active = !searching && modals.settings_tab == idx;
                                         let btn_w = ui.available_width();
                                         let (rect, resp) = ui.allocate_exact_size(
                                             Vec2::new(btn_w, row_h),
@@ -98,12 +163,19 @@ pub fn show_settings(
                                         }
                                         let text_col = if active {
                                             Color32::WHITE
-                                        } else if resp.hovered() {
+                                        } else if searching && match_count == 0 && !resp.hovered() {
+                                            Color32::from_rgba_unmultiplied(
+                                                palette.text_muted.r(),
+                                                palette.text_muted.g(),
+                                                palette.text_muted.b(),
+                                                125,
+                                            )
+                                        } else if resp.hovered() || (searching && match_count > 0) {
                                             palette.text_primary
                                         } else {
                                             palette.text_muted
                                         };
-                                        let font = if active {
+                                        let font = if active || (searching && match_count > 0) {
                                             egui::FontId::new(13.5, bold_font_family())
                                         } else {
                                             egui::FontId::proportional(13.5)
@@ -118,7 +190,42 @@ pub fn show_settings(
                                             rect.center().y - galley.size().y * 0.5,
                                         );
                                         ui.painter().galley(text_pos, galley, text_col);
+                                        if searching && match_count > 0 {
+                                            let badge_galley = ui.painter().layout_no_wrap(
+                                                match_count.to_string(),
+                                                egui::FontId::proportional(11.0),
+                                                Color32::WHITE,
+                                            );
+                                            let badge_w =
+                                                (badge_galley.size().x + 10.0).max(18.0);
+                                            let badge_h = 16.0;
+                                            let badge_rect = egui::Rect::from_center_size(
+                                                egui::pos2(
+                                                    rect.max.x - 8.0 - badge_w * 0.5,
+                                                    rect.center().y,
+                                                ),
+                                                Vec2::new(badge_w, badge_h),
+                                            );
+                                            ui.painter().rect_filled(
+                                                badge_rect,
+                                                8.0,
+                                                palette.accent,
+                                            );
+                                            let badge_pos = egui::pos2(
+                                                badge_rect.center().x
+                                                    - badge_galley.size().x * 0.5,
+                                                badge_rect.center().y
+                                                    - badge_galley.size().y * 0.5,
+                                            );
+                                            ui.painter().galley(
+                                                badge_pos,
+                                                badge_galley,
+                                                Color32::WHITE,
+                                            );
+                                        }
                                         if resp.clicked() {
+                                            modals.settings_search.clear();
+                                            modals.settings_search_target = None;
                                             if idx == 6 {
                                                 modals.active = ActiveModal::ProfileMetadata;
                                             } else {
@@ -149,17 +256,37 @@ pub fn show_settings(
                     Vec2::new(right_w, body_h),
                     egui::Layout::top_down(egui::Align::LEFT),
                     |ui| {
-                        let cat_title = SETTINGS_CATEGORIES
-                            .iter()
-                            .find(|(i, _)| *i == modals.settings_tab)
-                            .map(|(_, l)| *l)
-                            .unwrap_or("Settings");
-                        ui.label(
-                            RichText::new(cat_title)
-                                .family(bold_font_family())
-                                .size(16.0)
-                                .color(palette.text_primary),
-                        );
+                        if searching {
+                            ui.horizontal(|ui| {
+                                ui.label(
+                                    RichText::new("Search Results")
+                                        .family(bold_font_family())
+                                        .size(16.0)
+                                        .color(palette.text_primary),
+                                );
+                                let count = search_results.len();
+                                ui.label(
+                                    RichText::new(format!(
+                                        "{count} {}",
+                                        if count == 1 { "match" } else { "matches" }
+                                    ))
+                                    .small()
+                                    .color(palette.text_muted),
+                                );
+                            });
+                        } else {
+                            let cat_title = SETTINGS_CATEGORIES
+                                .iter()
+                                .find(|(i, _)| *i == modals.settings_tab)
+                                .map(|(_, l)| *l)
+                                .unwrap_or("Settings");
+                            ui.label(
+                                RichText::new(cat_title)
+                                    .family(bold_font_family())
+                                    .size(16.0)
+                                    .color(palette.text_primary),
+                            );
+                        }
                         ui.add_space(4.0);
                         ui.separator();
                         ui.add_space(4.0);
@@ -169,45 +296,74 @@ pub fn show_settings(
                             + ui.spacing().scroll.bar_outer_margin
                             + 6.0;
                         let content_w = (right_w - scroll_reserve).max(300.0);
-                        let scroll_h = (body_h - 38.0).max(200.0);
+                        let scroll_h = (body_h - 38.0).max(160.0);
 
-                        ScrollArea::vertical()
-                            .id_salt(("settings_content_scroll", modals.settings_tab))
-                            .max_height(scroll_h)
-                            .show(ui, |ui| {
-                                ui.set_width(content_w);
-                                ui.spacing_mut().item_spacing.y = 5.0;
-                                match modals.settings_tab {
-                                    0 => render_appearance_tab(
-                                        ui, modals, general, palette, actions,
-                                    ),
-                                    9 => crate::settings::matching::render(ui, &mut general.matching),
-                                    8 => crate::settings::theme::render(
-                                        ui, &mut modals.theme_editor, general, actions,
-                                    ),
-                                    1 => render_chat_bbcode_tab(
-                                        ui, modals, general, palette, actions,
-                                    ),
-                                    2 => render_notifications_tab(ui, modals, general),
-                                    3 => render_logging_idle_tab(
-                                        ui, modals, general, palette, actions,
-                                    ),
-                                    4 => render_image_uploader_tab(
-                                        ui, modals, general, palette, actions,
-                                    ),
-                                    5 => {
-                                        crate::visualiser::model_settings::render(ui, general, palette);
-                                        crate::visualiser::saved_chars::render_saved_characters_settings_tab(
-                                            ui, general, images, palette, actions,
-                                        );
+                        if searching {
+                            let mut selected_entry = None;
+                            ScrollArea::vertical()
+                                .id_salt("settings_search_results_scroll")
+                                .max_height(scroll_h)
+                                .show(ui, |ui| {
+                                    ui.set_width(content_w);
+                                    ui.spacing_mut().item_spacing.y = 5.0;
+                                    selected_entry = settings_search::render_search_results(
+                                        ui,
+                                        &search_results,
+                                        &modals.settings_search,
+                                        palette,
+                                    );
+                                });
+                            if let Some(entry) = selected_entry {
+                                settings_search::navigate_to_entry(modals, entry);
+                            }
+                        } else {
+                            ScrollArea::vertical()
+                                .id_salt(("settings_content_scroll", modals.settings_tab))
+                                .max_height(scroll_h)
+                                .show(ui, |ui| {
+                                    ui.set_width(content_w);
+                                    ui.spacing_mut().item_spacing.y = 5.0;
+                                    settings_search::render_jump_banner(ui, modals, palette);
+                                    match modals.settings_tab {
+                                        0 => render_appearance_tab(
+                                            ui, modals, general, palette, actions,
+                                        ),
+                                        9 => crate::settings::matching::render(
+                                            ui,
+                                            &mut general.matching,
+                                        ),
+                                        8 => crate::settings::theme::render(
+                                            ui,
+                                            &mut modals.theme_editor,
+                                            general,
+                                            actions,
+                                        ),
+                                        1 => render_chat_bbcode_tab(
+                                            ui, modals, general, palette, actions,
+                                        ),
+                                        2 => render_notifications_tab(ui, modals, general),
+                                        3 => render_logging_idle_tab(
+                                            ui, modals, general, palette, actions,
+                                        ),
+                                        4 => render_image_uploader_tab(
+                                            ui, modals, general, palette, actions,
+                                        ),
+                                        5 => {
+                                            crate::visualiser::model_settings::render(
+                                                ui, general, palette,
+                                            );
+                                            crate::visualiser::saved_chars::render_saved_characters_settings_tab(
+                                                ui, general, images, palette, actions,
+                                            );
+                                        }
+                                        #[cfg(windows)]
+                                        7 => crate::settings::installation::render_installation_tab(
+                                            ui, modals, palette, actions,
+                                        ),
+                                        _ => {}
                                     }
-                                    #[cfg(windows)]
-                                    7 => crate::settings::installation::render_installation_tab(
-                                        ui, modals, palette, actions,
-                                    ),
-                                    _ => {}
-                                }
-                            });
+                                });
+                        }
                     },
                 );
             });

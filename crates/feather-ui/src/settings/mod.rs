@@ -6,4 +6,5 @@ pub mod fpm_tab;
 pub mod installation;
 pub mod matching;
 pub mod preferences;
+pub mod search;
 pub mod theme;

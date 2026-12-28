@@ -63,58 +63,34 @@ impl VisualizeState {
             }
         } else if cm < 42.0 {
             self.target_shape = TargetShape::Cylinder;
-            self.selected_refs.insert("soda_can");
-            self.selected_refs.insert("soda_bottle_500");
             self.selected_refs.insert("soda_bottle_2l");
         } else if cm < 115.0 {
             self.target_shape = TargetShape::Male;
-            self.selected_refs.insert("soda_bottle_2l");
             self.selected_refs.insert("baseball_bat");
-            self.selected_refs.insert("avg_female");
         } else if cm < 450.0 {
             self.target_shape = TargetShape::Male;
-            self.selected_refs.insert("avg_female");
             self.selected_refs.insert("avg_male");
-            self.selected_refs.insert("doorway");
         } else if cm < 2_500.0 {
             self.target_shape = TargetShape::Male;
-            self.selected_refs.insert("avg_male");
-            self.selected_refs.insert("giraffe");
             self.selected_refs.insert("two_story_house");
         } else {
             self.target_shape = TargetShape::Male;
             self.selected_refs.insert("statue_of_liberty");
-            self.selected_refs.insert("eiffel_tower");
-            self.selected_refs.insert("empire_state");
         }
     }
 
     fn apply_smart_weight_defaults(&mut self) {
         let kg = self.target_kg;
         if kg < 1.0 {
-            self.selected_refs.insert("smartphone");
             self.selected_refs.insert("soda_can");
-            self.selected_refs.insert("ruler_1ft");
-            self.selected_refs.insert("soda_bottle_500");
         } else if kg < 20.0 {
-            self.selected_refs.insert("soda_bottle_2l");
             self.selected_refs.insert("house_cat");
-            self.selected_refs.insert("baseball_bat");
-            self.selected_refs.insert("avg_female");
         } else if kg < 200.0 {
-            self.selected_refs.insert("avg_female");
             self.selected_refs.insert("avg_male");
-            self.selected_refs.insert("doorway");
         } else if kg < 2_000.0 {
-            self.selected_refs.insert("avg_male");
-            self.selected_refs.insert("giraffe");
             self.selected_refs.insert("car_sedan");
-            self.selected_refs.insert("elephant");
         } else {
             self.selected_refs.insert("school_bus");
-            self.selected_refs.insert("two_story_house");
-            self.selected_refs.insert("statue_of_liberty");
-            self.selected_refs.insert("eiffel_tower");
         }
     }
 }
@@ -124,6 +100,7 @@ mod tests {
     use super::*;
     use crate::profile::measurements::ProfileCompareMode;
     use crate::profile::measurements::{ProfileCompareContext, ProfileCompareEntry};
+    use std::collections::HashSet;
 
     fn entry(cm: f64, shape: TargetShape) -> ProfileCompareEntry {
         ProfileCompareEntry {
@@ -138,6 +115,50 @@ mod tests {
             shape,
             image_url: None,
             side_image_url: None,
+        }
+    }
+
+    #[test]
+    fn length_defaults_select_single_reference_across_scales() {
+        let cases = [
+            (0.05, "sand"),
+            (20.0, "soda_bottle_2l"),
+            (80.0, "baseball_bat"),
+            (180.0, "avg_male"),
+            (800.0, "two_story_house"),
+            (10_000.0, "statue_of_liberty"),
+            (1_000_000.0, "everest"),
+        ];
+        for (cm, expected) in cases {
+            let mut vis = VisualizeState::default();
+            vis.open_for(format!("{cm} cm"), cm, None, None, None, None);
+            assert_eq!(
+                vis.selected_refs,
+                HashSet::from([expected]),
+                "unexpected length default for {cm} cm"
+            );
+        }
+    }
+
+    #[test]
+    fn weight_defaults_select_single_reference_across_scales() {
+        let cases = [
+            (0.4, "soda_can"),
+            (5.0, "house_cat"),
+            (80.0, "avg_male"),
+            (1_200.0, "car_sedan"),
+            (10_000.0, "school_bus"),
+        ];
+        for (kg, expected) in cases {
+            let mut vis = VisualizeState::default();
+            vis.mode = VisualizeMode::Weight;
+            vis.target_kg = kg;
+            vis.apply_smart_defaults();
+            assert_eq!(
+                vis.selected_refs,
+                HashSet::from([expected]),
+                "unexpected weight default for {kg} kg"
+            );
         }
     }
 
@@ -157,9 +178,9 @@ mod tests {
                 own_volume: None,
             });
             let height_refs = vis.selected_refs.clone();
-            assert!(height_refs.contains("doorway"));
+            assert_eq!(height_refs, HashSet::from(["avg_male"]));
             vis.apply_profile_compare_mode(ProfileCompareMode::Penis);
-            let bottle = std::collections::HashSet::from(["soda_bottle_2l"]);
+            let bottle = HashSet::from(["soda_bottle_2l"]);
             assert_eq!(vis.selected_refs, bottle);
             assert_eq!(vis.custom_inputs[0].label, "MyChar");
             vis.selected_refs.insert("baseball_bat");

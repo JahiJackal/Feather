@@ -5,6 +5,9 @@ use std::path::PathBuf;
 
 impl ModalStates {
     pub(crate) fn open_settings(&mut self, general: &GeneralSettings) {
+        self.settings_search.clear();
+        self.settings_search_focus_req = false;
+        self.settings_search_target = None;
         self.theme_editor.clear_edits();
         self.hl_words_buf = general.highlight_words.join(", ");
         self.hl_users_buf = general.highlight_users.join(", ");

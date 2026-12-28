@@ -5,6 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use thiserror::Error;
+pub(crate) static LOG_WRITE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// Horizon-compatible message type byte values (`Conversation.Message.Type`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -119,6 +120,7 @@ impl LogStore {
         conv_name: &str,
         record: &LogRecord,
     ) -> Result<(), LogError> {
+        let _writer = LOG_WRITE.lock().unwrap_or_else(|e| e.into_inner());
         let dir = self.logs_dir(character);
         fs::create_dir_all(&dir)?;
 
@@ -438,7 +440,8 @@ pub fn parse_binary_log_bytes(bytes: &[u8]) -> Vec<LogRecord> {
         if pos + body_len + 2 > bytes.len() {
             break;
         }
-        let trailer = u16::from_le_bytes([bytes[pos + body_len], bytes[pos + body_len + 1]]) as usize;
+        let trailer =
+            u16::from_le_bytes([bytes[pos + body_len], bytes[pos + body_len + 1]]) as usize;
         if trailer != body_len {
             break;
         }
@@ -472,8 +475,7 @@ fn decode_record(body: &[u8]) -> Result<LogRecord, LogError> {
         return Err(LogError::Corrupt);
     }
     let sender = String::from_utf8_lossy(&body[6..6 + sender_len]).into_owned();
-    let msg_len =
-        u16::from_le_bytes([body[6 + sender_len], body[7 + sender_len]]) as usize;
+    let msg_len = u16::from_le_bytes([body[6 + sender_len], body[7 + sender_len]]) as usize;
     if body.len() < 8 + sender_len + msg_len {
         return Err(LogError::Corrupt);
     }

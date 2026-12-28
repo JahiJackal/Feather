@@ -8,7 +8,9 @@
 
 | Relative path | Root | Contents |
 | --- | --- | --- |
+| `.sync-<device UUID>.json` | Settings | Per-peer sync checkpoint with the local log root, shared generation, last successful full check and per-conversation size and modification time keyed by hashed identifiers. Excluded from backup exports. |
 | `general_settings.json` | Settings | Shared preferences including custom themes |
+| `.sync-devices.json` | Settings | Private local installation ID, discovery preference and device pairing keys. Keep out of archives and other installations. See [Syncing](../features/syncing.md). |
 | `<character>/character_settings.json` | Settings | Character preferences, conversation overrides and ordering |
 | `<character>/drafts.txt` | Settings | JSON map of unsent chat and ad inputs |
 | `<character>/logs/<key>` and `<key>.idx` in the same folder | Logs | Binary messages and local calendar day index |

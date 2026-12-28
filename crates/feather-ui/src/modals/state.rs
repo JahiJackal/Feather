@@ -13,6 +13,9 @@ pub struct ModalStates {
     pub character: CharacterDialogs,
     // Settings
     pub settings_tab: usize,
+    pub settings_search: String,
+    pub settings_search_focus_req: bool,
+    pub settings_search_target: Option<&'static str>,
     pub theme_editor: crate::settings::theme::ThemeEditor,
     pub hl_words_buf: String,
     pub hl_users_buf: String,
@@ -156,6 +159,7 @@ pub struct CharacterDialogs {
     pub eicon_focus_pending: bool,
     pub eicon_mosaics_tab: bool,
     pub eicon_query: String,
+    pub mosaic_query: String,
     pub eicon_search: crate::chat::eicon_picker::Search,
 
     // Manage channel

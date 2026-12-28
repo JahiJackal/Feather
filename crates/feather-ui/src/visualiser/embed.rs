@@ -98,9 +98,11 @@ pub fn render_visualiser_chat_embed(
                 let painter = ui.painter_at(stage_rect);
 
                 if ui.is_rect_visible(stage_rect) {
+                    let paint_rect =
+                        super::zoom::virtual_stage_rect(stage_rect, scene.zoom, scene.pan);
                     scene
                         .prepare(ui.ctx(), images, None, None)
-                        .paint(&painter, stage_rect, None, None);
+                        .paint(&painter, paint_rect, None, None);
                 }
 
                 if stage_resp
@@ -162,5 +164,26 @@ mod tests {
         assert_eq!(c.entries.len(), 256);
         assert!(c.entries.contains_key("0"));
         assert!(!c.entries.contains_key("1"));
+    }
+
+    #[test]
+    fn inline_embed_preserves_shared_camera_zoom_and_pan() {
+        let mut vis = VisualizeState::default();
+        vis.stage_zoom = 3.5;
+        vis.stage_pan = Vec2::new(-0.4, 0.75);
+        let bb = super::super::share::encode_visualiser_bbcode(&vis, &Default::default());
+        let payload = bb.strip_prefix("[i=").unwrap().split_once(']').unwrap().0;
+        let mut cache = Cache::default();
+        let scene = cache.lookup(payload).expect("valid inline comparison");
+        assert!((scene.zoom - 3.5).abs() < 1e-3);
+        assert!((scene.pan.x + 0.4).abs() < 1e-3);
+        assert!((scene.pan.y - 0.75).abs() < 1e-3);
+
+        let stage_rect = egui::Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(400.0, 224.0));
+        let paint_rect = super::super::zoom::virtual_stage_rect(stage_rect, scene.zoom, scene.pan);
+        assert!((paint_rect.width() - 400.0 * 3.5).abs() < 0.5);
+        assert!((paint_rect.height() - 224.0 * 3.5).abs() < 0.5);
+        assert!(paint_rect.center().x < stage_rect.center().x);
+        assert!(paint_rect.center().y > stage_rect.center().y);
     }
 }

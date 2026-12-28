@@ -32,17 +32,24 @@ impl RowStyle {
         }
     }
 
-    /// Use the same tint for all activity. A stronger outline indicates a mention.
+    /// Ordinary unread activity uses an accent tint; mentions use a distinct warm highlight tint
+    /// and a stronger outline so pings stand out immediately in the channel list.
     pub fn notification(p: &ThemePalette, hovered: bool, mention: bool) -> Self {
-        // Dark accents can be close to the panel itself, especially in Navy.
-        // Use the brighter variant there and reserve the solid accent for selection.
-        let (accent, tint) = if p.dark {
+        let (base, tint) = if mention {
+            if p.dark {
+                (p.warning, if hovered { 0.34 } else { 0.28 })
+            } else {
+                (p.warning, if hovered { 0.42 } else { 0.36 })
+            }
+        } else if p.dark {
+            // Dark accents can be close to the panel itself, especially in Navy.
+            // Use the brighter variant there and reserve the solid accent for selection.
             (p.accent_hover, if hovered { 0.44 } else { 0.38 })
         } else {
             (p.accent, if hovered { 0.32 } else { 0.27 })
         };
         Self {
-            fill: p.panel_bg.lerp_to_gamma(accent, tint),
+            fill: p.panel_bg.lerp_to_gamma(base, tint),
             text: if p.dark {
                 Color32::WHITE
             } else {
@@ -50,7 +57,7 @@ impl RowStyle {
             },
             stroke: Stroke::new(
                 if mention { 2.5_f32 } else { 1.5_f32 },
-                notification_badge(p).0,
+                notification_badge(p, mention).0,
             ),
         }
     }
@@ -62,8 +69,20 @@ impl RowStyle {
 }
 
 /// Increase contrast against the tinted panel for outlines and small count badges.
-pub(crate) fn notification_badge(p: &ThemePalette) -> (Color32, Color32) {
-    if p.dark {
+pub(crate) fn notification_badge(p: &ThemePalette, mention: bool) -> (Color32, Color32) {
+    if mention {
+        if p.dark {
+            (
+                p.warning.lerp_to_gamma(Color32::WHITE, 0.28),
+                Color32::BLACK,
+            )
+        } else {
+            (
+                p.warning.lerp_to_gamma(Color32::BLACK, 0.38),
+                Color32::WHITE,
+            )
+        }
+    } else if p.dark {
         (
             p.accent_hover.lerp_to_gamma(Color32::WHITE, 0.50),
             Color32::BLACK,
@@ -88,27 +107,55 @@ mod tests {
     }
 
     #[test]
-    fn mentions_and_unread_rows_share_readable_theme_colors() {
+    fn mentions_and_unread_rows_use_distinct_readable_theme_colors() {
         for theme in ThemeKind::ALL {
             let p = ThemePalette::for_theme(theme);
-            let (badge, count) = notification_badge(&p);
-            assert!(contrast(badge, count) >= 4.5, "{theme:?} badge");
+            let (unread_badge, unread_count_fg) = notification_badge(&p, false);
+            let (mention_badge, mention_count_fg) = notification_badge(&p, true);
+            assert!(
+                contrast(unread_badge, unread_count_fg) >= 4.5,
+                "{theme:?} unread badge"
+            );
+            assert!(
+                contrast(mention_badge, mention_count_fg) >= 4.5,
+                "{theme:?} mention badge"
+            );
+            assert_ne!(unread_badge, mention_badge, "{theme:?} badge distinction");
+
             for hovered in [false, true] {
                 let style = |state| RowStyle::conversation(&p, false, state, hovered);
+                let idle = style(UnreadState::None);
                 let unread = style(UnreadState::Unread);
                 let mention = style(UnreadState::Mention);
-                assert_eq!(unread.fill, mention.fill);
-                assert_eq!(unread.text, mention.text);
-                assert_eq!(unread.stroke.color, mention.stroke.color);
+
+                assert_ne!(unread.fill, mention.fill, "{theme:?} fill distinction");
+                assert_ne!(
+                    unread.stroke.color, mention.stroke.color,
+                    "{theme:?} border distinction"
+                );
                 assert!(mention.stroke.width > unread.stroke.width);
-                assert_ne!(unread.fill, style(UnreadState::None).fill);
-                assert!(contrast(unread.fill, p.panel_bg) >= 1.33, "{theme:?} panel");
+
+                for (label, row, badge) in [
+                    ("unread", &unread, unread_badge),
+                    ("mention", &mention, mention_badge),
+                ] {
+                    assert_ne!(row.fill, idle.fill, "{theme:?} {label} vs idle");
+                    assert!(
+                        contrast(row.fill, p.panel_bg) >= 1.33,
+                        "{theme:?} {label} panel"
+                    );
+                    assert!(
+                        contrast(row.fill, row.text) >= 4.5,
+                        "{theme:?} {label} label"
+                    );
+                    assert!(contrast(row.fill, badge) >= 3.0, "{theme:?} {label} border");
+                }
                 assert!(
                     contrast(unread.fill, p.accent) >= 1.15,
-                    "{theme:?} selection"
+                    "{theme:?} unread vs selection"
                 );
-                assert!(contrast(unread.fill, unread.text) >= 4.5, "{theme:?} label");
-                assert!(contrast(unread.fill, badge) >= 3.0, "{theme:?} border");
+                assert_ne!(mention.fill, p.accent, "{theme:?} mention vs selection");
+
                 let selected = RowStyle::conversation(&p, true, UnreadState::Mention, hovered);
                 assert_eq!(selected.fill, p.accent);
             }

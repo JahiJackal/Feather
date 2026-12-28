@@ -164,7 +164,7 @@ pub fn render_sidebar_folder_header(
         } else {
             "•".to_string()
         };
-        let (badge_bg, badge_fg) = notification_badge(palette);
+        let (badge_bg, badge_fg) = notification_badge(palette, unread == UnreadState::Mention);
         let badge_galley = painter.layout_no_wrap(
             badge_text,
             egui::FontId::proportional((font_size * 0.85).max(10.0)),

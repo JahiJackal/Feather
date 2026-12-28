@@ -9,6 +9,7 @@ mod editor;
 pub mod embed;
 mod encoding;
 pub mod horizontal;
+pub(crate) mod hover;
 mod inputs;
 mod measurements;
 pub(crate) mod model;

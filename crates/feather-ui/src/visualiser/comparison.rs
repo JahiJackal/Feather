@@ -40,6 +40,8 @@ pub(crate) struct Comparison {
     pub(super) mode: VisualizeMode,
     layout: StageLayoutMode,
     options: StageUiOptions,
+    pub(super) zoom: f32,
+    pub(super) pan: egui::Vec2,
 }
 
 impl Comparison {
@@ -79,6 +81,10 @@ impl Comparison {
                 StageLayoutMode::Vertical
             },
             options: vis.ui_options,
+            zoom: vis
+                .stage_zoom
+                .clamp(super::zoom::STAGE_ZOOM_MIN, super::zoom::STAGE_ZOOM_MAX),
+            pan: super::zoom::clamp_stage_pan(vis.stage_zoom, vis.stage_pan),
         };
         let selected = saved
             .iter()

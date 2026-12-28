@@ -20,7 +20,7 @@ impl ModalStates {
     }
 }
 
-fn format_bytes(bytes: u64) -> String {
+pub(crate) fn format_bytes(bytes: u64) -> String {
     const KB: f64 = 1024.0;
     const MB: f64 = 1024.0 * 1024.0;
     const GB: f64 = 1024.0 * 1024.0 * 1024.0;
@@ -65,7 +65,7 @@ pub fn show_backup_center_modal(
     let welcome = modals.horizon.welcome;
     let running = modals.horizon.running();
     let mut content = |ui: &mut egui::Ui, index: usize, changed: bool| {
-        if changed && index >= 2 {
+        if changed && matches!(index, 2 | 3) {
             actions.push(ModalAction::RefreshBackupInventory);
         }
         modals.backup_tab = index;
@@ -87,6 +87,7 @@ pub fn show_backup_center_modal(
                     }
                     1 => restore::render_import_tab(ui, modals, palette, actions),
                     2 => export::render_export_tab(ui, modals, palette, actions),
+                    4 => crate::syncing::tab(ui),
                     _ => automatic::render_auto_backup_tab(ui, modals, general, palette, actions),
                 }
             });
@@ -109,7 +110,13 @@ pub fn show_backup_center_modal(
         show_centered_modal_tabs(
             ctx,
             "backup_center_modal",
-            &["From Horizon", "Restore ZIP", "Export ZIP", "Automatic"],
+            &[
+                "From Horizon",
+                "Restore ZIP",
+                "Export ZIP",
+                "Automatic",
+                "Syncing",
+            ],
             &mut tab,
             [780., 540.],
             palette,

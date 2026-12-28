@@ -392,3 +392,50 @@ fn micro_and_macro_sizes_and_reference_ids_survive_sharing() {
     assert_eq!(restored.selected_refs, vis.selected_refs);
     assert_eq!(restored.custom_inputs[0].height_cm, MAX_CM);
 }
+
+#[test]
+fn camera_zoom_and_pan_roundtrip_and_omit_defaults() {
+    let general = GeneralSettings::default();
+    let mut vis = VisualizeState::default();
+    let default_snap = snapshot_from_state(&vis, &general);
+    assert!(default_snap.z.is_none());
+    assert!(default_snap.p.is_none());
+
+    vis.stage_zoom = 4.25;
+    vis.stage_pan = egui::Vec2::new(0.35, -0.8);
+    let zoomed_snap = snapshot_from_state(&vis, &general);
+    assert_eq!(zoomed_snap.z, Some(4.25));
+    assert_eq!(zoomed_snap.p, Some([0.35, -0.8]));
+
+    let restored = roundtrip(&vis, &general);
+    assert!((restored.stage_zoom - 4.25).abs() < 1e-4);
+    assert!((restored.stage_pan.x - 0.35).abs() < 1e-4);
+    assert!((restored.stage_pan.y + 0.8).abs() < 1e-4);
+
+    let inline = Comparison::for_inline(&restored);
+    assert!((inline.zoom - 4.25).abs() < 1e-4);
+    assert!((inline.pan.x - 0.35).abs() < 1e-4);
+    assert!((inline.pan.y + 0.8).abs() < 1e-4);
+
+    // Out-of-range zoom/pan values are clamped safely on restore.
+    let clamped_snap: VisualiserSnapshot = serde_json::from_value(serde_json::json!({
+        "m": 0, "lbl": "A", "cm": 175.0, "sh": 0, "z": 99.0, "p": [-5.0, 2.5]
+    }))
+    .unwrap();
+    let mut clamped = VisualizeState::default();
+    apply_snapshot_to_state(&mut clamped, clamped_snap);
+    assert_eq!(clamped.stage_zoom, super::super::zoom::STAGE_ZOOM_MAX);
+    assert_eq!(clamped.stage_pan, egui::Vec2::new(-1.0, 1.0));
+
+    // Legacy snapshots without z/p default cleanly to 1.0x centered.
+    let legacy_snap: VisualiserSnapshot = serde_json::from_value(serde_json::json!({
+        "m": 0, "lbl": "A", "cm": 175.0, "sh": 0
+    }))
+    .unwrap();
+    let mut legacy = VisualizeState::default();
+    legacy.stage_zoom = 5.0;
+    legacy.stage_pan = egui::Vec2::new(0.5, -0.5);
+    apply_snapshot_to_state(&mut legacy, legacy_snap);
+    assert_eq!(legacy.stage_zoom, super::super::zoom::STAGE_ZOOM_MIN);
+    assert_eq!(legacy.stage_pan, egui::Vec2::ZERO);
+}

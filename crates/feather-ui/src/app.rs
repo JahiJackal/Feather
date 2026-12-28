@@ -1,3 +1,4 @@
+mod activity;
 mod chat_view;
 mod events;
 mod frame;
@@ -41,6 +42,7 @@ pub struct FeatherApp {
     api: ApiClient,
     settings_store: SettingsStore,
     log_store: LogStore,
+    syncing: crate::syncing::Sync,
     general: Preferences,
     ad_coordinator: GlobalAdCoordinator,
     /// Shared per-host server state (`characters` & `user_ads`) reused across all character tabs.
@@ -106,6 +108,7 @@ impl FeatherApp {
             .clone()
             .unwrap_or_else(|| data_dir.clone());
         let log_store = LogStore::new(log_root);
+        let syncing = crate::syncing::Sync::start(ctx, data_dir.clone(), log_store.clone());
         let api = ApiClient::new();
         let images = ImageCache::new(
             api.http().clone(),
@@ -168,6 +171,7 @@ impl FeatherApp {
             api,
             settings_store,
             log_store,
+            syncing,
             general: Preferences::new(general),
             ad_coordinator: GlobalAdCoordinator::new(),
             shared_servers: HashMap::new(),
@@ -231,6 +235,16 @@ impl eframe::App for FeatherApp {
         let actions = self.render_active_tab(ctx, &palette, top);
         self.render_dialogs(ctx, &palette, actions);
         self.render_overlays(ctx, &palette);
+        let sync = self.syncing.frame(ctx, &palette, &self.log_store);
+        if sync.logs_changed {
+            self.invalidate_log_views();
+        }
         self.finish_frame(ctx);
+        activity::paint(
+            ctx,
+            &palette,
+            self.modals.auto_backup_in_progress,
+            sync.activity.as_deref(),
+        );
     }
 }

@@ -15,3 +15,5 @@ These records capture the reasons behind existing behavior. Follow a record when
 | [0007](0007-bbcode.md) | Preserve readable BBCode across clients |
 | [0008](0008-visualiser.md) | Separate measured scale from visualiser zoom |
 | [0009](0009-tab-alerts.md) | Separate character alerts from general activity |
+| [0010](0010-syncing.md) | Merge paired histories additively |
+| [0011](0011-incremental-sync.md) | Skip unchanged histories between monthly checks |

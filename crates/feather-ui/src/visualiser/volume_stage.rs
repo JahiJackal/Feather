@@ -308,8 +308,11 @@ pub fn paint_volume_stage(
                 } else if fill_ratio < 0.995 {
                     art.paint(painter, r, None, false, colors.ghost_tint);
                     let fill_h = (draw_h * fill_ratio).max(2.0);
-                    let clip = Rect::from_min_max(Pos2::new(r.min.x, r.max.y - fill_h), r.max);
-                    art.paint(&painter.with_clip_rect(clip), r, None, false, fill_tint);
+                    let clip = Rect::from_min_max(Pos2::new(r.min.x, r.max.y - fill_h), r.max)
+                        .intersect(painter.clip_rect());
+                    if clip.is_positive() {
+                        art.paint(&painter.with_clip_rect(clip), r, None, false, fill_tint);
+                    }
                 } else {
                     art.paint(painter, r, None, false, fill_tint);
                 }

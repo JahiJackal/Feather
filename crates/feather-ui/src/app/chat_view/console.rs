@@ -41,7 +41,7 @@ pub(super) fn render_console_card(
         let (pill_fill, badge_fg) = if selected {
             (Color32::from_rgba_unmultiplied(255, 255, 255, 50), fg)
         } else {
-            notification_badge(palette)
+            notification_badge(palette, unread == UnreadState::Mention)
         };
         let badge_g = painter.layout_no_wrap(
             unread_count.to_string(),

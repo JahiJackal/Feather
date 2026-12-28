@@ -217,12 +217,20 @@ pub fn show_eicon_picker(
         &mut open,
         |ui, tab_idx, tab_changed| {
             modals.eicon_mosaics_tab = tab_idx == 1;
-            if tab_changed && tab_idx == 0 {
+            if tab_changed {
                 just_opened = true;
             }
             ui.add_space(4.);
             if modals.eicon_mosaics_tab {
-                mosaic_action = mosaics::show(ui, general, palette, images);
+                mosaic_action = mosaics::show(
+                    ui,
+                    &mut modals.mosaic_query,
+                    just_opened,
+                    chat_input,
+                    general,
+                    palette,
+                    images,
+                );
                 return;
             }
             // Single unified search bar
@@ -359,6 +367,15 @@ pub fn show_eicon_picker(
         Some(mosaics::Action::Remove(index)) => {
             general.eicon_mosaics.remove(index);
             actions.push(ModalAction::SaveGeneralSettings);
+        }
+        Some(mosaics::Action::Reorder {
+            from,
+            to,
+            insert_after,
+        }) => {
+            if mosaics::reorder_mosaic(&mut general.eicon_mosaics, from, to, insert_after) {
+                actions.push(ModalAction::SaveGeneralSettings);
+            }
         }
         None => {}
     }

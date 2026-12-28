@@ -11,7 +11,7 @@
 | One conversation | Character settings keyed by [conversation identity](conversations.md) |
 | Incomplete editor input | Dialog or editor state until the user commits the edit |
 
-The [settings modal](../../crates/feather-ui/src/settings_modal.rs) selects a section and dispatches to its renderer. Keep section identifiers aligned with the dispatch branches when changing the sidebar. Check Windows-only installation controls with both portable and regular builds.
+The [settings modal](../../crates/feather-ui/src/settings_modal.rs) selects a section and dispatches to its renderer. Keep section identifiers aligned with the dispatch branches and the [settings search catalog](../../crates/feather-ui/src/settings/search/catalog.rs) when changing the sidebar or adding settings. Check Windows-only installation controls with both portable and regular builds.
 
 ## Trace a missing edit
 

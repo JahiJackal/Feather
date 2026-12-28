@@ -4,6 +4,55 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.14.0] - 2026-12-28
+
+### Sync chat history across computers
+
+Keep a desktop and laptop up to date over your local network. Feather merges messages from both computers in timestamp order, even if you used both while they were offline. Transfers are encrypted and go directly between paired computers.
+
+**Pair only computers you trust.** Pairing shares **all characters’ chat logs** in both directions, including future messages and history received from other computers. Passwords, settings and drafts stay local. Discovery is on by default and makes your computer name and installation ID visible on the local network. Turn it off by clearing **Discover and sync on the local network**.
+
+1. Open Feather 0.14.0 on both computers on the same local network.
+2. Go to **Manage Data → Syncing**, find the other computer and click **Sync**.
+3. Enter the six-digit code shown on the other computer within two minutes and choose **Pair and sync**.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.14.0/assets/changelog/v0.14.0/pair.png" width="460" alt="Pair computers dialog with an example six-digit code and the Pair and sync button">
+
+After the first full check, Feather checks changed conversations when you reconnect or restart and about every five minutes while both computers are reachable. Choose **Sync now** for an extra pass. **Full sync** checks every conversation and is useful after restoring a backup. Feather also runs a full check monthly.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.14.0/assets/changelog/v0.14.0/sync.png" width="660" alt="Syncing tab receiving conversation 5 of 12 from a paired laptop, with another computer nearby">
+
+- **Track progress** in the bottom-right corner, even during a backup. The Syncing tab shows transfer progress, time since the last update if progress stalls, and a summary of conversations checked and messages added on each side.
+- **Review merged messages** in the log viewer. Open chats keep their current feed. Deleting a log on one computer can bring it back on the next sync if another computer still has it. **Forget** removes the local pairing and keeps your logs.
+- **Partial syncs** can occur with damaged logs or individual conversations over 256 MiB. Other conversations can still transfer. See the [syncing guide](https://github.com/JahiJackal/Feather/blob/v0.14.0/docs/features/syncing.md) for network setup and recovery details.
+
+### Added
+
+- **Settings search** — Press **Ctrl+F** (**⌘F** on Mac) in Settings and type a phrase such as “sound” or “spellcheck”. Results include descriptions and match counts by category. Select a result to open its section, press **Enter** for the first match or **Esc** to clear the search.
+
+  <img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.14.0/assets/changelog/v0.14.0/search.png" width="780" alt="Settings search for sound with three results under Notifications and Pings">
+
+- **Saved mosaics** — Search by eicon name, combine words to narrow the results or paste BBCode containing an opening bracket. Clear the search to drag cards into a new order. Feather remembers the order.
+
+### Changed
+
+- **Sidebar alerts** — Mentions now use a warm highlight, a stronger outline and distinct badge colors. Ordinary unread conversations keep the theme accent.
+
+  <img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.14.0/assets/changelog/v0.14.0/alerts.png" width="310" alt="Robin has three ordinary unread messages in blue and River has one mention in gold">
+
+- **Visualiser comparisons** — New length and weight comparisons start with one reference object chosen for the scale. Hover over a removable figure to highlight it and remove it directly from the stage.
+- **Shared Visualiser views** — Zoom and pan now carry over into shared comparisons and inline previews. Resizing the dialog preserves the framing. Older comparisons still open at the default view.
+
+### Fixed
+
+- Kept the Visualiser zoom controls clear of the Share button and adjusted the editor panel to fit alongside them.
+- Coordinated incoming chat writes with log replacements during restores and syncs to protect messages arriving during a merge.
+
+### Development
+
+- Added local discovery through Bonjour and IPv4 broadcasts, macOS local network permission details, per-device sync checkpoints and Horizon-compatible log merging.
+- Added regression tests for pairing, incremental transfers, monthly checks, Settings search, mosaic dragging, notification contrast, activity indicators and Visualiser controls and sharing.
+
 ## [0.13.0] - 2026-12-27
 
 ### Added

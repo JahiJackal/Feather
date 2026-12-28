@@ -76,6 +76,10 @@ cat > Feather.app/Contents/Info.plist <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>NSBonjourServices</key>
+  <array><string>_feather-sync._tcp</string></array>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Feather discovers nearby computers to sync chat logs with devices you pair.</string>
   <key>CFBundleName</key>
   <string>Feather</string>
   <key>CFBundleDisplayName</key>

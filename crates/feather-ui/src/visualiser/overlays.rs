@@ -194,6 +194,7 @@ pub(crate) fn render_stage_overlays(
     }
 
     // Bottom-right: round Share button (hidden during screenshot capture so saved images stay clean).
+    let mut zoom_left = stage_rect.max.x - 288.0;
     if !vis.is_capturing() {
         let fab_size = 42.0_f32;
         let fab_center = Pos2::new(
@@ -205,6 +206,7 @@ pub(crate) fn render_stage_overlays(
         // Bottom-right Zoom slider pill directly to the left of the Share FAB
         let zoom_rect =
             super::zoom::render_zoom_controls(ui, stage_rect, fab_rect, vis, palette);
+        zoom_left = zoom_rect.min.x - 16.0;
 
         // Status toast directly above the Zoom pill / Share FAB
         if let Some((ref msg, is_err, _)) = vis.share_status {
@@ -345,7 +347,7 @@ pub(crate) fn render_stage_overlays(
         } else {
             stage_rect.min.x + 12.0
         };
-        let max_right = (stage_rect.max.x - 288.0).max(left + 220.0);
+        let max_right = zoom_left.max(left + 220.0);
         let card_w = 324.0_f32.min(max_right - left);
         let top = (stage_rect.max.y - 280.0).max(stage_rect.min.y + 46.0);
         let editor_rect = Rect::from_min_max(

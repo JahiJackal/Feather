@@ -44,6 +44,7 @@ For a bug, check nearby tests for the expected behavior before following calls i
 | Add a preference or trace a missing edit | [Settings](features/settings.md) |
 | Change palette fields or theme JSON | [Themes](features/themes.md) |
 | Migrate Horizon data, restore a ZIP or schedule backups | [Manage Data](features/backups.md) |
+| Pair computers or merge logs over a local network | [Syncing](features/syncing.md) |
 
 ## Data and compatibility
 

@@ -443,18 +443,7 @@ pub(super) fn render_stage_editor(
                                     ))
                                     .corner_radius(4.0);
                                     if ui.add(rm).clicked() {
-                                        match &sel {
-                                            ItemRef::Input(idx) => {
-                                                vis.remove_input(*idx);
-                                            }
-                                            ItemRef::SavedChar(name) => {
-                                                vis.remove_saved_character(name);
-                                            }
-                                            ItemRef::Builtin(k) => {
-                                                vis.selected_refs.remove(k);
-                                            }
-                                            ItemRef::Target => {}
-                                        }
+                                        vis.remove_item(&sel);
                                         vis.selected = None;
                                     }
                                 },

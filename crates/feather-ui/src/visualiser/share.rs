@@ -98,6 +98,12 @@ pub struct VisualiserSnapshot {
     pub inps: Vec<SnapInput>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub vins: Vec<SnapVolInput>,
+    /// Stage camera zoom multiplier (`1.0..=16.0`), omitted at default `1.0`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub z: Option<f32>,
+    /// Normalized stage camera pan `[x, y]` in `[-1.0, 1.0]`, omitted when centered or unzoomed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p: Option<[f32; 2]>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -233,6 +239,7 @@ pub fn snapshot_from_state(vis: &VisualizeState, general: &GeneralSettings) -> V
             character: f.character,
         });
     }
+    let (z, p) = super::zoom::encode_camera_snapshot(vis.stage_zoom, vis.stage_pan);
     VisualiserSnapshot {
         m: match vis.mode {
             VisualizeMode::Length => 0,
@@ -288,6 +295,8 @@ pub fn snapshot_from_state(vis: &VisualizeState, general: &GeneralSettings) -> V
                 character: v.character,
             })
             .collect(),
+        z,
+        p,
     }
 }
 
@@ -461,6 +470,9 @@ pub fn apply_snapshot_to_state(vis: &mut VisualizeState, snap: VisualiserSnapsho
             avatar: None,
         })
         .collect();
+    let (zoom, pan) = super::zoom::decode_camera_snapshot(snap.z, snap.p);
+    vis.stage_zoom = zoom;
+    vis.stage_pan = pan;
 }
 
 /// Encode an `egui::ColorImage` to PNG bytes for saving or auto-uploading.

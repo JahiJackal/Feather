@@ -1,6 +1,6 @@
 # Manage Data, Horizon migration and backups
 
-[Developer index](../INDEX.md) · [Drafts](drafts.md) · [Archive layout](../compatibility/data-formats.md#backup-zip) · [Horizon round trips](../compatibility/horizon.md#verify-a-round-trip)
+[Developer index](../INDEX.md) · [Drafts](drafts.md) · [Archive layout](../compatibility/data-formats.md#backup-zip) · [Horizon round trips](../compatibility/horizon.md#verify-a-round-trip) · [Syncing](syncing.md)
 
 ## Pick the correct import path
 
@@ -20,6 +20,8 @@ First launch uses a marker in the Feather data directory. The welcome prompt req
 ## Automatic backups
 
 The [schedule controls](../../crates/feather-ui/src/backup_modal/automatic.rs) set the frequency and retention count. The [frame loop](../../crates/feather-ui/src/app/frame.rs) checks roughly once a minute while Feather is running. It skips checks during imports and active automatic backups. A configured interval becomes due when there is no previous backup timestamp or the interval has elapsed.
+
+The [activity pill](../../crates/feather-ui/src/app/activity.rs) appears in the bottom-right corner of the Feather window while a scheduled backup or **Back Up Now** runs. It shares one indicator with log syncing, fades under the pointer and leaves controls clickable.
 
 [Export](../../crates/fchat-storage/src/backup/export.rs) builds automatic archives from the local character inventory and configured categories. After export, retention prunes older automatic archives. Test with a separate manual ZIP in the same temporary folder to catch accidental deletion.
 

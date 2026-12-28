@@ -166,10 +166,11 @@ pub fn show_visualize_modal(
                 }
                 if vis.stage_zoom > 1.0001 {
                     if stage_resp.dragged() {
-                        vis.stage_pan = crate::visualiser::zoom::clamp_stage_pan(
+                        vis.stage_pan = crate::visualiser::zoom::pan_stage_by_delta(
                             stage_rect,
                             vis.stage_zoom,
-                            vis.stage_pan + stage_resp.drag_delta(),
+                            vis.stage_pan,
+                            stage_resp.drag_delta(),
                         );
                         ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
                     } else if stage_resp.hovered() {
@@ -201,12 +202,16 @@ pub fn show_visualize_modal(
                 );
                 let stage = build(vis);
                 let hit_rects = stage.paint(&painter, paint_rect, vis.selected.as_ref(), None);
-                if stage_resp.clicked() {
-                    let hit = stage_resp
-                        .interact_pointer_pos()
-                        .and_then(|pos| hit_rects.iter().position(|r| r.contains(pos)));
-                    vis.selected = hit.and_then(|i| stage.ids.get(i).cloned());
-                }
+                crate::visualiser::hover::handle_stage_hover_and_click(
+                    ctx,
+                    &painter,
+                    stage_rect,
+                    &stage_resp,
+                    &hit_rects,
+                    &stage.ids,
+                    vis,
+                    palette,
+                );
             }
             detail::finish(ctx);
             // Draw the controls on top of the graph (omitted during canvas capture so saved PNGs have zero UI).

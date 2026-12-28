@@ -7,7 +7,7 @@
 1. [VisualizeState](../../crates/feather-ui/src/visualiser/state.rs) holds the current comparison. [Stage modes](../../crates/feather-ui/src/visualiser/stage.rs) select length, weight or volume. A character's [view](../../crates/feather-ui/src/visualiser/view_kind.rs) determines the depicted subject and orientation. A stage layout determines how figures are arranged.
 2. [Measurements](../../crates/feather-ui/src/visualiser/measurements.rs) convert displayed units to centimeters. The protocol's `fpm/length.rs` defines the range from 0.01 mm to 150,000 km. [View calculations](../../crates/feather-ui/src/visualiser/views.rs) handle resized dimensions and weight. Figure scale changes measurements. Camera zoom changes the viewport.
 3. [Comparison](../../crates/feather-ui/src/visualiser/comparison.rs) resolves figures for the dialog and inline previews. Inspect the resolved size, URL and model tones before editing the renderer. Dialog resolution can use local settings and saved characters. Inline resolution uses the shared data and default settings.
-4. When adding [reference objects](../../crates/feather-ui/src/visualiser/references.rs), preserve existing IDs. Snapshots store those IDs, so changing one can reinterpret old messages.
+4. When adding [reference objects](../../crates/feather-ui/src/visualiser/references.rs), preserve existing IDs. Snapshots store those IDs, so changing one can reinterpret old messages. [Smart defaults](../../crates/feather-ui/src/visualiser/defaults.rs) select a single built-in reference object per length or weight bracket (and for phallic/foot views). Hovering any removable figure on the dialog stage shows a highlight and one-click remove badge via [hover.rs](../../crates/feather-ui/src/visualiser/hover.rs).
 
 ## Scale across views
 
@@ -25,14 +25,14 @@ The dialog prefers a linked image for a phallic figure. Without one it uses the 
 
 ## Zoom and capture
 
-[Zoom controls](../../crates/feather-ui/src/visualiser/zoom.rs) clamp the stage between 1× and 16× and constrain pan to keep the viewport covered. [Detail rendering](../../crates/feather-ui/src/visualiser/detail.rs) uses visible 512 px tiles for SVGs and model projections with a 48 MiB cache and one texel of internal edge padding. Preview geometry still drives picking and outlines. Enlarging a bitmap remains limited by its source pixels.
+[Zoom controls](../../crates/feather-ui/src/visualiser/zoom.rs) clamp the stage between 1× and 16× and store normalized camera pan (`[-1, 1]` per axis) so the viewport stays covered and keeps the same framing across dialog sizes and inline embeds. [Detail rendering](../../crates/feather-ui/src/visualiser/detail.rs) uses visible 512 px tiles for SVGs and model projections with a 48 MiB cache and one texel of internal edge padding. Preview geometry still drives picking and outlines. Enlarging a bitmap remains limited by its source pixels.
 
 For blur or seams, compare a vector, a model and a bitmap at the same zoom. Pan across a tile boundary, then check [capture](../../crates/feather-ui/src/visualiser/capture.rs) at that position. The regression test in `detail.rs` checks tile reuse during capture.
 
 ## Sharing and compatibility
 
-[Snapshot encoding](../../crates/feather-ui/src/visualiser/share.rs) uses `[i=fvis1://<base64url>]<summary>[/i]`. Export the active comparison and enabled images only. Keep the saved library local. For model-backed figures omit inactive image URLs and share resolved colors through the optional `rgb` field. Older snapshots without colors use defaults.
+[Snapshot encoding](../../crates/feather-ui/src/visualiser/share.rs) uses `[i=fvis1://<base64url>]<summary>[/i]`. Export the active comparison, optional camera zoom/pan (`z`, `p` when zoomed past 1×), and enabled images only. Keep the saved library local. For model-backed figures omit inactive image URLs and share resolved colors through the optional `rgb` field. Older snapshots without colors or camera fields use defaults.
 
-[Inline previews](../../crates/feather-ui/src/visualiser/embed.rs) use smaller projections and respect the conversation's embed policy. To debug a mismatch, compare the resolved dialog figure, exported snapshot, decoded figure and inline rendering in order.
+[Inline previews](../../crates/feather-ui/src/visualiser/embed.rs) use smaller projections, apply the shared camera zoom and pan, and respect the conversation's embed policy. To debug a mismatch, compare the resolved dialog figure, exported snapshot, decoded figure and inline rendering in order.
 
 Use [round-trip tests](../../crates/feather-ui/src/visualiser/share_tests.rs) for legacy payloads, micro and macro references, foot poses, model colors and private URLs. [Model tests](../../crates/feather-ui/src/visualiser/model/tests.rs) cover clipping and cache release. [BBCode tests](../../crates/feather-ui/src/bbcode/render/tests.rs) cover narrow previews, media permissions and capture recovery.

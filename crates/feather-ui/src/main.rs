@@ -8,6 +8,7 @@ mod app;
 mod audio;
 mod backup_modal;
 mod bbcode;
+mod syncing;
 use bbcode::render as bbcode_render;
 mod bbcode_select;
 mod cache;

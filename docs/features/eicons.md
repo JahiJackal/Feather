@@ -21,6 +21,8 @@ Select complete rendered eicons and use the selection context menu. [Mosaic pars
 
 Choosing a saved item in [Mosaics](../../crates/feather-ui/src/chat/eicon_picker/mosaics.rs) ignores the caret and selection. `append_mosaic` adds a newline if the buffer does not end in one, appends the complete code and moves the caret to the end. This also inserts a leading newline in an empty buffer.
 
+Use the Mosaics search bar to filter saved mosaics by their eicon names (whitespace-separated terms must all match; queries containing `[` match raw BBCode). When the search bar is empty, drag mosaic cards to reorder the saved list.
+
 ## Regression checks
 
 Use the [drag-selection test](../../crates/feather-ui/src/bbcode/render/mosaic_tests.rs) and [focus test](../../crates/feather-ui/src/chat/eicon_picker/focus_tests.rs). Scroll beyond the initial grid, change pins and search again. Check that results stay aligned with their names after an index refresh.

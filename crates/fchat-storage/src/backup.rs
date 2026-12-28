@@ -21,8 +21,9 @@ mod general;
 use general::*;
 mod horizon;
 mod import;
-mod log_restore;
 mod inventory;
+mod log_restore;
+pub mod sync_logs;
 #[cfg(test)]
 mod tests;
 

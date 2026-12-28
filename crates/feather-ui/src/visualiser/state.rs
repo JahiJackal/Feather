@@ -91,7 +91,7 @@ pub struct VisualizeState {
     pub selected: Option<ItemRef>,
     /// Stage zoom multiplier (`1.0` = fit all, up to `16.0`).
     pub stage_zoom: f32,
-    /// Stage pan offset in screen points when zoomed in (`stage_zoom > 1.0`).
+    /// Normalized stage pan offset in `[-1.0, 1.0]` per axis when zoomed in (`stage_zoom > 1.0`).
     pub stage_pan: egui::Vec2,
 }
 
@@ -326,6 +326,27 @@ impl VisualizeState {
         }
     }
 
+    pub(crate) fn remove_item(&mut self, item: &ItemRef) {
+        match item {
+            ItemRef::Input(idx) => {
+                self.remove_input(*idx);
+            }
+            ItemRef::SavedChar(name) => {
+                self.remove_saved_character(name);
+                if self.selected.as_ref() == Some(item) {
+                    self.selected = None;
+                }
+            }
+            ItemRef::Builtin(k) => {
+                self.selected_refs.remove(k);
+                if self.selected.as_ref() == Some(item) {
+                    self.selected = None;
+                }
+            }
+            ItemRef::Target => {}
+        }
+    }
+
     pub fn release_loaded_media(&mut self) {
         self.share_capture = ShareCapturePhase::Idle;
         self.remote_image_state = RemoteImageState::None;
@@ -433,5 +454,25 @@ mod tests {
         );
         vis.open_for("next".into(), 150., None, None, None, None);
         assert_eq!(vis.target_volume, VisualizeState::default().target_volume);
+    }
+
+    #[test]
+    fn remove_item_clears_builtin_saved_and_input_selection() {
+        let mut vis = VisualizeState::default();
+        vis.selected_refs.insert("avg_male");
+        vis.selected = Some(ItemRef::Builtin("avg_male"));
+        vis.remove_item(&ItemRef::Builtin("avg_male"));
+        assert!(!vis.selected_refs.contains("avg_male"));
+        assert_eq!(vis.selected, None);
+
+        vis.selected_saved_chars.insert("Alice".into());
+        vis.selected = Some(ItemRef::SavedChar("Alice".into()));
+        vis.remove_item(&ItemRef::SavedChar("Alice".into()));
+        assert!(!vis.selected_saved_chars.contains("Alice"));
+        assert_eq!(vis.selected, None);
+
+        vis.selected = Some(ItemRef::Target);
+        vis.remove_item(&ItemRef::Target);
+        assert_eq!(vis.selected, Some(ItemRef::Target));
     }
 }
