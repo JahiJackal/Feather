@@ -5,7 +5,8 @@ mod tests;
 mod ui;
 mod wire;
 
-use fchat_storage::LogStore;
+use fchat_storage::sync_pins::PinsSnapshot;
+use fchat_storage::{LogStore, SettingsStore};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -69,6 +70,7 @@ struct State {
     config: Config,
     device: Device,
     logs: LogStore,
+    settings: SettingsStore,
     nearby: BTreeMap<Uuid, Seen>,
     prompt: Option<Prompt>,
     status: BTreeMap<Uuid, String>,
@@ -76,12 +78,14 @@ struct State {
     progress: progress::Progress,
     retry: BTreeMap<Uuid, Instant>,
     changed: bool,
+    pending_pins: Option<PinsSnapshot>,
     error: Option<String>,
     last_prompt: Option<Instant>,
 }
 
 impl State {
     fn load(root: PathBuf, logs: LogStore) -> io::Result<Self> {
+        let settings = SettingsStore::new(&root);
         let file = root.join(".sync-devices.json");
         let config: Config = match std::fs::read(&file) {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
@@ -101,6 +105,7 @@ impl State {
             config,
             device,
             logs,
+            settings,
             nearby: BTreeMap::new(),
             prompt: None,
             status: BTreeMap::new(),
@@ -108,6 +113,7 @@ impl State {
             progress: Default::default(),
             retry: BTreeMap::new(),
             changed: false,
+            pending_pins: None,
             error: None,
             last_prompt: None,
         };
@@ -157,6 +163,7 @@ impl State {
 #[derive(Default)]
 pub(crate) struct SyncFrame {
     pub logs_changed: bool,
+    pub pins_updated: Option<PinsSnapshot>,
     pub activity: Option<String>,
 }
 
@@ -198,6 +205,7 @@ impl Sync {
         }
         SyncFrame {
             logs_changed: std::mem::take(&mut state.changed),
+            pins_updated: state.pending_pins.take(),
             activity: state.busy.and_then(|_| state.progress.activity()),
         }
     }
@@ -334,7 +342,7 @@ fn session(
             .key
     };
     let mut channel = Channel::open(stream, &hello, client, &key)?;
-    let (logs, path) = {
+    let (logs, settings, path) = {
         let mut state = shared.lock().unwrap();
         if !state.config.enabled {
             return Err(io::Error::other("Sync disabled"));
@@ -348,10 +356,20 @@ fn session(
                 }),
             )?
         }
-        (state.logs.clone(), state.checkpoint(id))
+        (
+            state.logs.clone(),
+            state.settings.clone(),
+            state.checkpoint(id),
+        )
     };
     ctx.request_repaint();
-    channel.exchange(client, &logs, &path, full || hello.pair, |event| {
+    channel.exchange(
+        client,
+        &logs,
+        &settings,
+        &path,
+        full || hello.pair,
+        |event| {
         let mut state = shared.lock().unwrap();
         if !state.config.enabled
             || state.logs.root_dir() != logs.root_dir()
@@ -389,10 +407,25 @@ fn finish(shared: &Shared, ctx: &egui::Context, id: Uuid, result: io::Result<Sum
         .retry
         .insert(id, Instant::now() + Duration::from_secs(delay));
     let message = match result {
-        Ok(Summary{sent,received,full,checked}) => {
-            let mode=if full{"Full check"}else{"Incremental"};
-            format!("Synced {} · {mode} · {checked} checked · {sent} sent, {received} received",chrono::Local::now().format("%H:%M"))
-        },
+        Ok(Summary {
+            sent,
+            received,
+            full,
+            checked,
+            pins_updated,
+        }) => {
+            let mode = if full { "Full check" } else { "Incremental" };
+            let pins_note = if let Some(pins) = pins_updated {
+                state.pending_pins = Some(pins);
+                " · pins updated"
+            } else {
+                ""
+            };
+            format!(
+                "Synced {} · {mode} · {checked} checked · {sent} sent, {received} received{pins_note}",
+                chrono::Local::now().format("%H:%M")
+            )
+        }
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
             "Sync interrupted · The other computer closed the connection. Check its sync status and retry.".into()
         }

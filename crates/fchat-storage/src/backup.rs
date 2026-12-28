@@ -24,6 +24,7 @@ mod import;
 mod inventory;
 mod log_restore;
 pub mod sync_logs;
+pub mod sync_pins;
 #[cfg(test)]
 mod tests;
 

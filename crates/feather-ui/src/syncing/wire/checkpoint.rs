@@ -3,6 +3,7 @@
 use super::*;
 use chrono::{DateTime, Months, Utc};
 use fchat_storage::sync_logs::Stamp;
+use fchat_storage::sync_pins::PinsSnapshot;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -12,6 +13,8 @@ struct Checkpoint {
     generation: Uuid,
     verified: DateTime<Utc>,
     files: BTreeMap<String, Stamp>,
+    #[serde(default)]
+    pins: Option<PinsSnapshot>,
 }
 
 impl Checkpoint {
@@ -29,6 +32,8 @@ pub(super) struct Plan {
     pub items: Vec<Conversation>,
     pub files: BTreeMap<String, Stamp>,
     pub checked: BTreeSet<String>,
+    pub pins_base: Option<PinsSnapshot>,
+    pub pins: Option<PinsSnapshot>,
     previous: Option<Checkpoint>,
     generation: Uuid,
 }
@@ -52,6 +57,16 @@ impl Plan {
         let peer: Option<Uuid> = channel.get()?;
         let baseline = baseline.filter(|c| Some(c.generation) == peer);
         let full = baseline.is_none();
+        let local_pins_hash = previous
+            .as_ref()
+            .and_then(|old| old.pins.as_ref())
+            .map(PinsSnapshot::hash);
+        channel.put(&local_pins_hash)?;
+        let peer_pins_hash: Option<[u8; 32]> = channel.get()?;
+        let pins_base = previous
+            .as_ref()
+            .and_then(|old| old.pins.clone())
+            .filter(|_| local_pins_hash.is_some() && local_pins_hash == peer_pins_hash);
         let inventory = inventory(logs)?;
         let files: BTreeMap<_, _> = inventory
             .iter()
@@ -107,6 +122,8 @@ impl Plan {
             full,
             items,
             files,
+            pins_base,
+            pins: None,
             previous,
             checked: BTreeSet::new(),
             generation,
@@ -115,10 +132,9 @@ impl Plan {
 
     pub fn commit(self, path: &Path, logs: &LogStore) -> io::Result<()> {
         if !self.full
-            && self
-                .previous
-                .as_ref()
-                .is_some_and(|p| p.generation == self.generation && p.files == self.files)
+            && self.previous.as_ref().is_some_and(|p| {
+                p.generation == self.generation && p.files == self.files && p.pins == self.pins
+            })
         {
             return Ok(());
         }
@@ -131,6 +147,7 @@ impl Plan {
                 self.previous.unwrap().verified
             },
             files: self.files,
+            pins: self.pins,
         };
         let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
         serde_json::to_writer(&mut temp, &checkpoint)?;
@@ -151,6 +168,7 @@ mod tests {
             generation: Uuid::new_v4(),
             verified,
             files: BTreeMap::new(),
+            pins: None,
         };
         assert!(!c.due("2028-02-29T14:59:59Z".parse().unwrap()));
         assert!(c.due("2028-02-29T15:00:00Z".parse().unwrap()));

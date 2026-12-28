@@ -8,6 +8,8 @@ use checkpoint::Plan;
 use std::path::Path;
 
 use fchat_storage::sync_logs::{inventory, Conversation, MAX_BYTES};
+use fchat_storage::sync_pins::{PinsSnapshot, MAX_PINS_BYTES};
+use fchat_storage::SettingsStore;
 use sha2::{Digest, Sha256};
 use spake2::{Ed25519Group, Identity, Password, Spake2};
 use std::io::{Read, Write};
@@ -17,6 +19,7 @@ pub(super) struct Summary {
     pub received: usize,
     pub full: bool,
     pub checked: usize,
+    pub pins_updated: Option<PinsSnapshot>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -118,8 +121,8 @@ impl Channel {
             noise: state.into_transport_mode().map_err(io::Error::other)?,
             buffer,
         };
-        channel.write(b"feather-incremental-1")?;
-        if channel.read()? != b"feather-incremental-1" {
+        channel.write(b"feather-incremental-2")?;
+        if channel.read()? != b"feather-incremental-2" {
             return Err(io::Error::other("Update Feather on both computers"));
         }
         Ok(channel)
@@ -144,6 +147,59 @@ impl Channel {
     }
     fn get<T: serde::de::DeserializeOwned>(&mut self) -> io::Result<T> {
         Ok(serde_json::from_slice(self.read()?)?)
+    }
+    fn put_blob(&mut self, data: &[u8]) -> io::Result<()> {
+        self.put(&data.len())?;
+        for chunk in data.chunks(60000) {
+            self.write(chunk)?;
+        }
+        Ok(())
+    }
+    fn get_blob(&mut self, max_bytes: usize) -> io::Result<Vec<u8>> {
+        let mut remaining: usize = self.get()?;
+        if remaining > max_bytes {
+            return Err(io::Error::other("Invalid transfer size"));
+        }
+        let mut data = Vec::with_capacity(remaining);
+        while remaining > 0 {
+            let chunk = self.read()?;
+            if chunk.is_empty() || chunk.len() > remaining {
+                return Err(io::Error::other("Interrupted transfer"));
+            }
+            data.extend_from_slice(chunk);
+            remaining -= chunk.len();
+        }
+        Ok(data)
+    }
+
+    fn sync_pins(
+        &mut self,
+        client: bool,
+        settings: &SettingsStore,
+        plan: &mut Plan,
+    ) -> io::Result<Option<PinsSnapshot>> {
+        let local = PinsSnapshot::read(settings)?;
+        let encoded = serde_json::to_vec(&local).map_err(io::Error::other)?;
+        if encoded.len() > MAX_PINS_BYTES {
+            return Err(io::Error::other("Synced pin data exceeds limit"));
+        }
+        let mut remote_bytes = Vec::new();
+        for sending in [client, !client] {
+            if sending {
+                self.put_blob(&encoded)?;
+            } else {
+                remote_bytes = self.get_blob(MAX_PINS_BYTES)?;
+            }
+        }
+        let remote: PinsSnapshot = serde_json::from_slice(&remote_bytes)?;
+        let merged = if client {
+            PinsSnapshot::merge(&local, &remote, plan.pins_base.as_ref())
+        } else {
+            PinsSnapshot::merge(&remote, &local, plan.pins_base.as_ref())
+        };
+        let changed = merged.apply(settings, &local)?;
+        plan.pins = Some(merged.clone());
+        Ok(changed.then_some(merged))
     }
 
     // Send only an appended suffix if the receiver's history is a prefix.
@@ -281,6 +337,7 @@ impl Channel {
         &mut self,
         client: bool,
         logs: &LogStore,
+        settings: &SettingsStore,
         path: &Path,
         force: bool,
         report: impl Fn(Update) -> io::Result<()>,
@@ -305,6 +362,8 @@ impl Channel {
                 received = self.pull(logs, &report, &mut skipped, &mut plan)?;
             }
         }
+        report(Update::Pins)?;
+        let pins_updated = self.sync_pins(client, settings, &mut plan)?;
         report(Update::Confirm)?;
         self.put(&skipped)?;
         if self.get::<bool>()? || skipped {
@@ -319,6 +378,7 @@ impl Channel {
             received,
             full,
             checked,
+            pins_updated,
         })
     }
 }

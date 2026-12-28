@@ -3,7 +3,7 @@ use fchat_protocol::{EIconIndex, EIconIndexBuilder};
 use std::fs;
 use std::io::{BufRead, BufReader, BufWriter, Write};
 
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 pub struct EiconCategory {
     pub name: String,

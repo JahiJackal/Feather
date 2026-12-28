@@ -19,6 +19,7 @@ pub(super) enum Update {
         total: usize,
     },
     Merge,
+    Pins,
     Confirm,
 }
 
@@ -76,6 +77,11 @@ impl Progress {
                 } else {
                     "Merging messages"
                 };
+            }
+            Update::Pins => {
+                self.stage = "Syncing pins";
+                self.index = 0;
+                self.bytes = None;
             }
             Update::Confirm => {
                 self.stage = "Confirming sync";

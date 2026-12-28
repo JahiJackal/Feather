@@ -343,3 +343,109 @@ fn incremental_restarts_repairs_deletions_and_checks_monthly() {
     a.lock().unwrap().trust(peer, None).unwrap();
     assert!(!path.exists());
 }
+
+#[test]
+#[cfg_attr(not(feature = "sync-socket-tests"), ignore = "requires local sockets")]
+fn syncs_pinned_conversations_eicons_mosaics_categories_and_characters() {
+    use fchat_storage::{CharacterSettings, EiconCategory, GeneralSettings, SettingsStore};
+
+    let left = tempfile::tempdir().unwrap();
+    let right = tempfile::tempdir().unwrap();
+    let left_store = SettingsStore::new(left.path());
+    let right_store = SettingsStore::new(right.path());
+
+    let mosaic_a = "[eicon]a1[/eicon][eicon]a2[/eicon]".to_string();
+    let mosaic_b = "[eicon]b1[/eicon][eicon]b2[/eicon]".to_string();
+
+    let mut left_gen = GeneralSettings::default();
+    left_gen.font_size = 18.0;
+    left_gen.pinned_characters = vec!["Alice".into()];
+    left_gen.pinned_eicons = vec!["wave".into()];
+    left_gen.eicon_mosaics = vec![mosaic_a.clone()];
+    left_gen.eicon_categories = vec![EiconCategory {
+        name: "Fun".into(),
+        eicons: vec!["wave".into()],
+        mosaics: [mosaic_a.clone()].into(),
+    }];
+    left_store.save_general(&left_gen).unwrap();
+
+    let mut left_alice = CharacterSettings::default();
+    left_alice.highlight_words = vec!["local-only".into()];
+    left_alice.pinned_channels = vec!["Frontpage".into()];
+    left_alice.pinned_private = vec!["Bob".into()];
+    left_alice.favorite_eicons = vec!["cat".into()];
+    left_store.save_character("Alice", &left_alice);
+
+    let mut right_gen = GeneralSettings::default();
+    right_gen.font_size = 12.0;
+    right_gen.pinned_characters = vec!["Bob".into()];
+    right_gen.pinned_eicons = vec!["heart".into()];
+    right_gen.eicon_mosaics = vec![mosaic_b.clone()];
+    right_gen.eicon_categories = vec![EiconCategory {
+        name: "Fun".into(),
+        eicons: vec!["heart".into()],
+        mosaics: [mosaic_b.clone()].into(),
+    }];
+    right_store.save_general(&right_gen).unwrap();
+
+    let mut right_alice = CharacterSettings::default();
+    right_alice.pinned_channels = vec!["Lounge".into()];
+    right_alice.pinned_private = vec!["Carol".into()];
+    right_alice.favorite_eicons = vec!["dog".into()];
+    right_store.save_character("Alice", &right_alice);
+
+    let a = load(&left);
+    let b = load(&right);
+    run(&a, &b, false);
+
+    // Live UI pending_pins must be populated on both sides.
+    assert!(a.lock().unwrap().pending_pins.is_some());
+    assert!(b.lock().unwrap().pending_pins.is_some());
+
+    // Both sides merged all pins while keeping unrelated local settings intact.
+    let lg = left_store.load_general();
+    let rg = right_store.load_general();
+    assert_eq!(lg.font_size, 18.0);
+    assert_eq!(rg.font_size, 12.0);
+    assert_eq!(lg.pinned_characters, ["Alice", "Bob"]);
+    assert_eq!(rg.pinned_characters, ["Alice", "Bob"]);
+    assert_eq!(lg.pinned_eicons, ["wave", "heart"]);
+    assert_eq!(rg.pinned_eicons, ["wave", "heart"]);
+    assert_eq!(lg.eicon_mosaics, [mosaic_a.clone(), mosaic_b.clone()]);
+    assert_eq!(rg.eicon_mosaics, [mosaic_a.clone(), mosaic_b.clone()]);
+    assert_eq!(lg.eicon_categories.len(), 1);
+    assert_eq!(lg.eicon_categories[0].eicons, ["wave", "heart"]);
+    assert_eq!(lg.eicon_categories[0].mosaics.len(), 2);
+    assert_eq!(lg.eicon_categories, rg.eicon_categories);
+
+    let la = left_store.load_character("Alice");
+    let ra = right_store.load_character("Alice");
+    assert_eq!(la.highlight_words, ["local-only"]);
+    assert_eq!(la.pinned_channels, ["Frontpage", "Lounge"]);
+    assert_eq!(ra.pinned_channels, ["Frontpage", "Lounge"]);
+    assert_eq!(la.pinned_private, ["Bob", "Carol"]);
+    assert_eq!(ra.pinned_private, ["Bob", "Carol"]);
+    assert_eq!(la.favorite_eicons, ["cat", "dog"]);
+    assert_eq!(ra.favorite_eicons, ["cat", "dog"]);
+
+    // Unpin on left and verify deletion propagates cleanly even during a Full sync.
+    let mut lg2 = left_store.load_general();
+    lg2.pinned_characters.retain(|c| c != "Bob");
+    lg2.eicon_mosaics.retain(|m| m != &mosaic_b);
+    lg2.eicon_categories[0].mosaics.remove(&mosaic_b);
+    left_store.save_general(&lg2).unwrap();
+
+    let mut la2 = left_store.load_character("Alice");
+    la2.pinned_private.retain(|p| p != "Carol");
+    left_store.save_character("Alice", &la2);
+
+    let status = run_mode(&a, &b, false, true);
+    assert!(status.starts_with("Synced"), "{status}");
+    assert_eq!(right_store.load_general().pinned_characters, ["Alice"]);
+    assert_eq!(right_store.load_general().eicon_mosaics, [mosaic_a.clone()]);
+    assert_eq!(
+        right_store.load_general().eicon_categories[0].mosaics,
+        [mosaic_a].into()
+    );
+    assert_eq!(right_store.load_character("Alice").pinned_private, ["Bob"]);
+}

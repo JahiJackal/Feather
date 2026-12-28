@@ -126,6 +126,36 @@ impl FeatherApp {
         }
     }
 
+    pub(super) fn apply_synced_pins(&mut self, pins: &fchat_storage::sync_pins::PinsSnapshot) {
+        if self.general.pinned_characters != pins.pinned_characters
+            || self.general.pinned_eicons != pins.pinned_eicons
+            || self.general.eicon_mosaics != pins.eicon_mosaics
+            || self.general.eicon_categories != pins.eicon_categories
+        {
+            self.general.pinned_characters = pins.pinned_characters.clone();
+            self.general.pinned_eicons = pins.pinned_eicons.clone();
+            self.general.eicon_mosaics = pins.eicon_mosaics.clone();
+            self.general.eicon_categories = pins.eicon_categories.clone();
+        }
+        for tab in &mut self.tabs {
+            if let TabMode::Connected(sess) = &mut tab.mode {
+                let updated = pins.for_character(&sess.own_character);
+                if sess.char_settings.pinned_channels != updated.pinned_channels
+                    || sess.char_settings.pinned_private != updated.pinned_private
+                    || sess.char_settings.favorite_eicons != updated.favorite_eicons
+                {
+                    sess.char_settings.pinned_channels = updated.pinned_channels.clone();
+                    sess.char_settings.pinned_private = updated.pinned_private.clone();
+                    sess.char_settings.favorite_eicons = updated.favorite_eicons.clone();
+                    for partner in &updated.pinned_private {
+                        sess.ensure_private_conversation(partner);
+                    }
+                    sess.save_char_settings();
+                }
+            }
+        }
+    }
+
     fn reset_tab_focus(&mut self) {
         self.feed_cache = Default::default();
         self.ime_preedit_active = false;

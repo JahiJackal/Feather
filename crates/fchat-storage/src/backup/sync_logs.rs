@@ -18,7 +18,7 @@ pub struct Conversation {
 
 pub const MAX_BYTES: usize = 256 * 1024 * 1024;
 
-fn valid(s: &str) -> bool {
+pub(super) fn valid(s: &str) -> bool {
     let base = s.split('.').next().unwrap().trim().to_ascii_uppercase();
     !s.is_empty()
         && s.len() <= 255
@@ -37,7 +37,7 @@ fn valid(s: &str) -> bool {
         )
 }
 
-fn check(path: &Path, dir: bool) -> io::Result<()> {
+pub(super) fn check(path: &Path, dir: bool) -> io::Result<()> {
     match path.symlink_metadata() {
         Ok(m) if (dir && m.is_dir()) || (!dir && m.is_file()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
