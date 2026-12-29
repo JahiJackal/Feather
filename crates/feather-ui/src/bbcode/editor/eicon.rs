@@ -13,6 +13,7 @@ pub fn open(modals: &mut ModalStates) {
     modals.return_to_modal = (modals.active != ActiveModal::None).then_some(modals.active);
     modals.active = ActiveModal::EIconPicker;
     modals.eicon_focus_pending = true;
+    modals.eicon_scroll_reset_pending = true;
     modals.eicon_mosaics_tab = false;
     modals.eicon_categories = Default::default();
 }

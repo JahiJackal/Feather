@@ -54,6 +54,7 @@ impl FeatherApp {
                         ) {
                             CharSelectAction::Connect(name) => connect_char = Some(name),
                             CharSelectAction::OpenLogs => {
+                                self.modals.log_viewer.open_general(None);
                                 self.modals.active = ActiveModal::LogViewer;
                             }
                             CharSelectAction::None => {}

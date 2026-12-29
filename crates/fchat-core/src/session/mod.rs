@@ -5,6 +5,7 @@ mod history;
 mod incoming;
 mod logging;
 mod outgoing;
+mod sync;
 mod tick;
 mod ws;
 

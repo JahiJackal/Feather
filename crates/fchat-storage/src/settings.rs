@@ -1,3 +1,4 @@
+pub(crate) mod persistence;
 mod uploader;
 pub use uploader::{ImageUploaderSettings, ShareXUploaderConfig};
 mod matching;
@@ -192,7 +193,7 @@ impl TriState {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct SavedSearch {
     pub kinks: Vec<(u64, String)>,
@@ -760,6 +761,9 @@ pub struct CharacterSettings {
     /// Most frequently sent first, most recently sent first for ties.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub eicon_usage: Vec<(String, u64)>,
+    /// Counters already included in eicon_usage, by sync device and folded eicon name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub eicon_usage_sources: BTreeMap<String, BTreeMap<String, u64>>,
     pub highlight_words: Vec<String>,
     pub highlight_users: Vec<String>,
 }
@@ -778,44 +782,6 @@ impl SettingsStore {
 
     pub fn data_dir(&self) -> &Path {
         &self.data_dir
-    }
-
-    pub fn load_general(&self) -> GeneralSettings {
-        let path = self.data_dir.join("general_settings.json");
-        fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
-    }
-
-    pub fn save_general(&self, settings: &GeneralSettings) -> std::io::Result<()> {
-        fs::create_dir_all(&self.data_dir)?;
-        let json = serde_json::to_vec_pretty(settings).map_err(std::io::Error::other)?;
-        fs::write(self.data_dir.join("general_settings.json"), json)
-    }
-
-    fn char_settings_path(&self, character: &str) -> PathBuf {
-        self.data_dir
-            .join(safe_path_component(character))
-            .join("character_settings.json")
-    }
-
-    pub fn load_character(&self, character: &str) -> CharacterSettings {
-        let path = self.char_settings_path(character);
-        fs::read_to_string(&path)
-            .ok()
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default()
-    }
-
-    pub fn save_character(&self, character: &str, settings: &CharacterSettings) {
-        let path = self.char_settings_path(character);
-        if let Some(parent) = path.parent() {
-            let _ = fs::create_dir_all(parent);
-        }
-        if let Ok(json) = serde_json::to_string_pretty(settings) {
-            let _ = fs::write(path, json);
-        }
     }
 
     /// Store password persistently.

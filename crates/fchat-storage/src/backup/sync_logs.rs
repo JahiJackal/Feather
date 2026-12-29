@@ -108,7 +108,11 @@ pub fn inventory(store: &LogStore) -> io::Result<BTreeMap<String, (Conversation,
                 key: key.into(),
                 name: String::new(),
             };
-            result.insert(item.id(), (item, stamp(m)?));
+            if result.insert(item.id(), (item, stamp(m)?)).is_some() {
+                return Err(io::Error::other(
+                    "Duplicate character log paths differing only in case",
+                ));
+            }
         }
     }
     Ok(result)
@@ -119,7 +123,7 @@ impl Conversation {
         format!(
             "{:x}",
             Sha256::new()
-                .chain_update(&self.character)
+                .chain_update(self.character.to_ascii_lowercase())
                 .chain_update([0])
                 .chain_update(&self.key)
                 .finalize()
@@ -175,7 +179,7 @@ impl Conversation {
         {
             return Err(io::Error::other("Invalid sync conversation"));
         }
-        let parent = store.root_dir().join(&self.character);
+        let parent = crate::character_dir(store.root_dir(), &self.character);
         check(&parent, true)?;
         let dir = parent.join("logs");
         check(&dir, true)?;

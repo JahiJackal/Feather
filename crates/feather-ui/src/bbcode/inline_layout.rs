@@ -13,6 +13,9 @@ use egui::text::{LayoutJob, TextFormat};
 use egui::{Align, Color32, FontId, Sense, Stroke, Ui};
 use fchat_bbcode::{BBCodeNode, BBCodeParser};
 
+/// Relative font scale for `[sub]` and `[sup]` text (+15% from the original `0.62` scale).
+const SCRIPT_SCALE: f32 = 0.713;
+
 #[derive(Debug, Clone, Copy)]
 pub struct TextStyleState {
     pub tags: StyleTags,
@@ -93,13 +96,13 @@ pub fn flatten_inline_items<'a>(
             BBCodeNode::Sub(c) => {
                 let mut s = style;
                 s.tags.sub = true;
-                s.scale *= 0.62;
+                s.scale *= SCRIPT_SCALE;
                 flatten_inline_items(c, s, out);
             }
             BBCodeNode::Sup(c) => {
                 let mut s = style;
                 s.tags.sup = true;
-                s.scale *= 0.62;
+                s.scale *= SCRIPT_SCALE;
                 flatten_inline_items(c, s, out);
             }
             BBCodeNode::Small(c) => {

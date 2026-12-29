@@ -31,7 +31,18 @@ pub(crate) fn tab(ui: &mut egui::Ui) {
             s.retry.clear();
         }
     }
-    ui.label("Nearby computers can see this computer’s name. Paired devices automatically merge chat logs, pins, sidebar folders & order, ads, status pins, vanished/hidden users, prefixes, highlights, conversation overrides, custom themes, saved Visualiser characters, dictionary, eicon usage, saved searches and drafts for all characters in both directions. Only pair computers you trust.");
+    ui.label("Sync this device with another computer running Feather. All your conversations and important settings stay shared between paired machines. Only pair devices you trust.");
+    ui.collapsing(
+        egui::RichText::new("What gets synced?").small().weak(),
+        |ui| {
+            ui.small(
+                "Shared both ways for all characters: chat logs, unsent drafts (when saving is enabled on both computers), pinned conversations, sidebar folders & ordering, pinned/favorite eicons, eicon usage, mosaics & categories, pinned characters, status pins & history, saved ads, vanished/hidden users, character prefixes, highlights, per-conversation overrides, custom themes, saved Visualiser characters, custom dictionary, and saved searches.",
+            );
+            ui.small(
+                "Stays local: passwords, login state, uploader keys, file paths, and per-device display/audio preferences.",
+            );
+        },
+    );
     if let Some(error) = &s.error {
         ui.colored_label(ui.visuals().error_fg_color, error);
     }
@@ -138,7 +149,7 @@ pub(super) fn prompt(ctx: &egui::Context, palette: &crate::theme::ThemePalette, 
         |ui| {
             ui.heading(&p.peer.name);
             ui.label(
-                "Pairing shares all characters’ chat logs, pins, organization, ads, themes, dictionary and drafts both ways, including future changes.",
+                "Pairing shares your conversations and important settings both ways, including future changes.",
             );
             ui.add_space(8.);
             if client {

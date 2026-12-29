@@ -8,7 +8,7 @@
 
 | Relative path | Root | Contents |
 | --- | --- | --- |
-| `.sync-<device UUID>.json` | Settings | Per-peer sync checkpoint with the local log root, shared generation, last successful full check, per-conversation size and modification time keyed by hashed identifiers, and the last-synced user data snapshot baseline. Excluded from backup exports. |
+| `.sync-<device UUID>.json` | Settings | Per-peer sync checkpoint with the local log root, shared generation, last successful full check, per-conversation size and modification time keyed by hashed identifiers, and a settings baseline. For draft comparison, each chat and ad buffer has a separate SHA-256 fingerprint. The next successful sync replaces older checkpoints containing draft text. Excluded from backup exports. |
 | `general_settings.json` | Settings | Shared preferences including custom themes |
 | `.sync-devices.json` | Settings | Private local installation ID, discovery preference and device pairing keys. Keep out of archives and other installations. See [Syncing](../features/syncing.md). |
 | `<character>/character_settings.json` | Settings | Character preferences, conversation overrides and ordering |
@@ -17,7 +17,7 @@
 
 Use [SettingsStore](../../crates/fchat-storage/src/settings.rs) and [LogStore](../../crates/fchat-storage/src/logs.rs) for paths. Preserve the distinction between logical keys and filesystem names. PM keys use the lowercased partner, the console uses `_`, and [channel_conv_key](../../crates/fchat-protocol/src/lib.rs) prefixes a cleaned, lowercased ID with `#`. A room title can change independently of its key.
 
-The optional `eicon_usage` list in `character_settings.json` stores name and count pairs ordered by descending frequency, then most recent use. It defaults to empty. Native backups restore it with eicons. Horizon’s recent picker list remains separate.
+The optional `eicon_usage` list in `character_settings.json` stores name and count pairs ordered by descending frequency, then most recent use. It defaults to empty. The optional `eicon_usage_sources` map records counts already included in that list by installation ID and lowercase eicon name. The reserved `legacy` entry represents uses from a shared older checkpoint. Native backups restore both fields with eicons. Horizon’s recent picker list remains separate.
 
 The optional `eicon_categories` array in `general_settings.json` defaults to empty. Each [picker category](../features/eicons.md#pin-to-categories) stores a name, an ordered `eicons` list and a `mosaics` array of saved BBCode strings. Mosaic membership survives changes in the order of `eicon_mosaics`.
 

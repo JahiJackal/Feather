@@ -27,9 +27,12 @@ def groups(paths):
         if path.startswith((UI + "instance/", UI + "instance.rs")) or path == UI + "windows_setup/uninstall.rs":
             selected.add(INSTANCE)
         if path.startswith((UI + "syncing/", STORAGE + "logs/", STORAGE + "backup/sync_logs/",
+                            STORAGE + "backup/sync_pins/", STORAGE + "settings/",
                             STORAGE + "backup/horizon/", STORAGE + "backup/log_restore/")) or path in {
             UI + "app.rs", UI + "backup_modal.rs", "crates/fchat-storage/Cargo.toml",
+            UI + "app/tabs.rs", "crates/fchat-core/src/session/sync.rs",
             STORAGE + "lib.rs", STORAGE + "logs.rs", STORAGE + "backup.rs",
+            STORAGE + "settings.rs", STORAGE + "drafts.rs",
             STORAGE + "backup/sync_logs.rs", STORAGE + "backup/log_restore.rs",
             STORAGE + "backup/horizon.rs", UI + "syncing.rs",
         }:

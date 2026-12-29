@@ -3,7 +3,7 @@
 use super::*;
 use chrono::{DateTime, Months, Utc};
 use fchat_storage::sync_logs::Stamp;
-use fchat_storage::sync_pins::PinsSnapshot;
+use fchat_storage::sync_pins::SyncBaseline;
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -14,6 +14,9 @@ struct Checkpoint {
     verified: DateTime<Utc>,
     files: BTreeMap<String, Stamp>,
     #[serde(default)]
+    baseline: Option<SyncBaseline>,
+    // Pre-release peers kept a complete snapshot here, including draft text.
+    #[serde(default, skip_serializing)]
     pins: Option<PinsSnapshot>,
 }
 
@@ -32,8 +35,8 @@ pub(super) struct Plan {
     pub items: Vec<Conversation>,
     pub files: BTreeMap<String, Stamp>,
     pub checked: BTreeSet<String>,
-    pub pins_base: Option<PinsSnapshot>,
-    pub pins: Option<PinsSnapshot>,
+    pub pins_base: Option<SyncBaseline>,
+    pub pins: Option<SyncBaseline>,
     previous: Option<Checkpoint>,
     generation: Uuid,
 }
@@ -46,9 +49,14 @@ impl Plan {
         path: &Path,
         force: bool,
     ) -> io::Result<Self> {
-        let previous = std::fs::read(path)
+        let mut previous = std::fs::read(path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Checkpoint>(&bytes).ok());
+        let pins_base = previous.as_mut().and_then(|old| {
+            old.baseline
+                .clone()
+                .or_else(|| old.pins.take().map(SyncBaseline::from))
+        });
         let now = Utc::now();
         let baseline = previous
             .as_ref()
@@ -57,16 +65,6 @@ impl Plan {
         let peer: Option<Uuid> = channel.get()?;
         let baseline = baseline.filter(|c| Some(c.generation) == peer);
         let full = baseline.is_none();
-        let local_pins_hash = previous
-            .as_ref()
-            .and_then(|old| old.pins.as_ref())
-            .map(PinsSnapshot::hash);
-        channel.put(&local_pins_hash)?;
-        let peer_pins_hash: Option<[u8; 32]> = channel.get()?;
-        let pins_base = previous
-            .as_ref()
-            .and_then(|old| old.pins.clone())
-            .filter(|_| local_pins_hash.is_some() && local_pins_hash == peer_pins_hash);
         let inventory = inventory(logs)?;
         let files: BTreeMap<_, _> = inventory
             .iter()
@@ -133,7 +131,7 @@ impl Plan {
     pub fn commit(self, path: &Path, logs: &LogStore) -> io::Result<()> {
         if !self.full
             && self.previous.as_ref().is_some_and(|p| {
-                p.generation == self.generation && p.files == self.files && p.pins == self.pins
+                p.generation == self.generation && p.files == self.files && p.baseline == self.pins
             })
         {
             return Ok(());
@@ -147,7 +145,8 @@ impl Plan {
                 self.previous.unwrap().verified
             },
             files: self.files,
-            pins: self.pins,
+            baseline: self.pins,
+            pins: None,
         };
         let mut temp = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
         serde_json::to_writer(&mut temp, &checkpoint)?;
@@ -168,6 +167,7 @@ mod tests {
             generation: Uuid::new_v4(),
             verified,
             files: BTreeMap::new(),
+            baseline: None,
             pins: None,
         };
         assert!(!c.due("2028-02-29T14:59:59Z".parse().unwrap()));

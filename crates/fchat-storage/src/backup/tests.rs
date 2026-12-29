@@ -235,6 +235,7 @@ fn test_export_and_reimport_roundtrip_and_auto_backup_pruning() {
     cs.pinned_channels = vec!["Frontpage".into()];
     cs.favorite_eicons = vec!["party".into()];
     cs.eicon_usage = vec![("party".into(), 7)];
+    cs.eicon_usage_sources = [("device".into(), [("party".into(), 7)].into())].into();
     src_settings.save_character("Nova", &cs);
 
     src_logs
@@ -316,6 +317,7 @@ fn test_export_and_reimport_roundtrip_and_auto_backup_pruning() {
     assert_eq!(restored_cs.pinned_channels, vec!["Frontpage"]);
     assert_eq!(restored_cs.favorite_eicons, vec!["party"]);
     assert_eq!(restored_cs.eicon_usage, cs.eicon_usage);
+    assert_eq!(restored_cs.eicon_usage_sources, cs.eicon_usage_sources);
 
     // Test auto-backup creation + retention pruning (max_backups_to_keep = 2)
     std::fs::create_dir_all(&backups_dir).unwrap();

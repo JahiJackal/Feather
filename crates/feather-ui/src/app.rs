@@ -239,7 +239,7 @@ impl eframe::App for FeatherApp {
         if sync.logs_changed {
             self.invalidate_log_views();
         }
-        if let Some(pins) = sync.pins_updated {
+        for pins in sync.pins_updated {
             self.apply_synced_pins(&pins);
         }
         self.finish_frame(ctx);

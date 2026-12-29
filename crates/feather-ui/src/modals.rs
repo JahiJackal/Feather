@@ -164,7 +164,7 @@ pub fn render_modals(
             );
         }
         ActiveModal::LogViewer => {
-            crate::log_viewer_modal::show_log_viewer_modal(
+            crate::log_viewer::show_log_viewer_modal(
                 ctx,
                 modals,
                 session.as_deref(),

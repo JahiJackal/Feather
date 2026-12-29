@@ -55,6 +55,42 @@ impl ChatSession {
         }
     }
 
+    /// Follow remote edits and removals only while the composer still matches
+    /// the last local save. Chat and ad inputs can be edited independently.
+    pub fn refresh_synced_drafts(&mut self) {
+        let Some(previous) = &self.drafts.data else {
+            return;
+        };
+        let store = &self.settings_store;
+        if !store
+            .try_load_general()
+            .is_ok_and(|general| general.save_drafts)
+        {
+            return;
+        }
+        let next = match store.load_drafts(&self.own_character) {
+            Ok(next) => next,
+            Err(err) => {
+                tracing::warn!("Cannot refresh synced drafts: {err}");
+                return;
+            }
+        };
+        for conv in std::iter::once(&mut self.console)
+            .chain(&mut self.private_convs)
+            .chain(&mut self.channel_convs)
+        {
+            let (old_chat, old_ad) = previous.input(&conv.key);
+            let (chat, ad) = next.input(&conv.key);
+            if conv.entered_chat == old_chat {
+                chat.clone_into(&mut conv.entered_chat);
+            }
+            if conv.entered_ad == old_ad {
+                ad.clone_into(&mut conv.entered_ad);
+            }
+        }
+        self.drafts.data = Some(next);
+    }
+
     pub(super) fn autosave_drafts(&mut self) {
         if self
             .drafts

@@ -24,7 +24,7 @@ mod guestbook_tab;
 mod hover_card;
 mod icons;
 mod instance;
-mod log_viewer_modal;
+mod log_viewer;
 mod login_view;
 mod media;
 mod media_ui;

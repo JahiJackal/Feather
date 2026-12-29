@@ -258,9 +258,9 @@ impl ChatView<'_> {
                         )
                         .clicked()
                         {
-                            modals.log_char = sess.own_character.clone();
-                            modals.log_conv_key = sess.selected_key.clone();
-                            modals.log_loaded_key.clear();
+                            modals
+                                .log_viewer
+                                .open_for(sess.own_character.clone(), sess.selected_key.clone());
                             modals.active = ActiveModal::LogViewer;
                         }
                     });

@@ -1,8 +1,6 @@
 use super::*;
 use crate::drafts::{Drafts, SyncDraft};
-use crate::{
-    ChannelAdSettings, GeneralSettings, SavedVisualiserCharacter, ThemeKind, TriState,
-};
+use crate::{ChannelAdSettings, GeneralSettings, SavedVisualiserCharacter, ThemeKind, TriState};
 
 #[test]
 fn first_sync_unions_all_pins_without_losing_data() {
@@ -395,4 +393,74 @@ fn apply_preserves_unrelated_settings_and_active_custom_theme_index() {
     let loaded_drafts = store.load_drafts("Alice").unwrap().to_sync_map();
     assert!(!loaded_drafts.contains_key("bob"));
     assert_eq!(loaded_drafts["carol"].message, "from peer");
+}
+
+#[test]
+fn folder_moves_choose_one_destination_including_ungrouped() {
+    fn groups(folder: Option<&str>, item: &str) -> Vec<ChannelGroup> {
+        ["old", "other", "mine"]
+            .into_iter()
+            .map(|id| ChannelGroup {
+                id: id.into(),
+                name: id.into(),
+                collapsed: false,
+                channels: if folder == Some(id) {
+                    vec![item.into()]
+                } else {
+                    vec![]
+                },
+            })
+            .collect()
+    }
+    for item in ["#Frontpage", "Bob"] {
+        let base = groups(Some("old"), item);
+        let mine = groups(Some("mine"), item);
+        let other = groups(Some("other"), &item.to_ascii_lowercase());
+        let none = groups(None, item);
+        assert_eq!(merge_channel_groups(&mine, &other, &base), mine);
+        assert_eq!(merge_channel_groups(&mine, &other, &[]), mine);
+        assert_eq!(merge_channel_groups(&base, &other, &base), other);
+        assert_eq!(merge_channel_groups(&none, &other, &base), none);
+        let mut duplicate = base.clone();
+        duplicate[1].channels.push(item.to_ascii_lowercase());
+        assert_eq!(merge_channel_groups(&duplicate, &duplicate, &[]), base);
+    }
+}
+
+#[test]
+fn old_usage_baseline_and_late_ui_increments_are_counted_once() {
+    let mut old = CharacterPins::default();
+    old.eicon_usage = vec![("wave".into(), 5)];
+    let mut one = old.clone();
+    one.eicon_usage[0].1 += 1;
+    let mut two = one.clone();
+    assert_eq!(
+        CharacterPins::merge_settings(&one, &two, &old).eicon_usage[0].1,
+        7
+    );
+    let before = one.clone();
+    usage::attribute(&mut one, Some(&old), "one");
+    usage::attribute(&mut two, Some(&old), "two");
+    let result = CharacterPins::merge_settings(&one, &two, &old);
+    assert_eq!(result.eicon_usage[0].1, 7);
+    let retry = CharacterPins::merge_settings(&result, &two, &old);
+    assert_eq!(retry, result);
+    let mut live = before.clone();
+    live.eicon_usage[0].1 += 1;
+    let mut merged = CharacterPins::merge_settings(&live, &result, &before);
+    assert_eq!(merged.eicon_usage[0].1, 8);
+    usage::attribute(&mut merged, Some(&result), "one");
+    assert_eq!(merged.eicon_usage_sources["one"]["wave"], 2);
+}
+
+#[test]
+fn restored_counters_with_distinct_origins_outweigh_a_stale_pair_checkpoint() {
+    let mut left = CharacterPins::default();
+    left.eicon_usage.push(("wave".into(), 3));
+    let mut right = left.clone();
+    usage::attribute(&mut left, None, "one");
+    usage::attribute(&mut right, None, "two");
+    let merged = CharacterPins::merge_settings(&left, &right, &left);
+    assert_eq!(merged.eicon_usage[0].1, 6);
+    assert_eq!(merged, CharacterPins::merge_settings(&right, &left, &left));
 }

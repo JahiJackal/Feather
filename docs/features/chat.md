@@ -39,6 +39,12 @@ PMs and channels open with the latest 100 local log records. Scroll within 160 p
 
 [Session history](../../crates/fchat-core/src/session/history.rs) tracks a separate [binary log cursor](../../crates/fchat-storage/src/logs/backlog.rs) for Chat, Ads and Both. Appending live messages leaves earlier byte offsets intact. The feed starts a new sender group at each page boundary so the old first group remains a stable scroll anchor.
 
+## Browse logs
+
+Opening **Logs** from the tab bar prefers the previous selection, then the active character and then the first available history. The chat header opens that specific conversation even when empty. The character switcher appears whenever another character has logs.
+
+The [Log Viewer](../../crates/feather-ui/src/log_viewer/mod.rs) searches the selected history and starts at the newest 200 matches. Copy includes all matches. Loading older messages preserves the current reading position. [Row measurements](../../crates/feather-ui/src/log_viewer/layout.rs) let the viewer skip offscreen BBCode and avatar work even after **Load all**. [Viewer tests](../../crates/feather-ui/src/log_viewer/tests.rs) exercise this with a long history.
+
 ## Regression checks
 
 - Scroll past 500 messages, receive a live message and return to the bottom. Scroll back again and check for gaps or duplicates. Repeat with a channel where an entire page contains only ads.

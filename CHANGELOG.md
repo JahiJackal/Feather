@@ -4,6 +4,46 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.14.2] - 2026-12-28
+
+### Redesigned Log Viewer
+
+Replaced the old dropdown-based log dialog with a focused two-pane **Logs** viewer built for browsing long histories quickly.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.14.2/assets/changelog/v0.14.2/log-viewer.png" width="740" alt="Two-pane Logs viewer showing Rowan's character card with Switch character, All, DMs and Rooms filter tabs, Robin's chat history with date dividers, date navigation, and message search">
+
+- **Sidebar browser** — Shows the active character card with logged conversation count and a searchable **Switch character** popup whenever another character has logs. Filter conversations by name with an inline clear button or narrow them using the **All / DMs / Rooms** pills with counts, plus a direct **Manage Data & Backups** shortcut in the footer.
+- **Newest-first virtualized feed** — Opens at the latest 200 matching messages and automatically loads 200 older messages as you scroll upward (along with **Load older** and **Load all** controls and a **Newest ↓** jump button when scrolled up). Reading position stays anchored across page loads, and row height tracking skips offscreen BBCode and avatar work even after **Load all**.
+- **Focused conversation header** — Displays clickable partner avatars, message/match and day counts, newest-first **‹ / Date / ›** navigation, and one-click **Copy** for all matching messages. Opening **Logs** from the tab bar remembers your previous selection (falling back to the active character), while chat header buttons open that specific conversation even before any messages are logged.
+
+### Sync settings, organization and drafts across computers
+
+Local network sync now shares curated user data alongside chat logs in both directions across all characters.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.14.2/assets/changelog/v0.14.2/sync-data.png" width="660" alt="Manage Data Syncing tab with What gets synced expanded, showing Laptop with data updated and Studio with a separate draft conflict notice">
+
+- **Pins, folders and eicons** — Syncs pinned channels and private conversations, sidebar folders and custom ordering, pinned characters, global and per-character pinned/favorite eicons, per-device eicon usage counts (counted once per installation even across multi-device sync chains), saved mosaics, and eicon categories.
+- **Preferences and libraries** — Syncs status pins and history, saved ads, vanished/hidden users, character prefixes, highlight words and users, disallowed tags, per-conversation overrides, channel display modes, custom themes (preserving the active custom theme by name), saved Visualiser characters, custom spellcheck dictionary, and saved searches. Connected tabs refresh sidebar ordering, pins, and channel modes immediately without reconnecting. Passwords, login state, uploader keys, file paths, and per-device display/audio preferences stay local.
+- **Unsent chat and ad drafts** — Synced independently per chat and ad input when draft saving is enabled on both computers. Unsaved typing takes priority, cleared drafts are not stored in peer checkpoints, and conflicting offline edits on both computers are kept separately with a notice in **Manage Data → Syncing** until you clear one copy.
+- **Manage Data → Syncing** adds an expandable **What gets synced?** summary, a **Syncing pins & data** progress stage, and status notes for updated data and draft conflicts. See the [syncing guide](https://github.com/JahiJackal/Feather/blob/v0.14.2/docs/features/syncing.md) for merge and conflict details.
+
+### Changed
+
+- **Larger `[sub]` and `[sup]` text** — Increased subscript and superscript font scale by 15% (from `0.62×` to `0.713×`) so small annotations and footnotes stay easier to read in chat and profiles.
+
+  <img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.14.2/assets/changelog/v0.14.2/sub-sup.png" width="560" alt="Chat message preview showing H2O, superscript footnotes, and subscript side notes rendered at the larger 0.713x scale alongside their BBCode source">
+
+### Fixed
+
+- **Eicon picker scroll position** — Pinning an eicon or mosaic to a category and closing the dialog with **Done** or **Esc** now keeps your scroll position in the picker instead of jumping back to the top. Scroll still resets when reopening the picker or switching between **Eicons** and **Mosaics**.
+- **Case-insensitive character folders** — Character settings, draft, and log paths now match existing character folders case-insensitively on case-sensitive filesystems, preventing duplicate folders or missed sync matches when capitalization differs across computers.
+- **Atomic settings writes & backup metadata** — Serialized and atomically wrote general, character, and Horizon-migrated settings files, detecting overlapping local edits during sync and retrying from fresh snapshots. Native backups also restore per-device eicon usage counters alongside eicon stats.
+
+### Development
+
+- Replaced flat `log_viewer_modal.rs` with focused modules under `crates/feather-ui/src/log_viewer/` and extracted three-way sync merge, baseline fingerprinting, eicon usage attribution, atomic settings persistence, and live session sync updates into modular files (`sync_pins/`, `settings/persistence.rs`, `session/sync.rs`).
+- Recorded architecture decisions `0012` (draft sync) and `0013` (per-device eicon usage), updated feature and data-format guides, expanded `scripts/workspace.py` sync-socket test detection, and added regression tests for Log Viewer virtualization/layout, three-way sync and safety edge cases, eicon picker scroll preservation, and `[sub]`/`[sup]` sizing.
+
 ## [0.14.1] - 2026-12-28
 
 ### BBCode autocomplete

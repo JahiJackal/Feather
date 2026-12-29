@@ -3,6 +3,7 @@ mod drafts;
 mod eicons;
 mod horizon;
 mod history;
+mod sync;
 
 use super::conversations::{merge_saved_order, move_item_relative};
 use super::{ChatSession, ConnectionStatus, WsControl, WsEvent, POST_THROTTLE_MS};

@@ -37,10 +37,16 @@ impl SyncDraft {
 }
 
 #[derive(Default)]
+struct ChangedInputs {
+    message: bool,
+    ad: bool,
+}
+
+#[derive(Default)]
 pub struct Drafts {
     current: BTreeMap<String, Record>,
     legacy: BTreeMap<String, Record>,
-    changed: BTreeSet<String>,
+    changed: BTreeMap<String, ChangedInputs>,
     claimed: BTreeSet<String>,
 }
 
@@ -62,7 +68,13 @@ impl Drafts {
             .collect()
     }
 
-    fn decode(bytes: &[u8]) -> io::Result<Self> {
+    pub fn input(&self, key: &str) -> (&str, &str) {
+        self.current
+            .get(key)
+            .map_or(("", ""), |r| (&r.message, &r.ad))
+    }
+
+    fn decode(bytes: &[u8], strict: bool) -> io::Result<Self> {
         let input: BTreeMap<String, serde_json::Value> = serde_json::from_slice(bytes)?;
         let mut result = Self::default();
         let mut invalid = false;
@@ -83,7 +95,7 @@ impl Drafts {
                 invalid = true;
             }
         }
-        if result.is_empty() && invalid {
+        if invalid && (strict || result.is_empty()) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "Invalid draft records",
@@ -121,7 +133,13 @@ impl Drafts {
                     record.key = key.to_owned();
                     record.channel.clear();
                     self.current.insert(key.to_owned(), record);
-                    self.changed.insert(key.to_owned());
+                    self.changed.insert(
+                        key.to_owned(),
+                        ChangedInputs {
+                            message: true,
+                            ad: true,
+                        },
+                    );
                 }
             }
         }
@@ -137,18 +155,18 @@ impl Drafts {
 
     /// Called on a timer. No allocations for unchanged or empty inputs.
     pub fn update(&mut self, key: &str, chat: &str, ad: &str) {
+        let (old_chat, old_ad) = self.input(key);
+        let chat_changed = old_chat != chat;
+        let ad_changed = old_ad != ad;
+        if !chat_changed && !ad_changed {
+            return;
+        }
+        let edited = self.changed.entry(key.into()).or_default();
+        edited.message |= chat_changed;
+        edited.ad |= ad_changed;
         if chat.is_empty() && ad.is_empty() {
-            if self.current.remove(key).is_none() {
-                return;
-            }
+            self.current.remove(key);
         } else {
-            if self
-                .current
-                .get(key)
-                .is_some_and(|r| r.message == chat && r.ad == ad)
-            {
-                return;
-            }
             self.current.insert(
                 key.into(),
                 Record {
@@ -159,7 +177,6 @@ impl Drafts {
                 },
             );
         }
-        self.changed.insert(key.into());
     }
 
     fn merge_missing(&mut self, other: Self) -> usize {
@@ -197,12 +214,20 @@ impl SettingsStore {
                 "Invalid draft character",
             ));
         }
-        Ok(self.data_dir().join(name).join("drafts.txt"))
+        Ok(crate::character_dir(self.data_dir(), &name).join("drafts.txt"))
     }
 
     pub fn load_drafts(&self, character: &str) -> io::Result<Drafts> {
+        self.read_drafts(character, false)
+    }
+
+    pub(crate) fn load_drafts_for_sync(&self, character: &str) -> io::Result<Drafts> {
+        self.read_drafts(character, true)
+    }
+
+    fn read_drafts(&self, character: &str, strict: bool) -> io::Result<Drafts> {
         match fs::read(self.draft_path(character)?) {
-            Ok(bytes) => Drafts::decode(&bytes),
+            Ok(bytes) => Drafts::decode(&bytes, strict),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Drafts::default()),
             Err(err) => Err(err),
         }
@@ -213,7 +238,7 @@ impl SettingsStore {
     fn edit_drafts(
         &self,
         character: &str,
-        edit: impl FnOnce(&mut Drafts) -> usize,
+        edit: impl FnOnce(&mut Drafts) -> io::Result<usize>,
     ) -> io::Result<usize> {
         let path = self.draft_path(character)?;
         let dir = path.parent().unwrap();
@@ -225,8 +250,8 @@ impl SettingsStore {
             .truncate(false)
             .open(dir.join("drafts.lock"))?;
         lock.lock()?;
-        let mut drafts = self.load_drafts(character)?;
-        let count = edit(&mut drafts);
+        let mut drafts = self.load_drafts_for_sync(character)?;
+        let count = edit(&mut drafts)?;
         if count == 0 {
             return Ok(0);
         }
@@ -251,14 +276,25 @@ impl SettingsStore {
             for alias in &drafts.claimed {
                 disk.legacy.remove(alias);
             }
-            for key in &drafts.changed {
-                if let Some(record) = drafts.current.get(key) {
-                    disk.current.insert(key.clone(), record.clone());
-                } else {
+            // An autosave can run between a remote disk update and the
+            // next UI frame. Never write a stale sibling buffer back to disk.
+            for (key, edited) in &drafts.changed {
+                let (message, ad) = drafts.input(key);
+                let record = disk.current.entry(key.clone()).or_insert_with(|| Record {
+                    key: key.clone(),
+                    ..Default::default()
+                });
+                if edited.message {
+                    message.clone_into(&mut record.message);
+                }
+                if edited.ad {
+                    ad.clone_into(&mut record.ad);
+                }
+                if record.message.is_empty() && record.ad.is_empty() {
                     disk.current.remove(key);
                 }
             }
-            1
+            Ok(1)
         })?;
         drafts.changed.clear();
         drafts.claimed.clear();
@@ -266,8 +302,8 @@ impl SettingsStore {
     }
 
     pub fn import_drafts(&self, character: &str, bytes: &[u8]) -> io::Result<usize> {
-        let incoming = Drafts::decode(bytes)?;
-        self.edit_drafts(character, |disk| disk.merge_missing(incoming))
+        let incoming = Drafts::decode(bytes, false)?;
+        self.edit_drafts(character, |disk| Ok(disk.merge_missing(incoming)))
     }
 
     pub fn import_pending_drafts(
@@ -282,7 +318,7 @@ impl SettingsStore {
         for (key, text) in old {
             incoming.update(&key.to_lowercase(), text, "");
         }
-        self.edit_drafts(character, |disk| disk.merge_missing(incoming))
+        self.edit_drafts(character, |disk| Ok(disk.merge_missing(incoming)))
     }
 
     /// Apply merged drafts under the character's draft lock, touching only keys
@@ -298,44 +334,27 @@ impl SettingsStore {
             return Ok(false);
         }
         let count = self.edit_drafts(character, |disk| {
-            let mut changed = 0;
-            for (key, next) in desired {
-                if previous_local.get(key) == Some(next) {
+            let current = disk.to_sync_map();
+            for key in desired
+                .keys()
+                .chain(previous_local.keys())
+                .collect::<BTreeSet<_>>()
+            {
+                if desired.get(key) == previous_local.get(key) {
                     continue;
                 }
-                let lower = key.to_lowercase();
-                if next.is_empty() {
-                    if disk.current.remove(&lower).is_some() {
-                        changed += 1;
-                    }
-                } else {
-                    let already = disk
-                        .current
-                        .get(&lower)
-                        .is_some_and(|r| r.message == next.message && r.ad == next.ad);
-                    if !already {
-                        disk.current.insert(
-                            lower.clone(),
-                            Record {
-                                key: lower,
-                                message: next.message.clone(),
-                                ad: next.ad.clone(),
-                                ..Default::default()
-                            },
-                        );
-                        changed += 1;
-                    }
+                if current.get(key) != previous_local.get(key) {
+                    return Err(io::Error::new(
+                        io::ErrorKind::WouldBlock,
+                        "Draft changed during sync. Retrying with fresh data.",
+                    ));
                 }
+                let (chat, ad) = desired
+                    .get(key)
+                    .map_or(("", ""), |d| (d.message.as_str(), d.ad.as_str()));
+                disk.update(key, chat, ad);
             }
-            for key in previous_local.keys() {
-                if !desired.contains_key(key) {
-                    let lower = key.to_lowercase();
-                    if disk.current.remove(&lower).is_some() {
-                        changed += 1;
-                    }
-                }
-            }
-            changed
+            Ok(disk.changed.len())
         })?;
         Ok(count > 0)
     }

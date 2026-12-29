@@ -44,6 +44,31 @@ impl ScrollAnchorTracker {
     ) -> Self {
         let key = egui::Id::new(("chat_scroll_anchor", own_character, conv_key));
         let bottom_key = egui::Id::new(("chat_scroll_bottom_lock", own_character, conv_key));
+        Self::from_keys(ctx, key, bottom_key, content_origin_y, viewport_top_y)
+    }
+
+    pub fn begin_scoped(
+        ctx: &egui::Context,
+        id: egui::Id,
+        content_origin_y: f32,
+        viewport_top_y: f32,
+    ) -> Self {
+        Self::from_keys(
+            ctx,
+            id.with("anchor"),
+            id.with("bottom"),
+            content_origin_y,
+            viewport_top_y,
+        )
+    }
+
+    fn from_keys(
+        ctx: &egui::Context,
+        key: egui::Id,
+        bottom_key: egui::Id,
+        content_origin_y: f32,
+        viewport_top_y: f32,
+    ) -> Self {
         let prev = ctx.data(|d| d.get_temp::<SavedScrollAnchor>(key));
         let prev_bottom = ctx.data(|d| {
             d.get_temp::<SavedBottomLock>(bottom_key)
@@ -62,6 +87,14 @@ impl ScrollAnchorTracker {
             next_anchor: None,
             viewport_top_y,
         }
+    }
+
+    pub fn previous_id(&self) -> Option<u64> {
+        self.prev.map(|a| a.msg_id)
+    }
+
+    pub fn scrolled_up(&self, offset: f32, max: f32) -> bool {
+        offset + 1.0 < self.prev_bottom.last_offset_y && offset + 1.0 < max
     }
 
     /// Call around each rendered message group with its first message ID and screen-space top/bottom Y.
@@ -99,8 +132,7 @@ impl ScrollAnchorTracker {
 
         // Detect intentional upward scrolling by the user (wheel up, scrollbar drag, PageUp)
         // vs. passive content growth (window resize, embed load, new message arriving).
-        let user_scrolled_up = state.offset.y + 1.0 < self.prev_bottom.last_offset_y
-            && state.offset.y + 1.0 < max_scroll_y;
+        let user_scrolled_up = self.scrolled_up(state.offset.y, max_scroll_y);
         let stay_pinned_bottom = force_scroll_bottom
             || (!user_scrolled_up && (self.prev_bottom.at_bottom || dist_from_bottom <= 18.0));
 

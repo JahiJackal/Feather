@@ -350,6 +350,12 @@ impl FeatherApp {
             self.modals.open_settings(&self.general);
         }
         if open_logs_req {
+            let active_char = self
+                .tabs
+                .get(self.active_tab_idx)
+                .and_then(|t| t.connected_character())
+                .map(str::to_string);
+            self.modals.log_viewer.open_general(active_char.as_deref());
             self.modals.active = ActiveModal::LogViewer;
         }
         if open_import_req {

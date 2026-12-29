@@ -193,3 +193,26 @@ fn shaky_moves_only_marked_letters_and_preserves_selection() {
         assert_eq!(x[3], y[3]);
     }
 }
+
+#[test]
+fn test_sub_and_sup_use_updated_script_scale() {
+    let nodes = BBCodeParser::chat().parse("Normal [sub]sub[/sub] [sup]sup[/sup]");
+    let mut items = Vec::new();
+    flatten_inline_items(&nodes, TextStyleState::default(), &mut items);
+
+    let sub_span = items.iter().find_map(|item| match item {
+        InlineItem::TextSpan { text: "sub", style } => Some(*style),
+        _ => None,
+    });
+    let sup_span = items.iter().find_map(|item| match item {
+        InlineItem::TextSpan { text: "sup", style } => Some(*style),
+        _ => None,
+    });
+
+    let sub = sub_span.expect("expected sub span");
+    let sup = sup_span.expect("expected sup span");
+    assert!(sub.tags.sub && !sub.tags.sup);
+    assert!(sup.tags.sup && !sup.tags.sub);
+    assert!((sub.scale - 0.713).abs() < 1e-6);
+    assert!((sup.scale - 0.713).abs() < 1e-6);
+}

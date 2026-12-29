@@ -19,7 +19,8 @@ pub(super) struct Summary {
     pub received: usize,
     pub full: bool,
     pub checked: usize,
-    pub pins_updated: Option<PinsSnapshot>,
+    pub pins_updated: bool,
+    pub draft_conflicts: usize,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -80,6 +81,7 @@ impl Hello {
 
 pub(super) struct Channel {
     stream: TcpStream,
+    device: Uuid,
     noise: snow::TransportState,
     buffer: Vec<u8>,
 }
@@ -118,11 +120,12 @@ impl Channel {
         stream.set_read_timeout(Some(TIMEOUT))?;
         let mut channel = Self {
             stream,
+            device: if client { hello.from.id } else { hello.to },
             noise: state.into_transport_mode().map_err(io::Error::other)?,
             buffer,
         };
-        channel.write(b"feather-incremental-2")?;
-        if channel.read()? != b"feather-incremental-2" {
+        channel.write(b"feather-incremental-4")?;
+        if channel.read()? != b"feather-incremental-4" {
             return Err(io::Error::other("Update Feather on both computers"));
         }
         Ok(channel)
@@ -177,9 +180,25 @@ impl Channel {
         client: bool,
         settings: &SettingsStore,
         plan: &mut Plan,
-    ) -> io::Result<Option<PinsSnapshot>> {
-        let local = PinsSnapshot::read(settings)?;
-        let encoded = serde_json::to_vec(&local).map_err(io::Error::other)?;
+        publish: impl FnOnce(SyncUpdate),
+    ) -> io::Result<(bool, usize)> {
+        let enabled = settings.try_load_general()?.save_drafts;
+        self.put(&enabled)?;
+        let peer_enabled: bool = self.get()?;
+        let drafts = enabled && peer_enabled;
+        let mut baseline = plan.pins_base.take().unwrap_or_default();
+        if !drafts {
+            baseline.skip_drafts();
+        }
+        let hash = baseline.hash()?;
+        self.put(&hash)?;
+        if self.get::<[u8; 32]>()? != hash {
+            baseline = Default::default();
+        }
+        let local = PinsSnapshot::read_for_sync(settings, drafts)?;
+        let mut outbound = local.clone();
+        baseline.attribute_usage(&mut outbound, &self.device.to_string());
+        let encoded = serde_json::to_vec(&outbound).map_err(io::Error::other)?;
         if encoded.len() > MAX_PINS_BYTES {
             return Err(io::Error::other("Synced pin data exceeds limit"));
         }
@@ -192,14 +211,23 @@ impl Channel {
             }
         }
         let remote: PinsSnapshot = serde_json::from_slice(&remote_bytes)?;
-        let merged = if client {
-            PinsSnapshot::merge(&local, &remote, plan.pins_base.as_ref())
-        } else {
-            PinsSnapshot::merge(&remote, &local, plan.pins_base.as_ref())
-        };
-        let changed = merged.apply(settings, &local)?;
-        plan.pins = Some(merged.clone());
-        Ok(changed.then_some(merged))
+        if !drafts && remote.characters.values().any(|c| !c.drafts.is_empty()) {
+            return Err(io::Error::other("Unexpected drafts in settings sync"));
+        }
+        let merged = baseline.merge(&outbound, &remote, client);
+        if serde_json::to_vec(&merged.desired)?.len() > MAX_PINS_BYTES {
+            return Err(io::Error::other("Merged settings exceed sync limit"));
+        }
+        let changed = merged.desired.apply(settings, &local)?;
+        if changed {
+            // Disk writes survive a peer disconnect or checkpoint failure.
+            publish(SyncUpdate {
+                before: local,
+                after: merged.desired,
+            });
+        }
+        plan.pins = Some(merged.baseline);
+        Ok((changed, merged.conflicts))
     }
 
     // Send only an appended suffix if the receiver's history is a prefix.
@@ -340,6 +368,7 @@ impl Channel {
         settings: &SettingsStore,
         path: &Path,
         force: bool,
+        publish: impl FnOnce(SyncUpdate),
         report: impl Fn(Update) -> io::Result<()>,
     ) -> io::Result<Summary> {
         report(Update::Scan)?;
@@ -362,15 +391,19 @@ impl Channel {
                 received = self.pull(logs, &report, &mut skipped, &mut plan)?;
             }
         }
-        report(Update::Pins)?;
-        let pins_updated = self.sync_pins(client, settings, &mut plan)?;
-        report(Update::Confirm)?;
         self.put(&skipped)?;
         if self.get::<bool>()? || skipped {
             return Err(io::Error::other(
                 "Partial sync. Check for damaged, busy or oversized logs (256 MiB limit).",
             ));
         }
+        report(Update::Pins)?;
+        let (pins_updated, draft_conflicts) =
+            self.sync_pins(client, settings, &mut plan, publish)?;
+        report(Update::Confirm)?;
+        // Do not advance the baseline if the peer failed to apply its changes.
+        self.put(&())?;
+        self.get::<()>()?;
         let checked = plan.checked.len();
         plan.commit(path, logs)?;
         Ok(Summary {
@@ -379,6 +412,7 @@ impl Channel {
             full,
             checked,
             pins_updated,
+            draft_conflicts,
         })
     }
 }

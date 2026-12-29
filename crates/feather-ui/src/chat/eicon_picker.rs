@@ -83,7 +83,8 @@ pub fn show_eicon_picker(
     let mut category_reorder = None;
     let mut category_item = None;
     let mut mosaic_action = None;
-    let mut just_opened = std::mem::take(&mut modals.eicon_focus_pending);
+    let mut focus_pending = std::mem::take(&mut modals.eicon_focus_pending);
+    let mut reset_scroll = std::mem::take(&mut modals.eicon_scroll_reset_pending);
     let chat_input = if general.keep_chat_focus_in_eicon_picker && modals.return_to_modal.is_none()
     {
         session
@@ -117,7 +118,8 @@ pub fn show_eicon_picker(
         |ui, tab_idx, tab_changed| {
             modals.eicon_mosaics_tab = tab_idx == 1;
             if tab_changed {
-                just_opened = true;
+                focus_pending = true;
+                reset_scroll = true;
             }
             let dialogs = &mut modals.character;
             let mosaics_tab = dialogs.eicon_mosaics_tab;
@@ -128,7 +130,7 @@ pub fn show_eicon_picker(
             };
             ui.add_space(6.);
             let mut enter_pressed = false;
-            let mut reset_grid = just_opened;
+            let mut reset_grid = reset_scroll;
             ui.horizontal(|ui| {
                 let width = (ui.available_width() - 96.).clamp(100., 420.);
                 ui.add_space((ui.available_width() - width) * 0.5);
@@ -140,7 +142,7 @@ pub fn show_eicon_picker(
                         .vertical_align(egui::Align::Center)
                         .hint_text("Search"),
                 );
-                if just_opened {
+                if focus_pending {
                     ctx.memory_mut(|memory| memory.request_focus(chat_input.unwrap_or(resp.id)));
                 }
                 enter_pressed = resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));

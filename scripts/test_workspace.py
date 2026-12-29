@@ -16,7 +16,12 @@ class SocketGroups(unittest.TestCase):
     def test_sync(self):
         for path in [
             "crates/feather-ui/src/syncing/wire/checkpoint.rs",
+            "crates/feather-ui/src/app/tabs.rs",
+            "crates/fchat-core/src/session/sync.rs",
             "crates/fchat-storage/src/backup/sync_logs.rs",
+            "crates/fchat-storage/src/backup/sync_pins/baseline.rs",
+            "crates/fchat-storage/src/settings/persistence.rs",
+            "crates/fchat-storage/src/drafts.rs",
             "crates/fchat-storage/src/backup/log_restore.rs",
             "crates/fchat-storage/src/logs.rs",
             "crates/fchat-storage/src/logs/backlog.rs",

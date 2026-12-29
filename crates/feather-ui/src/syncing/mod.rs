@@ -5,7 +5,7 @@ mod tests;
 mod ui;
 mod wire;
 
-use fchat_storage::sync_pins::PinsSnapshot;
+use fchat_storage::sync_pins::SyncUpdate;
 use fchat_storage::{LogStore, SettingsStore};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -78,7 +78,7 @@ struct State {
     progress: progress::Progress,
     retry: BTreeMap<Uuid, Instant>,
     changed: bool,
-    pending_pins: Option<PinsSnapshot>,
+    pending_pins: Vec<SyncUpdate>,
     error: Option<String>,
     last_prompt: Option<Instant>,
 }
@@ -113,7 +113,7 @@ impl State {
             progress: Default::default(),
             retry: BTreeMap::new(),
             changed: false,
-            pending_pins: None,
+            pending_pins: Vec::new(),
             error: None,
             last_prompt: None,
         };
@@ -163,7 +163,7 @@ impl State {
 #[derive(Default)]
 pub(crate) struct SyncFrame {
     pub logs_changed: bool,
-    pub pins_updated: Option<PinsSnapshot>,
+    pub pins_updated: Vec<SyncUpdate>,
     pub activity: Option<String>,
 }
 
@@ -205,7 +205,7 @@ impl Sync {
         }
         SyncFrame {
             logs_changed: std::mem::take(&mut state.changed),
-            pins_updated: state.pending_pins.take(),
+            pins_updated: std::mem::take(&mut state.pending_pins),
             activity: state.busy.and_then(|_| state.progress.activity()),
         }
     }
@@ -369,24 +369,29 @@ fn session(
         &settings,
         &path,
         full || hello.pair,
-        |event| {
-        let mut state = shared.lock().unwrap();
-        if !state.config.enabled
-            || state.logs.root_dir() != logs.root_dir()
-            || !state.config.peers.get(&id).is_some_and(|p| p.key == key)
-        {
-            return Err(io::Error::other("Sync stopped"));
-        }
-        state.progress.apply(event);
-        drop(state);
-        if matches!(
-            event,
-            progress::Update::Scan | progress::Update::Pass { .. }
-        ) {
+        |update| {
+            shared.lock().unwrap().pending_pins.push(update);
             ctx.request_repaint();
-        }
-        Ok(())
-    })
+        },
+        |event| {
+            let mut state = shared.lock().unwrap();
+            if !state.config.enabled
+                || state.logs.root_dir() != logs.root_dir()
+                || !state.config.peers.get(&id).is_some_and(|p| p.key == key)
+            {
+                return Err(io::Error::other("Sync stopped"));
+            }
+            state.progress.apply(event);
+            drop(state);
+            if matches!(
+                event,
+                progress::Update::Scan | progress::Update::Pass { .. }
+            ) {
+                ctx.request_repaint();
+            }
+            Ok(())
+        },
+    )
 }
 
 fn finish(shared: &Shared, ctx: &egui::Context, id: Uuid, result: io::Result<Summary>) {
@@ -413,16 +418,18 @@ fn finish(shared: &Shared, ctx: &egui::Context, id: Uuid, result: io::Result<Sum
             full,
             checked,
             pins_updated,
+            draft_conflicts,
         }) => {
             let mode = if full { "Full check" } else { "Incremental" };
-            let pins_note = if let Some(pins) = pins_updated {
-                state.pending_pins = Some(pins);
-                " · data updated"
+            let pins_note = if pins_updated { " · data updated" } else { "" };
+            let conflict_note = if draft_conflicts == 0 {
+                String::new()
             } else {
-                ""
+                let noun = if draft_conflicts == 1 { "draft" } else { "drafts" };
+                format!(" · {draft_conflicts} conflicting {noun} kept separately. Clear one copy to use the other.")
             };
             format!(
-                "Synced {} · {mode} · {checked} checked · {sent} sent, {received} received{pins_note}",
+                "Synced {} · {mode} · {checked} checked · {sent} sent, {received} received{pins_note}{conflict_note}",
                 chrono::Local::now().format("%H:%M")
             )
         }

@@ -2,12 +2,9 @@ use super::*;
 use crate::CharacterSettings;
 
 fn save_json(path: &Path, value: &impl Serialize) -> io::Result<()> {
-    let dir = path.parent().unwrap();
-    fs::create_dir_all(dir)?;
-    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
-    serde_json::to_writer_pretty(&mut temp, value)?;
-    temp.persist(path)?;
-    Ok(())
+    use crate::settings::persistence::{write_json_atomic, SETTINGS_WRITES};
+    let _lock = SETTINGS_WRITES.lock().unwrap();
+    write_json_atomic(path, value)
 }
 
 fn search_history(val: &Value, general: &mut GeneralSettings) {

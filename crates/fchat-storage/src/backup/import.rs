@@ -214,6 +214,7 @@ pub fn import_horizon_backup(
                                 cs.favorite_eicons = src.favorite_eicons;
                                 cs.recent_eicons = src.recent_eicons;
                                 cs.eicon_usage = src.eicon_usage;
+                                cs.eicon_usage_sources = src.eicon_usage_sources;
                             }
                             if options.include_recents {
                                 cs.recent_private = src.recent_private;

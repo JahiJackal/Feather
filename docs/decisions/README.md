@@ -17,3 +17,5 @@ These records capture the reasons behind existing behavior. Follow a record when
 | [0009](0009-tab-alerts.md) | Separate character alerts from general activity |
 | [0010](0010-syncing.md) | Merge paired histories additively |
 | [0011](0011-incremental-sync.md) | Skip unchanged histories between monthly checks |
+| [0012](0012-draft-sync.md) | Preserve independent draft edits across devices |
+| [0013](0013-eicon-usage.md) | Count each device’s eicon uses once |

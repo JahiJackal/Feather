@@ -3,7 +3,7 @@ use crate::modals::ActiveModal;
 use fchat_protocol::Status;
 use fchat_storage::{
     BackupArchiveEntry, BackupExportOptions, BackupExportReport, BackupImportOptions,
-    BackupImportReport, BackupInspection, LocalBackupInventory, LogRecord,
+    BackupImportReport, BackupInspection, LocalBackupInventory,
 };
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -127,13 +127,7 @@ pub struct CharacterDialogs {
     pub friend_modal: crate::friend_modal::FriendModalState,
     /// GitHub Releases update checker state.
     // Log viewer
-    pub log_char: String,
-    pub log_conv_key: String,
-    pub log_day: Option<u16>,
-    pub log_search: String,
-    pub log_records: Vec<LogRecord>,
-    pub log_days: Vec<u16>,
-    pub log_loaded_key: String,
+    pub log_viewer: crate::log_viewer::LogViewerState,
 
     // Status switcher
     pub status_draft: Status,
@@ -157,6 +151,7 @@ pub struct CharacterDialogs {
 
     // Eicon picker
     pub eicon_focus_pending: bool,
+    pub eicon_scroll_reset_pending: bool,
     pub eicon_mosaics_tab: bool,
     pub eicon_categories: crate::chat::eicon_picker::Categories,
     pub eicon_query: String,

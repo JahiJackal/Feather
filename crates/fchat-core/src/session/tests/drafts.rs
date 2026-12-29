@@ -168,3 +168,76 @@ fn closed_transport_keeps_unsent_input_even_before_status_changes() {
         "still here"
     );
 }
+
+#[test]
+fn remote_clear_survives_autosave_without_replacing_a_live_ad() {
+    let mut h = TestHarness::new("Owner");
+    let key = h.join_channel("Lobby", "Lobby");
+    let conv = h.session.conversation_mut(&key).unwrap();
+    conv.entered_chat = "sent on laptop".into();
+    conv.entered_ad = "original".into();
+    h.session.flush_drafts();
+
+    let store = h.session.settings_store.clone();
+    let mut disk = store.load_drafts("Owner").unwrap();
+    disk.update(&key, "", "peer ad");
+    store.save_drafts("Owner", &mut disk).unwrap();
+    h.session.conversation_mut(&key).unwrap().entered_ad = "still typing".into();
+    h.session.refresh_synced_drafts();
+    let conv = h.session.conversation(&key).unwrap();
+    assert!(conv.entered_chat.is_empty());
+    assert_eq!(conv.entered_ad, "still typing");
+    h.session.flush_drafts();
+    assert_eq!(
+        store.load_drafts("Owner").unwrap().input(&key),
+        ("", "still typing")
+    );
+}
+
+#[test]
+fn remote_edit_follows_unchanged_input_but_respects_local_erasure() {
+    let mut h = TestHarness::new("Owner");
+    let key = h.join_channel("Lobby", "Lobby");
+    let conv = h.session.conversation_mut(&key).unwrap();
+    conv.entered_chat = "old chat".into();
+    conv.entered_ad = "old ad".into();
+    h.session.flush_drafts();
+
+    let store = h.session.settings_store.clone();
+    let mut disk = store.load_drafts("Owner").unwrap();
+    disk.update(&key, "new chat", "new ad");
+    store.save_drafts("Owner", &mut disk).unwrap();
+    h.session
+        .conversation_mut(&key)
+        .unwrap()
+        .entered_chat
+        .clear();
+    h.session.refresh_synced_drafts();
+    h.session.flush_drafts();
+    assert_eq!(
+        store.load_drafts("Owner").unwrap().input(&key),
+        ("", "new ad")
+    );
+}
+
+#[test]
+fn autosave_between_sync_and_repaint_does_not_resurrect_the_other_buffer() {
+    let mut h = TestHarness::new("Owner");
+    let key = h.join_channel("Lobby", "Lobby");
+    h.session.conversation_mut(&key).unwrap().entered_chat = "sent elsewhere".into();
+    h.session.flush_drafts();
+    let store = h.session.settings_store.clone();
+    let mut disk = store.load_drafts("Owner").unwrap();
+    disk.update(&key, "", "");
+    store.save_drafts("Owner", &mut disk).unwrap();
+
+    // Session tick can autosave before the app consumes a pending sync update.
+    h.session.conversation_mut(&key).unwrap().entered_ad = "local ad".into();
+    h.session.flush_drafts();
+    h.session.refresh_synced_drafts();
+    h.session.flush_drafts();
+    assert_eq!(
+        store.load_drafts("Owner").unwrap().input(&key),
+        ("", "local ad")
+    );
+}

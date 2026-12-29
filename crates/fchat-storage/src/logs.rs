@@ -100,8 +100,7 @@ impl LogStore {
     }
 
     pub fn logs_dir(&self, character: &str) -> PathBuf {
-        self.root_dir
-            .join(safe_path_component(character))
+        crate::character_dir(&self.root_dir, character)
             .join("logs")
     }
 
