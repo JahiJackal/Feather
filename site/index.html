@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Feather — Fast, Lightweight F-Chat Desktop Client</title>
+  <meta name="description" content="Feather is a fast, low-memory F-Chat desktop client for Windows, macOS, and Linux with Horizon log compatibility, encrypted LAN syncing, custom themes, profile matching, and a 3D Visualiser.">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="stylesheet" href="styles/main.css">
+  <link rel="stylesheet" href="styles/components.css">
+  <link rel="stylesheet" href="styles/home.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-link" href="index.html">
+        <img class="brand-icon" src="assets/icon.svg" alt="" width="34" height="34">
+        <span>Feather</span>
+        <span class="brand-version" data-latest-version>v0.14.2</span>
+      </a>
+
+      <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-label="Toggle navigation">
+      <label for="nav-toggle" class="nav-toggle-label" aria-hidden="true">&#9776;</label>
+
+      <nav class="top-nav" aria-label="Primary">
+        <a href="index.html" aria-current="page">Home</a>
+        <a href="download.html">Download</a>
+        <a href="features.html">Features</a>
+        <a href="syncing.html">LAN Sync</a>
+        <a href="horizon.html">Horizon &amp; FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="github-pill" href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener">
+          <span>Latest Release</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero">
+      <div class="hero-inner">
+        <div>
+          <span class="eyebrow">Free &amp; Open Source &middot; Windows, macOS &amp; Linux</span>
+          <h1 class="hero-title">Light as a feather.<br>Built for F-Chat.</h1>
+          <p class="hero-subtitle">
+            Feather is a fast, native desktop client for F-Chat. Run multiple characters with a fraction of the RAM, bring your Horizon logs and settings straight over, and keep your computers in sync privately on your local network.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener" data-auto-download>
+              <span data-download-label>Download Latest</span>
+            </a>
+            <a class="btn btn-secondary" href="features.html">Explore Features</a>
+          </div>
+          <div class="hero-stats">
+            <div class="stat-item">
+              <strong>Low RAM</strong>
+              <span>Tiny memory usage, even with 3 characters open</span>
+            </div>
+            <div class="stat-item">
+              <strong>2-Way Horizon</strong>
+              <span>Logs, pins &amp; ZIP backups both ways</span>
+            </div>
+            <div class="stat-item">
+              <strong>Private LAN Sync</strong>
+              <span>Desktop &amp; laptop sync with no cloud</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-visual">
+          <div class="emblem-frame">
+            <img src="assets/icon.svg" alt="Feather application icon — a luminous white feather over a twilight-indigo to sky-cyan gradient badge">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-section" id="download">
+      <div class="home-container">
+        <div class="download-spotlight">
+          <h2>Ready to try Feather?</h2>
+          <p class="spotlight-sub">Free, open source, and ready in seconds. Your download starts directly from the latest release.</p>
+          <a class="btn btn-primary btn-download-lg" href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener" data-auto-download>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12"/>
+              <path d="m7 10 5 5 5-5"/>
+              <path d="M5 21h14"/>
+            </svg>
+            <span data-download-label>Download Latest Release</span>
+          </a>
+          <p class="download-meta" data-auto-download-meta>Latest release &middot; Windows, macOS &amp; Linux</p>
+          <div class="download-alt-links">
+            <span>Other platforms:</span>
+            <a href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener" data-platform-download="windows">Windows (ZIP)</a>
+            <a href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener" data-platform-download="portable">Windows Portable</a>
+            <a href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener" data-platform-download="macos">macOS</a>
+            <a href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener" data-platform-download="linux">Linux (AppImage)</a>
+            <a href="download.html">Setup Guide &rarr;</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-section">
+      <div class="home-container">
+        <div class="section-header">
+          <h2>Built for Comfort, Speed &amp; Privacy</h2>
+          <p>Thoughtful everyday features designed to make chatting, organizing, and browsing effortless.</p>
+        </div>
+
+        <div class="bento-grid">
+          <article class="bento-card bento-wide">
+            <span class="bento-tag">Performance</span>
+            <h3>Dramatically Lower RAM Usage</h3>
+            <p>Written in native Rust instead of a bundled web browser. Even with three or more characters logged in side-by-side, Feather uses a fraction of the RAM of web-based desktop clients.</p>
+            <a class="bento-link" href="features.html">Explore all features &rarr;</a>
+          </article>
+
+          <article class="bento-card">
+            <span class="bento-tag">Easy Switch</span>
+            <h3>One-Click Horizon Import</h3>
+            <p>Feather detects your Horizon data on first launch and imports your chat logs, pinned channels, pinned eicons, ads, and drafts locally. Move backups back and forth anytime.</p>
+            <a class="bento-link" href="horizon.html">Moving from Horizon &rarr;</a>
+          </article>
+
+          <article class="bento-card">
+            <span class="bento-tag">Multi-Device</span>
+            <h3>Encrypted Local Network Sync</h3>
+            <p>Pair your desktop and laptop over your home Wi-Fi with a 6-digit code. Sync chat logs, pins, folders, eicons, themes, and unsent drafts directly &mdash; no cloud server involved.</p>
+            <a class="bento-link" href="syncing.html">Set up LAN Sync &rarr;</a>
+          </article>
+
+          <article class="bento-card">
+            <span class="bento-tag">Media &amp; Drafts</span>
+            <h3>Inline Embeds, Video &amp; Auto-Saved Drafts</h3>
+            <p>Watch videos right in chat or full-resolution with seeking, paste screenshots directly, and never lose an unsent message or ad if you disconnect or restart.</p>
+            <a class="bento-link" href="features.html#media">See media &amp; chat &rarr;</a>
+          </article>
+
+          <article class="bento-card">
+            <span class="bento-tag">Expressive Tools</span>
+            <h3>Mosaics, Matching, Themes &amp; Visualiser</h3>
+            <p>Save animated eicon mosaics into custom categories, compare kinks bidirectionally, craft custom themes with live preview, and compare sizes in 3D from 0.01&nbsp;mm to 150,000&nbsp;km.</p>
+            <a class="bento-link" href="features.html#visualiser">See expressive tools &rarr;</a>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="home-section">
+      <div class="home-container">
+        <div class="section-header">
+          <h2>See Feather in Action</h2>
+          <p>Real screenshots from Feather v0.13&ndash;v0.14.2.</p>
+        </div>
+
+        <div class="showcase-grid">
+          <figure class="showcase-card">
+            <img src="assets/screenshots/log-viewer.png" alt="Two-pane Logs viewer showing character switcher, All/DMs/Rooms filters, date navigation, and search" loading="lazy">
+            <figcaption>
+              <strong>Two-Pane Log Viewer</strong>
+              <span>Browse years of history instantly with character switching, DMs/Rooms filters, date jumping, and one-click copy.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-card">
+            <img src="assets/screenshots/sync-data.png" alt="Manage Data Syncing tab showing paired computers and expanded What gets synced summary" loading="lazy">
+            <figcaption>
+              <strong>Private LAN Sync</strong>
+              <span>Keep chat history, sidebar folders, pinned eicons, custom themes, and unsent drafts synced across your computers.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-card">
+            <img src="assets/screenshots/categories.png" alt="Eicon picker showing centered custom category tabs with item counts" loading="lazy">
+            <figcaption>
+              <strong>Eicon Categories &amp; Synchronized Mosaics</strong>
+              <span>Organize favorite eicons and animated multi-tile mosaics into drag-to-reorder categories shared across characters.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-card">
+            <img src="assets/screenshots/theme.png" alt="Custom theme editor with live chat preview, color swatches, and hex fields" loading="lazy">
+            <figcaption>
+              <strong>Custom Themes with Live Preview</strong>
+              <span>Customize any color with swatches or hex codes, and share or import JSON themes in one click.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-card">
+            <img src="assets/screenshots/matching.png" alt="Profile matching settings with nine selectable categories and complementary roles" loading="lazy">
+            <figcaption>
+              <strong>Profile Matching &amp; Compare Kinks</strong>
+              <span>Compare preferences in both directions across nine categories with complementary role pairing.</span>
+            </figcaption>
+          </figure>
+
+          <figure class="showcase-card">
+            <img src="assets/screenshots/model-colors.png" alt="Visualiser 3D model color controls editing two foot models independently" loading="lazy">
+            <figcaption>
+              <strong>3D Visualiser &amp; Micro/Macro Scales</strong>
+              <span>Customize per-model colors, zoom up to 16&times;, and share comparisons cleanly with users on any client.</span>
+            </figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon.svg" alt="" width="24" height="24">
+        <span><strong>Feather</strong> &mdash; Free &amp; Open Source (GPL v3.0)</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener">Latest Release</a>
+        <a href="https://github.com/JahiJackal/Feather/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/JahiJackal/Feather" target="_blank" rel="noopener">Source on GitHub</a>
+        <a href="https://github.com/JahiJackal/Feather/issues" target="_blank" rel="noopener">Report a Bug</a>
+      </nav>
+    </div>
+  </footer>
+  <script src="scripts/download.js" defer></script>
+</body>
+</html>

@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Moving from Horizon &amp; FAQ — Feather</title>
+  <meta name="description" content="Migrate your chat logs, pinned channels, eicons, ads, and drafts from Horizon to Feather in one click, plus answers to common questions.">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="stylesheet" href="styles/main.css">
+  <link rel="stylesheet" href="styles/components.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-link" href="index.html">
+        <img class="brand-icon" src="assets/icon.svg" alt="" width="34" height="34">
+        <span>Feather</span>
+        <span class="brand-version">v0.14.2</span>
+      </a>
+
+      <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-label="Toggle navigation">
+      <label for="nav-toggle" class="nav-toggle-label" aria-hidden="true">&#9776;</label>
+
+      <nav class="top-nav" aria-label="Primary">
+        <a href="index.html">Home</a>
+        <a href="download.html">Download</a>
+        <a href="features.html">Features</a>
+        <a href="syncing.html">LAN Sync</a>
+        <a href="horizon.html" aria-current="page">Horizon &amp; FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="github-pill" href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener">
+          <span>Latest Release</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <aside class="doc-sidebar" aria-label="Guide sections">
+      <div class="sidebar-group">
+        <p class="sidebar-heading">Getting Feather</p>
+        <ul class="sidebar-list">
+          <li><a href="index.html">Home</a></li>
+          <li><a href="download.html">Download &amp; Setup</a></li>
+          <li><a href="horizon.html" aria-current="page">Moving from Horizon</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-group">
+        <p class="sidebar-heading">Using Feather</p>
+        <ul class="sidebar-list">
+          <li><a href="features.html">Features Guide</a></li>
+          <li><a href="syncing.html">LAN Syncing</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <span class="eyebrow">Smooth Transition</span>
+      <h1>Moving from Horizon &amp; FAQ</h1>
+      <p class="doc-lead">Switch to Feather without leaving your chat history behind &mdash; and take your logs back to Horizon anytime with full two-way ZIP backup compatibility.</p>
+
+      <h2 id="migrate">Importing Your Horizon Data</h2>
+      <ol>
+        <li><strong>Close Horizon</strong> first so no chat logs are actively open, then launch Feather.</li>
+        <li>If Feather finds your Horizon data on first launch, review the character and chat counts and click <strong>Import from Horizon</strong>.</li>
+        <li>Feather copies your chat history, pinned channels, pinned eicons, saved ads, drafts, and supported settings locally without modifying Horizon's original files.</li>
+        <li>Sign in with your F-List password when the import finishes.</li>
+      </ol>
+
+      <div class="callout callout-tip">
+        <p class="callout-title">Importing Later or From a Backup ZIP</p>
+        <p>Skipped the first-launch prompt? Open <strong>Manage Data &rarr; From Horizon</strong> anytime (or pick a custom folder containing your character folders). For an existing backup file, use <strong>Manage Data &rarr; Restore ZIP</strong>. Log out of any characters you're importing in Feather first &mdash; repeating an import safely merges history and skips duplicates.</p>
+      </div>
+
+      <h2 id="two-way">Two-Way Compatibility &amp; Backups</h2>
+      <ul>
+        <li><strong>Compatible in both directions:</strong> Feather uses the same binary chat log format and v2 ZIP backup structure as Horizon, so you can export a backup from Feather and restore it in Horizon (or vice versa) with your logs, ads, pinned eicons, and pinned channels intact.</li>
+        <li><strong>Automatic backups:</strong> Set a schedule and retention count in <strong>Manage Data &rarr; Automatic Backups</strong> so Feather periodically creates Horizon-compatible ZIP backups in the background.</li>
+      </ul>
+
+      <h2 id="other-clients">What Do Friends on Other Clients See?</h2>
+      <p>Every Feather-specific feature is designed to stay clean and readable for people using Horizon or other F-Chat clients:</p>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Feather Feature</th>
+              <th>What Friends Without Feather See</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Profile Metadata</strong></td>
+              <td>Completely invisible &mdash; no extra text or spacing</td>
+            </tr>
+            <tr>
+              <td><strong>Visualiser Comparison</strong></td>
+              <td>A clean italic text summary (e.g. <em>Comparison: A (1 m)</em>)</td>
+            </tr>
+            <tr>
+              <td><strong>Shaky Text</strong></td>
+              <td>Ordinary italics with all punctuation and line breaks intact</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h2 id="faq">Frequently Asked Questions</h2>
+
+      <details class="accordion" open>
+        <summary>Does importing from Horizon delete or change my Horizon files?</summary>
+        <div class="accordion-body">
+          <p>No. Feather only copies your history and supported settings into its own data folder. Your Horizon installation, logs, and saved passwords remain untouched.</p>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary>Why does macOS say Feather cannot be opened on first launch?</summary>
+        <div class="accordion-body">
+          <p>Feather is ad-hoc signed rather than notarized with a paid Apple Developer account. Allow it in <strong>System Settings &rarr; Privacy &amp; Security</strong> or run <code>xattr -cr /Applications/Feather.app</code> in Terminal after moving it to <code>/Applications</code>.</p>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary>Do I need to install FFmpeg separately for video playback?</summary>
+        <div class="accordion-body">
+          <p>On <strong>Windows</strong> (both regular ZIP and Portable EXE), FFmpeg is already bundled for you. On <strong>Linux</strong> and <strong>macOS</strong>, install FFmpeg via your system package manager (such as <code>apt</code> or Homebrew) so Feather can play and preview videos.</p>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary>Can I move my Feather installation to another PC?</summary>
+        <div class="accordion-body">
+          <p>Yes! You can either export a ZIP backup under <strong>Manage Data</strong>, pair both PCs over your home network with <a href="syncing.html">LAN Sync</a>, or use the Windows Portable edition and copy its <code>feather-data</code> folder.</p>
+        </div>
+      </details>
+
+      <nav class="page-nav" aria-label="Pagination">
+        <a href="syncing.html">
+          <span class="nav-dir">&larr; Previous</span>
+          <span class="nav-title">LAN Syncing</span>
+        </a>
+        <a class="nav-next" href="download.html">
+          <span class="nav-dir">Ready to start? &rarr;</span>
+          <span class="nav-title">Download Feather</span>
+        </a>
+      </nav>
+    </main>
+
+    <aside class="doc-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p>
+      <ul class="toc-list">
+        <li><a href="#migrate">Importing Your Horizon Data</a></li>
+        <li><a href="#two-way">Two-Way Compatibility</a></li>
+        <li><a href="#other-clients">What Friends See</a></li>
+        <li><a href="#faq">Frequently Asked Questions</a></li>
+      </ul>
+    </aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon.svg" alt="" width="24" height="24">
+        <span><strong>Feather</strong> &mdash; Free &amp; Open Source (GPL v3.0)</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener">Latest Release</a>
+        <a href="https://github.com/JahiJackal/Feather/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/JahiJackal/Feather" target="_blank" rel="noopener">Source on GitHub</a>
+        <a href="https://github.com/JahiJackal/Feather/issues" target="_blank" rel="noopener">Report a Bug</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LAN Syncing — Feather</title>
+  <meta name="description" content="Sync chat logs, pins, folders, eicons, themes, and unsent drafts privately between your computers over your local network.">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="stylesheet" href="styles/main.css">
+  <link rel="stylesheet" href="styles/components.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-link" href="index.html">
+        <img class="brand-icon" src="assets/icon.svg" alt="" width="34" height="34">
+        <span>Feather</span>
+        <span class="brand-version">v0.14.2</span>
+      </a>
+
+      <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-label="Toggle navigation">
+      <label for="nav-toggle" class="nav-toggle-label" aria-hidden="true">&#9776;</label>
+
+      <nav class="top-nav" aria-label="Primary">
+        <a href="index.html">Home</a>
+        <a href="download.html">Download</a>
+        <a href="features.html">Features</a>
+        <a href="syncing.html" aria-current="page">LAN Sync</a>
+        <a href="horizon.html">Horizon &amp; FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="github-pill" href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener">
+          <span>Latest Release</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <aside class="doc-sidebar" aria-label="Guide sections">
+      <div class="sidebar-group">
+        <p class="sidebar-heading">Getting Feather</p>
+        <ul class="sidebar-list">
+          <li><a href="index.html">Home</a></li>
+          <li><a href="download.html">Download &amp; Setup</a></li>
+          <li><a href="horizon.html">Moving from Horizon</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-group">
+        <p class="sidebar-heading">Using Feather</p>
+        <ul class="sidebar-list">
+          <li><a href="features.html">Features Guide</a></li>
+          <li><a href="syncing.html" aria-current="page">LAN Syncing</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <span class="eyebrow">Local Network Sync</span>
+      <h1>Syncing Across Your Computers</h1>
+      <p class="doc-lead">Keep a desktop and laptop up to date directly over your home Wi-Fi or local network &mdash; encrypted end-to-end with zero cloud servers.</p>
+
+      <div class="callout callout-warn">
+        <p class="callout-title">Pair Only Computers You Trust</p>
+        <p>Pairing shares <strong>all characters' chat logs</strong> and curated user data in both directions, including future messages and history synced from other paired computers. Local discovery is enabled by default; clear <strong>Discover and sync on the local network</strong> in Manage Data to turn it off.</p>
+      </div>
+
+      <h2 id="pairing">How to Pair Two Computers</h2>
+      <ol>
+        <li>Open Feather on both computers connected to the same local network, and allow local network access if prompted.</li>
+        <li>Open <strong>Manage Data &rarr; Syncing</strong> on one computer, find the other computer by name and IP address, and click <strong>Sync</strong>.</li>
+        <li>Enter the six-digit code shown on the other computer within two minutes and click <strong>Pair and sync</strong>.</li>
+      </ol>
+
+      <figure class="doc-figure">
+        <img src="assets/screenshots/pair.png" alt="Pair computers dialog showing a six-digit pairing code and Pair and sync button" loading="lazy">
+        <figcaption>One-time six-digit pairing sets up an encrypted direct connection between your computers.</figcaption>
+      </figure>
+
+      <h2 id="what-syncs">What Gets Synced vs. What Stays Local</h2>
+      <details class="accordion" open>
+        <summary>Synced in Both Directions</summary>
+        <div class="accordion-body">
+          <ul>
+            <li><strong>Chat logs:</strong> All conversations across all characters, merged in timestamp order even if you chatted offline on both computers.</li>
+            <li><strong>Sidebar &amp; pins:</strong> Pinned channels and PMs, sidebar folders and custom ordering, pinned characters, channel display modes, and per-conversation overrides.</li>
+            <li><strong>Eicons &amp; mosaics:</strong> Global and per-character pinned eicons, eicon usage counts, saved mosaics, and eicon categories.</li>
+            <li><strong>Libraries &amp; preferences:</strong> Status pins and history, saved ads, vanished users, character prefixes, highlight words and users, disallowed tags, custom themes, saved Visualiser characters, custom spellcheck dictionary, and saved searches.</li>
+            <li><strong>Unsent chat &amp; ad drafts:</strong> Synced independently per chat and ad input whenever draft saving is enabled on both computers.</li>
+          </ul>
+        </div>
+      </details>
+
+      <details class="accordion">
+        <summary>Always Kept Local (Never Synced)</summary>
+        <div class="accordion-body">
+          <ul>
+            <li>F-List passwords and login state</li>
+            <li>Image/video uploader API keys</li>
+            <li>Custom file paths and log folder locations</li>
+            <li>Per-device display, window, and audio preferences</li>
+          </ul>
+        </div>
+      </details>
+
+      <figure class="doc-figure">
+        <img src="assets/screenshots/sync-data.png" alt="Manage Data Syncing tab with What gets synced expanded and draft conflict notice" loading="lazy">
+        <figcaption>Track sync status, expand What gets synced?, and see any draft conflict notices right in Manage Data.</figcaption>
+      </figure>
+
+      <h2 id="how-often">How Often Does It Sync?</h2>
+      <ul>
+        <li><strong>Automatic routine syncs:</strong> Paired computers sync on connection, after restarting, and about every five minutes while both are reachable.</li>
+        <li><strong>Sync now &amp; Full sync:</strong> Click <strong>Sync now</strong> for an immediate check, or <strong>Full sync</strong> after restoring a backup. Feather also runs a full verification automatically once a month.</li>
+        <li><strong>Draft conflicts:</strong> Active typing always wins. If you edit the same draft differently on both computers while offline, Feather keeps both copies and shows a notice in <strong>Manage Data &rarr; Syncing</strong> until you clear one copy and sync.</li>
+      </ul>
+
+      <h2 id="troubleshooting">Firewall &amp; Network Tips</h2>
+      <ul>
+        <li><strong>Firewall blocking one side?</strong> Start pairing <em>from the computer</em> whose firewall blocks incoming connections, pointing at the computer that accepts incoming TCP <code>49381</code>.</li>
+        <li><strong>Guest Wi-Fi:</strong> Networks with client isolation prevent devices from seeing each other on the LAN.</li>
+        <li><strong>Unpairing:</strong> Click <strong>Forget</strong> to remove a pairing while keeping all your logs and data. Forget on both computers before pairing them again.</li>
+      </ul>
+
+      <nav class="page-nav" aria-label="Pagination">
+        <a href="features.html">
+          <span class="nav-dir">&larr; Previous</span>
+          <span class="nav-title">Features Guide</span>
+        </a>
+        <a class="nav-next" href="horizon.html">
+          <span class="nav-dir">Next &rarr;</span>
+          <span class="nav-title">Horizon &amp; FAQ</span>
+        </a>
+      </nav>
+    </main>
+
+    <aside class="doc-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p>
+      <ul class="toc-list">
+        <li><a href="#pairing">How to Pair Two Computers</a></li>
+        <li><a href="#what-syncs">What Syncs vs. Stays Local</a></li>
+        <li><a href="#how-often">How Often Does It Sync?</a></li>
+        <li><a href="#troubleshooting">Firewall &amp; Network Tips</a></li>
+      </ul>
+    </aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon.svg" alt="" width="24" height="24">
+        <span><strong>Feather</strong> &mdash; Free &amp; Open Source (GPL v3.0)</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener">Latest Release</a>
+        <a href="https://github.com/JahiJackal/Feather/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/JahiJackal/Feather" target="_blank" rel="noopener">Source on GitHub</a>
+        <a href="https://github.com/JahiJackal/Feather/issues" target="_blank" rel="noopener">Report a Bug</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

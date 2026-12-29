@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Features Guide — Feather</title>
+  <meta name="description" content="Explore Feather's chat & log viewer, BBCode & autocomplete, eicon categories & mosaics, media & video playback, profile matching, 3D Visualiser, custom themes, and drafts.">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="stylesheet" href="styles/main.css">
+  <link rel="stylesheet" href="styles/components.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-link" href="index.html">
+        <img class="brand-icon" src="assets/icon.svg" alt="" width="34" height="34">
+        <span>Feather</span>
+        <span class="brand-version">v0.14.2</span>
+      </a>
+
+      <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-label="Toggle navigation">
+      <label for="nav-toggle" class="nav-toggle-label" aria-hidden="true">&#9776;</label>
+
+      <nav class="top-nav" aria-label="Primary">
+        <a href="index.html">Home</a>
+        <a href="download.html">Download</a>
+        <a href="features.html" aria-current="page">Features</a>
+        <a href="syncing.html">LAN Sync</a>
+        <a href="horizon.html">Horizon &amp; FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="github-pill" href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener">
+          <span>Latest Release</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <aside class="doc-sidebar" aria-label="Guide sections">
+      <div class="sidebar-group">
+        <p class="sidebar-heading">Getting Feather</p>
+        <ul class="sidebar-list">
+          <li><a href="index.html">Home</a></li>
+          <li><a href="download.html">Download &amp; Setup</a></li>
+          <li><a href="horizon.html">Moving from Horizon</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-group">
+        <p class="sidebar-heading">Using Feather</p>
+        <ul class="sidebar-list">
+          <li><a href="features.html" aria-current="page">Features Guide</a></li>
+          <li><a href="syncing.html">LAN Syncing</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <span class="eyebrow">Feature Showcase</span>
+      <h1>Everything Inside Feather</h1>
+      <p class="doc-lead">From lightning-fast log browsing and synchronized eicon mosaics to full video playback, profile matching, custom themes, and 3D size comparisons.</p>
+
+      <h2 id="chat-and-logs">Chat, Scrollback &amp; Log Viewer</h2>
+      <ul>
+        <li><strong>Seamless scrollback history:</strong> Private messages and channels open with your latest 100 saved messages and automatically load 100 older messages as you scroll up, keeping your reading spot anchored. <strong>Chat</strong>, <strong>Ads</strong>, and <strong>Both</strong> keep independent history cursors.</li>
+        <li><strong>Two-pane Log Viewer:</strong> Switch between characters with a searchable popup, filter by <strong>All / DMs / Rooms</strong> with counts, jump by date (<strong>&lsaquo; / Date / &rsaquo;</strong>), search messages, and copy all matching results in one click.</li>
+        <li><strong>Auto-saved drafts:</strong> Unsent chat and RP ad drafts save separately about once a second and stay waiting for you if you close a tab, disconnect, or restart. Toggle this anytime under <strong>Settings &rarr; Chat &amp; BBCode</strong>.</li>
+        <li><strong>Vanish &amp; Mark:</strong> Hide users across all your characters with <strong>Vanish</strong>, or add bold reminders and emojis next to people's names with <strong>Mark</strong>.</li>
+      </ul>
+
+      <figure class="doc-figure">
+        <img src="assets/screenshots/log-viewer.png" alt="Two-pane Logs viewer showing character card, All/DMs/Rooms filter tabs, date navigation, and message search" loading="lazy">
+        <figcaption>The two-pane Log Viewer with virtualized newest-first history, date navigation, and search.</figcaption>
+      </figure>
+
+      <h2 id="bbcode">BBCode, Autocomplete &amp; Shaky Text</h2>
+      <ul>
+        <li><strong>Inline autocomplete:</strong> Press <kbd>Ctrl</kbd>+<kbd>E</kbd> for <code>[eicon]</code> (shows your 5 most-used eicons and searches pins), <kbd>Ctrl</kbd>+<kbd>O</kbd> for <code>[icon]</code>, or <kbd>Ctrl</kbd>+<kbd>R</kbd> for <code>[user]</code>. Press <kbd>Tab</kbd> or click a result to complete and move past the closing tag.</li>
+        <li><strong>Shaky text:</strong> Type <code>[i=shaky]Hello[/i]</code> for wobbling animated letters while keeping line breaks and eicons steady. Combine with <code>[i]</code> for shaky italics. Friends on other clients simply see normal italics. In DMs, expanding <strong>Aa</strong> adds a <strong>Shaky</strong> button whenever the other person's profile uses Feather metadata.</li>
+        <li><strong>Larger <code>[sub]</code> &amp; <code>[sup]</code>:</strong> Subscript and superscript render at a comfortable <code>0.713&times;</code> scale so small notes stay readable.</li>
+      </ul>
+
+      <figure class="doc-figure">
+        <img src="assets/screenshots/autocomplete.png" alt="Chat composer with [user] autocomplete popup showing character portraits and Tab hint" loading="lazy">
+        <figcaption>Character autocomplete with portraits across your account characters, friends, bookmarks, and room members.</figcaption>
+      </figure>
+
+      <figure class="doc-figure">
+        <img src="assets/screenshots/shaky.png" alt="Direct message preview showing shaky text and shaky italics above the formatting bar" loading="lazy">
+        <figcaption>Shaky text and shaky italics with the quick Aa formatting bar button.</figcaption>
+      </figure>
+
+      <h2 id="eicons">Eicons, Categories &amp; Mosaics</h2>
+      <ul>
+        <li><strong>Custom categories:</strong> Right-click any eicon or mosaic in the picker (or right in chat once you have a category) and pick <strong>Pin to category...</strong>. Centered category tabs with counts appear under both <strong>Eicons</strong> and <strong>Mosaics</strong>, shared across all characters. Drag tabs to reorder them.</li>
+        <li><strong>Automatic mosaic saving:</strong> Hover any tile of a multi-eicon mosaic in chat to highlight the entire rectangle, then right-click and choose <strong>Pin entire mosaic</strong>. Or select eicons in a draft and save them as a mosaic.</li>
+        <li><strong>In-sync animations:</strong> Animated GIF mosaics wait for every tile to load before starting together so frames stay aligned.</li>
+      </ul>
+
+      <figure class="doc-figure">
+        <img src="assets/screenshots/categories.png" alt="Eicon picker showing centered category tabs with counts under the search bar" loading="lazy">
+        <figcaption>Organize favorite eicons and saved mosaics with custom categories and instant search.</figcaption>
+      </figure>
+
+      <h2 id="media">Media Embeds, Video Playback &amp; Uploads</h2>
+      <p>In conversations with friends and bookmarks, images and videos embed directly into chat like a modern messaging app.</p>
+      <ul>
+        <li><strong>Inline &amp; full-screen video:</strong> One visible clip under 10&nbsp;MiB can play in full inline (muted), while other embeds show crisp looping previews. Click any video to watch at full resolution with timeline seeking, click-to-pause, and <strong>Unmute</strong>. Videos over 25&nbsp;MiB wait for your click to download (up to 1&nbsp;GiB).</li>
+        <li><strong>Drag-and-drop &amp; screenshot paste:</strong> Drop images, MP4, or WebM videos into a chat, or press <kbd>Ctrl</kbd>+<kbd>V</kbd> (<kbd>&#8984;</kbd>+<kbd>V</kbd> on macOS) to upload a copied screenshot straight into your draft. Video upload support is configurable per host in <strong>Settings &rarr; Uploader</strong> (on by default for Catbox).</li>
+      </ul>
+
+      <h2 id="profiles">Profiles, Matching &amp; Compare Kinks</h2>
+      <ul>
+        <li><strong>Profile Matching:</strong> Profile Overview compares preferences in both directions across gender &amp; orientation, human/anthro pairing, species, body type, dominance &amp; submission, position, kinks, post length, and age. Customize categories or toggle matching under <strong>Settings &rarr; Matching</strong>.</li>
+        <li><strong>Compare Kinks:</strong> Pairs complementary roles by default and highlights Yes/Favorite vs. No conflicts clearly in red.</li>
+        <li><strong>Profile Metadata Wizard:</strong> Easily generate invisible profile metadata for custom portraits, name colors, timezones, and Visualiser measurements ready to paste into your F-List profile editor.</li>
+      </ul>
+
+      <figure class="doc-figure">
+        <img src="assets/screenshots/matching.png" alt="Matching settings with nine selectable categories and complementary roles" loading="lazy">
+        <figcaption>Choose which categories to compare and toggle complementary role pairing in Settings &rarr; Matching.</figcaption>
+      </figure>
+
+      <h2 id="visualiser">Visualiser &amp; 3D Models</h2>
+      <p>Compare heights, lengths, weights, and volumes from <strong>0.01&nbsp;mm up to 150,000&nbsp;km</strong> &mdash; complete with micro and macro reference silhouettes from dust and coins to skyscrapers, mountains, and planets.</p>
+      <ul>
+        <li><strong>Per-model 3D colors:</strong> Open <strong>UI Options &rarr; 3D model colors</strong> to customize skin, tip/base, or nail/sole colors independently on each visible model, or click <strong>Match skin tone</strong>. Profile skin tone detection recognizes over 140 named colors.</li>
+        <li><strong>16&times; Deep Zoom &amp; Pan:</strong> Zoom smoothly from <code>1.0x</code> to <code>16.0x</code> with your scroll wheel or slider pill, drag to pan, and keep SVGs and 3D models razor-sharp.</li>
+        <li><strong>Share anywhere:</strong> Shared comparisons carry your zoom, pan, and model colors, and display as a clean italic text summary for friends on other clients.</li>
+      </ul>
+
+      <figure class="doc-figure">
+        <img src="assets/screenshots/scale.png" alt="Visualiser comparing micro objects (dime, quarter, earbud) and macro objects (Moon, Mars, Earth)" loading="lazy">
+        <figcaption>Micro and macro reference silhouettes automatically matched to the scale of your comparison.</figcaption>
+      </figure>
+
+      <h2 id="themes-and-alerts">Custom Themes, Search &amp; Smart Alerts</h2>
+      <ul>
+        <li><strong>Theme editor:</strong> Tweak any color in <strong>Settings &rarr; Theme</strong> with live chat preview, color swatches, and hex fields. Import or export JSON themes shared across all your characters.</li>
+        <li><strong>Settings search:</strong> Press <kbd>Ctrl</kbd>+<kbd>F</kbd> (<kbd>&#8984;</kbd>+<kbd>F</kbd> on macOS) in Settings to find any option by keyword.</li>
+        <li><strong>Clear notifications:</strong> Mentions stand out with a warm highlight and distinct badge color while ordinary unread chats keep your theme accent. Inactive character tabs light up only for PMs, mentions, and configured highlights.</li>
+        <li><strong>Awaiting Reply Marker:</strong> Optional Chat toggle that adds a subtle <code>&#8617;</code> badge to PM sidebar cards when the other person sent the last message.</li>
+      </ul>
+
+      <figure class="doc-figure">
+        <img src="assets/screenshots/alerts.png" alt="Sidebar showing ordinary unread messages in blue and a mention in warm gold" loading="lazy">
+        <figcaption>Distinct mention highlights make important pings stand out immediately from ordinary unread chats.</figcaption>
+      </figure>
+
+      <nav class="page-nav" aria-label="Pagination">
+        <a href="download.html">
+          <span class="nav-dir">&larr; Previous</span>
+          <span class="nav-title">Download &amp; Setup</span>
+        </a>
+        <a class="nav-next" href="syncing.html">
+          <span class="nav-dir">Next &rarr;</span>
+          <span class="nav-title">LAN Syncing</span>
+        </a>
+      </nav>
+    </main>
+
+    <aside class="doc-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p>
+      <ul class="toc-list">
+        <li><a href="#chat-and-logs">Chat, Scrollback &amp; Log Viewer</a></li>
+        <li><a href="#bbcode">BBCode, Autocomplete &amp; Shaky Text</a></li>
+        <li><a href="#eicons">Eicons, Categories &amp; Mosaics</a></li>
+        <li><a href="#media">Media Embeds &amp; Video Playback</a></li>
+        <li><a href="#profiles">Profiles &amp; Matching</a></li>
+        <li><a href="#visualiser">Visualiser &amp; 3D Models</a></li>
+        <li><a href="#themes-and-alerts">Themes, Search &amp; Alerts</a></li>
+      </ul>
+    </aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon.svg" alt="" width="24" height="24">
+        <span><strong>Feather</strong> &mdash; Free &amp; Open Source (GPL v3.0)</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener">Latest Release</a>
+        <a href="https://github.com/JahiJackal/Feather/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/JahiJackal/Feather" target="_blank" rel="noopener">Source on GitHub</a>
+        <a href="https://github.com/JahiJackal/Feather/issues" target="_blank" rel="noopener">Report a Bug</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

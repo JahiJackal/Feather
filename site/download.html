@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Download &amp; Setup — Feather</title>
+  <meta name="description" content="Download the latest version of Feather for Windows, Windows Portable, macOS, or Linux, and follow step-by-step setup instructions.">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="stylesheet" href="styles/main.css">
+  <link rel="stylesheet" href="styles/components.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-link" href="index.html">
+        <img class="brand-icon" src="assets/icon.svg" alt="" width="34" height="34">
+        <span>Feather</span>
+        <span class="brand-version" data-latest-version>v0.14.2</span>
+      </a>
+
+      <input type="checkbox" id="nav-toggle" class="nav-toggle" aria-label="Toggle navigation">
+      <label for="nav-toggle" class="nav-toggle-label" aria-hidden="true">&#9776;</label>
+
+      <nav class="top-nav" aria-label="Primary">
+        <a href="index.html">Home</a>
+        <a href="download.html" aria-current="page">Download</a>
+        <a href="features.html">Features</a>
+        <a href="syncing.html">LAN Sync</a>
+        <a href="horizon.html">Horizon &amp; FAQ</a>
+      </nav>
+
+      <div class="header-actions">
+        <a class="github-pill" href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener">
+          <span>Latest Release</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <div class="doc-shell">
+    <aside class="doc-sidebar" aria-label="Guide sections">
+      <div class="sidebar-group">
+        <p class="sidebar-heading">Getting Feather</p>
+        <ul class="sidebar-list">
+          <li><a href="index.html">Home</a></li>
+          <li><a href="download.html" aria-current="page">Download &amp; Setup</a></li>
+          <li><a href="horizon.html">Moving from Horizon</a></li>
+        </ul>
+      </div>
+      <div class="sidebar-group">
+        <p class="sidebar-heading">Using Feather</p>
+        <ul class="sidebar-list">
+          <li><a href="features.html">Features Guide</a></li>
+          <li><a href="syncing.html">LAN Syncing</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main id="main-content" class="doc-main">
+      <span class="eyebrow">Latest Version: <span data-latest-version>v0.14.2</span></span>
+      <h1>Download &amp; Setup</h1>
+      <p class="doc-lead">All official builds are published on <a href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener">GitHub Releases</a> alongside SHA-256 checksums. Pick your platform below.</p>
+
+      <h2 id="platforms">Choose Your Platform</h2>
+      <div class="download-grid">
+        <article class="download-card">
+          <div>
+            <div class="download-card-head">
+              <h3>Windows</h3>
+              <span class="badge">64-bit ZIP</span>
+            </div>
+            <p>Recommended for most Windows users. Offers Start menu setup and includes FFmpeg.</p>
+            <code class="download-file">Feather-*-windows-x86_64.zip</code>
+          </div>
+          <a class="btn btn-primary" href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener" data-platform-download="windows">Get Windows ZIP</a>
+        </article>
+
+        <article class="download-card">
+          <div>
+            <div class="download-card-head">
+              <h3>Windows Portable</h3>
+              <span class="badge">Single EXE</span>
+            </div>
+            <p>Self-contained executable for USB drives or custom folders. Stores data in <code>feather-data</code>.</p>
+            <code class="download-file">Feather-*-windows-x86_64-portable.exe</code>
+          </div>
+          <a class="btn btn-primary" href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener" data-platform-download="portable">Get Portable EXE</a>
+        </article>
+
+        <article class="download-card">
+          <div>
+            <div class="download-card-head">
+              <h3>macOS</h3>
+              <span class="badge">Universal</span>
+            </div>
+            <p>Runs natively on both Apple Silicon (M1&ndash;M4) and Intel Macs (macOS 11.0+).</p>
+            <code class="download-file">Feather-*-macos-universal.zip</code>
+          </div>
+          <a class="btn btn-primary" href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener" data-platform-download="macos">Get macOS ZIP</a>
+        </article>
+
+        <article class="download-card">
+          <div>
+            <div class="download-card-head">
+              <h3>Linux</h3>
+              <span class="badge">AppImage</span>
+            </div>
+            <p>Portable x86_64 AppImage. Make executable and launch on any modern distro.</p>
+            <code class="download-file">Feather-*-x86_64.AppImage</code>
+          </div>
+          <a class="btn btn-primary" href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener" data-platform-download="linux">Get Linux AppImage</a>
+        </article>
+      </div>
+
+      <h2 id="setup-instructions">Platform Setup Instructions</h2>
+      <div class="css-tabs">
+        <input type="radio" name="os-tabs" id="tab-win" checked>
+        <input type="radio" name="os-tabs" id="tab-portable">
+        <input type="radio" name="os-tabs" id="tab-mac">
+        <input type="radio" name="os-tabs" id="tab-linux">
+
+        <div class="tab-labels" role="tablist" aria-label="Setup instructions by platform">
+          <label for="tab-win" role="tab">Windows (ZIP)</label>
+          <label for="tab-portable" role="tab">Windows Portable</label>
+          <label for="tab-mac" role="tab">macOS</label>
+          <label for="tab-linux" role="tab">Linux</label>
+        </div>
+
+        <div class="tab-panel panel-win">
+          <h3>Windows Regular Setup</h3>
+          <ol>
+            <li>Extract the <strong>entire</strong> ZIP archive (keep the included FFmpeg helper and license files next to <code>feather.exe</code>).</li>
+            <li>Double-click <code>feather.exe</code>.</li>
+            <li>Choose <strong>Install and open</strong> to add Feather to your Start menu and Windows Installed Apps, or <strong>Not now</strong> to run from the extracted folder (Feather will offer setup again in 30 days).</li>
+            <li>Optional: Click <strong>Browse</strong> to choose a drive or a separate <code>Feather Data</code> folder. Changing your data location copies existing settings, chats, and drafts while keeping originals intact.</li>
+          </ol>
+          <p>Close Feather before uninstalling from Windows Settings &mdash; your chat logs and settings remain safely on disk.</p>
+        </div>
+
+        <div class="tab-panel panel-portable">
+          <h3>Windows Portable Setup</h3>
+          <ol>
+            <li>Place <code>Feather-*-windows-x86_64-portable.exe</code> inside its own writable folder (keep it separate from any regular Windows edition).</li>
+            <li>Run it directly. It skips installation and stores all data in a sibling <code>feather-data</code> folder.</li>
+            <li>Copy that folder along with the EXE whenever you move Feather to another computer.</li>
+          </ol>
+          <p>FFmpeg is embedded inside the portable EXE and extracts to a temporary folder on first video playback, cleaning up on exit. Saved passwords in Windows Credential Manager remain tied to your Windows account.</p>
+        </div>
+
+        <div class="tab-panel panel-mac">
+          <h3>macOS Setup</h3>
+          <ol>
+            <li>Unzip <code>Feather-*-macos-universal.zip</code> and drag <code>Feather.app</code> into <code>/Applications</code>.</li>
+            <li>Feather is ad-hoc signed (not notarized with a paid Apple Developer ID). If macOS Gatekeeper blocks the first launch, allow it in <strong>System Settings &rarr; Privacy &amp; Security</strong> or run this command in Terminal:</li>
+          </ol>
+          <pre><code>xattr -cr /Applications/Feather.app</code></pre>
+          <p>For in-app video playback on macOS, install FFmpeg (for example via Homebrew: <code>brew install ffmpeg</code>).</p>
+        </div>
+
+        <div class="tab-panel panel-linux">
+          <h3>Linux AppImage Setup</h3>
+          <ol>
+            <li>Download <code>Feather-*-x86_64.AppImage</code> from Releases.</li>
+            <li>Mark it executable and launch it:</li>
+          </ol>
+          <pre><code>chmod +x Feather-*-x86_64.AppImage
+./Feather-*-x86_64.AppImage</code></pre>
+          <p>Install system <code>ffmpeg</code> from your package manager to enable video playback and previews.</p>
+        </div>
+      </div>
+
+      <h2 id="shortcuts">Handy Keyboard Shortcuts</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Shortcut</th>
+              <th>Where</th>
+              <th>What It Does</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><kbd>Ctrl</kbd> + <kbd>E</kbd></td>
+              <td>Chat, Status, Ad Editor</td>
+              <td>Insert <code>[eicon][/eicon]</code> and open quick eicon autocomplete</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl</kbd> + <kbd>O</kbd></td>
+              <td>Chat, Status, Ad Editor</td>
+              <td>Insert <code>[icon][/icon]</code> with character portrait autocomplete</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl</kbd> + <kbd>R</kbd></td>
+              <td>Chat, Status, Ad Editor</td>
+              <td>Insert <code>[user][/user]</code> with character name autocomplete</td>
+            </tr>
+            <tr>
+              <td><kbd>Tab</kbd></td>
+              <td>Autocomplete Popup</td>
+              <td>Accept the highlighted match and jump past the closing tag</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl</kbd> + <kbd>V</kbd> / <kbd>&#8984;</kbd> + <kbd>V</kbd></td>
+              <td>PM or Channel Input</td>
+              <td>Paste a screenshot directly to upload (text takes priority if both exist)</td>
+            </tr>
+            <tr>
+              <td><kbd>Ctrl</kbd> + <kbd>F</kbd> / <kbd>&#8984;</kbd> + <kbd>F</kbd></td>
+              <td>Settings</td>
+              <td>Search every setting instantly by keyword</td>
+            </tr>
+            <tr>
+              <td><kbd>Shift</kbd> + Click</td>
+              <td>Eicon Picker</td>
+              <td>Insert an eicon without closing the picker</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout callout-tip">
+        <p class="callout-title">Coming from Horizon?</p>
+        <p>Close Horizon before opening Feather for the first time &mdash; Feather will offer to copy your chat history, pinned channels, pinned eicons, ads, and drafts in one click. <a href="horizon.html">Read the Horizon Migration Guide &rarr;</a></p>
+      </div>
+
+      <nav class="page-nav" aria-label="Pagination">
+        <a href="index.html">
+          <span class="nav-dir">&larr; Previous</span>
+          <span class="nav-title">Home</span>
+        </a>
+        <a class="nav-next" href="features.html">
+          <span class="nav-dir">Next &rarr;</span>
+          <span class="nav-title">Features Guide</span>
+        </a>
+      </nav>
+    </main>
+
+    <aside class="doc-toc" aria-label="On this page">
+      <p class="toc-title">On this page</p>
+      <ul class="toc-list">
+        <li><a href="#platforms">Choose Your Platform</a></li>
+        <li><a href="#setup-instructions">Platform Setup Instructions</a></li>
+        <li><a href="#shortcuts">Handy Keyboard Shortcuts</a></li>
+      </ul>
+    </aside>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon.svg" alt="" width="24" height="24">
+        <span><strong>Feather</strong> &mdash; Free &amp; Open Source (GPL v3.0)</span>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="https://github.com/JahiJackal/Feather/releases/latest" target="_blank" rel="noopener">Latest Release</a>
+        <a href="https://github.com/JahiJackal/Feather/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog</a>
+        <a href="https://github.com/JahiJackal/Feather" target="_blank" rel="noopener">Source on GitHub</a>
+        <a href="https://github.com/JahiJackal/Feather/issues" target="_blank" rel="noopener">Report a Bug</a>
+      </nav>
+    </div>
+  </footer>
+  <script src="scripts/download.js" defer></script>
+</body>
+</html>

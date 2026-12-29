@@ -1,0 +1,137 @@
+/* ==========================================================================
+   Feather Documentation — Brand Color Tokens & Base Reset
+   Palette derived directly from assets/icon.svg:
+   Twilight Indigo (#152042) -> Royal Ocean (#234886)
+   -> Cerulean (#2A84B8) -> Sky Cyan (#58C4DC) -> Ice Mist (#F1F8FF)
+   ========================================================================== */
+
+:root {
+  /* Backgrounds & surfaces */
+  --bg-void: #080f22;
+  --bg-canvas: #0b142c;
+  --bg-surface: #111d3c;
+  --bg-surface-hover: #17274f;
+  --bg-elevated: #192b57;
+  --bg-code: #0a1228;
+
+  /* Brand palette from icon.svg */
+  --brand-indigo: #152042;
+  --brand-ocean: #234886;
+  --brand-cerulean: #2a84b8;
+  --brand-cyan: #58c4dc;
+  --brand-sky: #56b4e9;
+  --brand-ice: #7ce4ff;
+  --brand-mist: #a8e0ff;
+  --brand-glow: #b9f2ff;
+
+  /* Text hierarchy from featherGrad */
+  --text-bright: #ffffff;
+  --text-primary: #f1f8ff;
+  --text-secondary: #cde9fa;
+  --text-muted: #8cb0cc;
+
+  /* Borders & glass rim from rimGrad */
+  --border-subtle: rgba(168, 224, 255, 0.14);
+  --border-default: rgba(168, 224, 255, 0.22);
+  --border-glow: rgba(181, 245, 255, 0.42);
+
+  /* Semantic accents harmonized with Feather palette */
+  --accent-info-bg: rgba(42, 132, 184, 0.16);
+  --accent-info-border: rgba(88, 196, 220, 0.45);
+  --accent-tip-bg: rgba(88, 196, 220, 0.12);
+  --accent-tip-border: rgba(124, 228, 255, 0.42);
+  --accent-warn-bg: rgba(240, 180, 76, 0.12);
+  --accent-warn-border: rgba(245, 198, 102, 0.45);
+  --accent-warn-text: #fde2a7;
+
+  /* Brand gradients */
+  --grad-icon: linear-gradient(135deg, #152042 0%, #234886 48%, #2a84b8 82%, #58c4dc 100%);
+  --grad-accent: linear-gradient(135deg, #2a84b8 0%, #58c4dc 100%);
+  --grad-feather: linear-gradient(135deg, #ffffff 0%, #f1f8ff 62%, #cde9fa 100%);
+  --grad-air-glow: radial-gradient(circle at 74% 18%, rgba(185, 242, 255, 0.2), rgba(86, 180, 233, 0.08) 42%, transparent 72%);
+
+  /* Elevation & radii */
+  --shadow-sm: 0 4px 14px rgba(8, 15, 34, 0.35);
+  --shadow-md: 0 12px 32px rgba(8, 15, 34, 0.48);
+  --shadow-glow: 0 8px 28px rgba(88, 196, 220, 0.22);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+
+  /* Layout metrics */
+  --header-h: 64px;
+  --sidebar-w: 256px;
+  --toc-w: 224px;
+  --max-w: 1360px;
+
+  /* Typography */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  scroll-padding-top: calc(var(--header-h) + 24px);
+  color-scheme: dark;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  line-height: 1.68;
+  color: var(--text-primary);
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(ellipse 80% 50% at 80% -10%, rgba(42, 132, 184, 0.18), transparent 60%),
+    radial-gradient(ellipse 60% 45% at 10% 100%, rgba(35, 72, 134, 0.22), transparent 65%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+a {
+  color: var(--brand-ice);
+  text-decoration: none;
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+
+a:hover {
+  color: var(--brand-glow);
+}
+
+a:focus-visible,
+summary:focus-visible,
+label:focus-visible {
+  outline: 2px solid var(--brand-ice);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 8px;
+  z-index: 200;
+  padding: 10px 16px;
+  background: var(--brand-cerulean);
+  color: var(--text-bright);
+  border-radius: var(--radius-sm);
+  font-weight: 600;
+}
+
+.skip-link:focus {
+  left: 12px;
+}
