@@ -42,6 +42,10 @@ public final class ConnectionService extends Service {
             Notifications.cancel(appContext, key);
         }
 
+        public void clearCharacter(String prefix) {
+            Notifications.clearMatching(appContext, prefix);
+        }
+
         public void updateConnection(String character, String status) {
             ConnectionService.update(appContext, character, status);
         }

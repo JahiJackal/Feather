@@ -25,14 +25,14 @@ pub(crate) fn line(ui: &Ui, rect: Rect, text: &str, font: FontId, color: Color32
 #[allow(clippy::too_many_arguments)]
 pub(super) fn row(
     ui: &mut Ui,
-    media: Option<&mut crate::media::Media>,
+    portrait: Option<(&mut crate::media::Media, fchat_protocol::Status)>,
     symbol: &str,
     name: &str,
     detail: &str,
     action: &str,
     color: Color32,
 ) -> bool {
-    row_response(ui, media, symbol, name, detail, action, false, color).clicked()
+    row_response(ui, portrait, symbol, name, detail, action, false, color).clicked()
 }
 
 fn draw_pin_icon(ui: &Ui, center: egui::Pos2, color: Color32) {
@@ -49,7 +49,7 @@ fn draw_pin_icon(ui: &Ui, center: egui::Pos2, color: Color32) {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn row_response(
     ui: &mut Ui,
-    media: Option<&mut crate::media::Media>,
+    mut portrait: Option<(&mut crate::media::Media, fchat_protocol::Status)>,
     symbol: &str,
     name: &str,
     detail: &str,
@@ -66,16 +66,16 @@ pub(super) fn row_response(
         p.rect_filled(rect, 12, PANEL);
     }
     let center = rect.left_center() + vec2(22.0, 0.0);
-    if !media.is_some_and(|cache| {
-        cache.paint(
-            ui,
-            name,
-            Rect::from_center_size(center, vec2(40.0, 40.0)),
-            20,
-        )
-    }) {
+    let avatar = Rect::from_center_size(center, vec2(40.0, 40.0));
+    if !portrait
+        .as_mut()
+        .is_some_and(|(cache, _)| cache.paint(ui, name, avatar, 20))
+    {
         p.circle_filled(center, 20.0, color.gamma_multiply(0.17));
         p.text(center, Align2::CENTER_CENTER, symbol, bold(18.0), color);
+    }
+    if let Some((_, status)) = portrait {
+        super::avatar::dot(ui, avatar, status);
     }
     let mut right_limit = if action.is_empty() {
         rect.right() - 8.0

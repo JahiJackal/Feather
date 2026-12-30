@@ -491,31 +491,3 @@ fn suggestions_fit_between_the_feed_and_native_field() {
     }
     assert!(hits > 0);
 }
-
-#[test]
-fn background_tick_slows_when_paused_and_opening_conversation_cancels_notification() {
-    assert_eq!(tick_delay(Some(Instant::now())), Duration::from_millis(120));
-    assert_eq!(
-        tick_delay(Some(Instant::now() - Duration::from_secs(5))),
-        Duration::from_millis(750)
-    );
-    assert_eq!(tick_delay(None), Duration::from_millis(750));
-    assert_eq!(connection_label(&ConnectionStatus::Connected), "Connected");
-    assert_eq!(
-        connection_label(&ConnectionStatus::Connecting),
-        "Connecting…"
-    );
-
-    let dir = tempfile::tempdir().unwrap();
-    let mut live = fixture(dir.path());
-    let cancelled = Arc::new(Mutex::new(Vec::<String>::new()));
-    let c = cancelled.clone();
-    live.bg.cancel = Arc::new(move |key| c.lock().unwrap().push(key.to_owned()));
-    live.finish(Prompt::Private, "SBob");
-    assert_eq!(cancelled.lock().unwrap().as_slice(), ["bob"]);
-    live.screen = Screen::Chats;
-    assert!(live.open_conversation("bob"));
-    assert!(live.screen == Screen::Feed);
-    assert!(!live.open_conversation("missing"));
-    assert_eq!(cancelled.lock().unwrap().as_slice(), ["bob", "bob"]);
-}

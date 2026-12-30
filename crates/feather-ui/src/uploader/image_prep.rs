@@ -95,12 +95,14 @@ pub fn optimize_image_bytes(
     (filename.to_string(), mime, raw_bytes)
 }
 
+#[cfg(not(target_os = "android"))]
 fn unique_clipboard_filename(ext: &str) -> String {
     let short_id = &uuid::Uuid::new_v4().simple().to_string()[..8];
     format!("clipboard-{short_id}.{ext}")
 }
 
 /// Read an image from the OS clipboard (supports Wayland `wl-paste` + cross-platform `arboard`).
+#[cfg(not(target_os = "android"))]
 pub fn read_clipboard_image() -> Option<(String, Vec<u8>)> {
     #[cfg(target_os = "linux")]
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {

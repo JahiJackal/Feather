@@ -13,7 +13,8 @@ pub(super) struct ViewerItem {
     pub dims: Option<(u32, u32)>,
 }
 
-pub(super) struct ImageViewer {
+pub(in crate::live) struct ImageViewer {
+    external: bool,
     items: Vec<ViewerItem>,
     index: usize,
     zoom: f32,
@@ -24,6 +25,7 @@ pub(super) struct ImageViewer {
 impl ImageViewer {
     pub(super) fn single(url: String, caption: String) -> Self {
         Self {
+            external: false,
             items: vec![ViewerItem {
                 url,
                 caption,
@@ -39,6 +41,7 @@ impl ImageViewer {
     pub(super) fn gallery(items: Vec<ViewerItem>, index: usize) -> Self {
         let len = items.len();
         Self {
+            external: false,
             items,
             index: index.min(len.saturating_sub(1)),
             zoom: 1.0,
@@ -58,7 +61,11 @@ impl ImageViewer {
     }
 
     /// Renders the full-screen image visualiser. Returns `(closed, open_in_browser_url)`.
-    pub(super) fn show(&mut self, ui: &mut Ui, media: &mut Media) -> (bool, Option<String>) {
+    pub(in crate::live) fn chat(url:String) -> Self {
+        Self { external:true, ..Self::single(url,"Chat image".into()) }
+    }
+
+    pub(in crate::live) fn show(&mut self, ui: &mut Ui, media: &mut Media) -> (bool, Option<String>) {
         let Some(item) = self.items.get(self.index).cloned() else {
             return (true, None);
         };
@@ -116,7 +123,7 @@ impl ImageViewer {
             }
         }
 
-        match media.full_image(ui.ctx(), &item.url, 1280) {
+        match if self.external {media.chat_image(ui.ctx(),&item.url)} else {media.full_image(ui.ctx(), &item.url, 1280)} {
             Some((tex, [w, h], false)) if w > 0 && h > 0 => {
                 let fit = (stage_rect.width() / w as f32).min(stage_rect.height() / h as f32);
                 let base_size = vec2(w as f32 * fit, h as f32 * fit);

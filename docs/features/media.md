@@ -1,6 +1,6 @@
 # Media embeds and video playback
 
-[Developer index](../INDEX.md) · [Cache policy](../architecture/caching.md#media) · [Performance checks](../architecture/performance.md#media-work-in-flight)
+[Developer index](../INDEX.md) · [Cache policy](../architecture/caching.md#media) · [Performance checks](../architecture/performance.md#media-work-in-flight) · [Android image previews and uploads](../platforms/android.md#chat-images)
 
 ## Images and layout
 

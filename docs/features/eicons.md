@@ -1,6 +1,6 @@
 # Eicon picker and mosaics
 
-[Developer index](../INDEX.md) · [BBCode selection](bbcode.md) · [Index lifetime](../architecture/caching.md#conversation-and-feed)
+[Developer index](../INDEX.md) · [BBCode selection](bbcode.md) · [Index lifetime](../architecture/caching.md#conversation-and-feed) · [Android picker controls](../platforms/android.md#eicons)
 
 ## Inline completion
 

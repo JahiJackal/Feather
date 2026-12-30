@@ -14,10 +14,27 @@ pub enum Prompt {
     People(String),
     Characters(String),
     Private,
+    IconSearch(String),
+    IconEdit {
+        mosaic: bool,
+        text: String,
+    },
+    Members {
+        key: String,
+        query: String,
+    },
+    Highlights {
+        key: String,
+        users: bool,
+        text: String,
+    },
     PairCode(String),
     StatusMessage(String),
     Memo(String),
-    Message { key: String, draft: String },
+    Message {
+        key: String,
+        draft: String,
+    },
 }
 
 impl Prompt {
@@ -30,6 +47,26 @@ impl Prompt {
             Self::Characters(query) => ("filter", "Filter characters", query),
             Self::Filter(query) => ("filter", "Search channels and rooms", query),
             Self::People(query) => ("filter", "Search by name", query),
+            Self::Members { query, .. } => ("filter", "Find a member", query),
+            Self::Highlights { users, text, .. } => (
+                "memo",
+                if *users {
+                    "Names separated by commas"
+                } else {
+                    "Words separated by commas"
+                },
+                text,
+            ),
+            Self::IconSearch(query) => ("filter", "Search eicons or mosaics", query),
+            Self::IconEdit { mosaic, text } => (
+                "memo",
+                if *mosaic {
+                    "Mosaic BBCode"
+                } else {
+                    "Category name"
+                },
+                text,
+            ),
             Self::Private => ("private", "Character name", ""),
             Self::PairCode(code) => ("pair", "Six-digit code", code),
             Self::StatusMessage(text) => ("status", "Status message (BBCode supported)", text),
@@ -39,7 +76,19 @@ impl Prompt {
 
     pub fn same_target(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Message { key, .. }, Self::Message { key: other, .. }) => key == other,
+            (Self::IconEdit { mosaic, .. }, Self::IconEdit { mosaic: other, .. }) => {
+                mosaic == other
+            }
+            (
+                Self::Highlights { key, users, .. },
+                Self::Highlights {
+                    key: other,
+                    users: kind,
+                    ..
+                },
+            ) => key == other && users == kind,
+            (Self::Members { key, .. }, Self::Members { key: other, .. })
+            | (Self::Message { key, .. }, Self::Message { key: other, .. }) => key == other,
             _ => std::mem::discriminant(self) == std::mem::discriminant(other),
         }
     }
@@ -71,6 +120,7 @@ impl Prompt {
             if draft.is_empty() { MUTED } else { TEXT },
         );
         Field {
+            owner: None,
             prompt: self,
             rect,
             choice: None,
@@ -79,14 +129,20 @@ impl Prompt {
 }
 
 pub struct Field {
+    pub owner: Option<String>,
     pub prompt: Prompt,
     pub rect: Rect,
     pub choice: Option<(String, i32)>,
 }
 
 impl Field {
+    pub fn same_target(&self, other: &Self) -> bool {
+        self.owner == other.owner && self.prompt.same_target(&other.prompt)
+    }
+
     pub fn login() -> Self {
         Self {
+            owner: None,
             prompt: Prompt::Login,
             rect: Rect::ZERO,
             choice: None,
@@ -113,6 +169,7 @@ mod tests {
         assert!(!Prompt::People("".into()).same_target(&Prompt::Filter("".into())));
         assert_eq!(
             Field {
+                owner: None,
                 prompt: Prompt::Private,
                 choice: None,
                 rect: Rect::from_min_size(egui::pos2(14., 38.), vec2(300., 52.))

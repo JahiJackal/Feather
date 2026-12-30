@@ -114,6 +114,32 @@ impl Search {
     }
 }
 
+/// Match a saved mosaic against a search query.
+/// Normal queries match whitespace-separated terms against the mosaic's eicon names
+/// (so typing `eicon` does not match the `[eicon]` wrapper tags). Queries containing `[`
+/// fall back to case-insensitive substring matching on the raw BBCode.
+pub(super) fn matches_mosaic(code: &str, query: &str) -> bool {
+    let q = query.trim().to_lowercase();
+    if q.is_empty() {
+        return true;
+    }
+    if q.contains('[') {
+        return code.to_lowercase().contains(&q);
+    }
+    if let Some(mosaic) = fchat_bbcode::mosaic::Mosaic::parse(code) {
+        let names: Vec<String> = mosaic
+            .rows
+            .iter()
+            .flat_map(|row| row.iter())
+            .map(|name| name.to_lowercase())
+            .collect();
+        q.split_whitespace()
+            .all(|term| names.iter().any(|name| name.contains(term)))
+    } else {
+        code.to_lowercase().contains(&q)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

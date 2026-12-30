@@ -5,7 +5,7 @@ use super::{
     widgets, Live, Screen,
 };
 use crate::{
-    chat::{MUTED, NAVY, PANEL},
+    chat::{MUTED, PANEL},
     client::button,
     input::{Field, Prompt},
     rich::{bold, SKY, TEXT},
@@ -60,7 +60,6 @@ impl Live {
         let compact = ui.available_height() < 230.0;
         if !self.new_pm || ui.available_height() >= 190.0 {
             let own = chat.own_character.clone();
-            let own_status = chat.own_status;
             let console_unread = chat.console.unread != UnreadState::None;
 
             // Single top bar: [+]   [Avatar + Own Character (slide to switch)]   [>_ Console]
@@ -92,11 +91,8 @@ impl Live {
                     bar.bottom(),
                 ),
             );
-            let center_resp = ui.interact(
-                center_rect,
-                ui.id().with("chats-char-bar"),
-                Sense::click(),
-            );
+            let center_resp =
+                ui.interact(center_rect, ui.id().with("chats-char-bar"), Sense::click());
             let (pressed, released, pos) = ui.input(|i| {
                 (
                     i.pointer.primary_pressed(),
@@ -138,22 +134,7 @@ impl Live {
                 pos2(start_x + avatar_side * 0.5, center_y),
                 vec2(avatar_side, avatar_side),
             );
-            let round = (avatar_side * 0.5).round() as u8;
-            if !self.media.paint(ui, &own, avatar_rect, round) {
-                ui.painter()
-                    .circle_filled(avatar_rect.center(), avatar_side * 0.5, PANEL);
-                ui.painter().text(
-                    avatar_rect.center(),
-                    Align2::CENTER_CENTER,
-                    own.chars().next().unwrap_or('?'),
-                    bold(15.0),
-                    SKY,
-                );
-            }
-            let dot_pos = avatar_rect.right_bottom() - vec2(4.0, 4.0);
-            ui.painter().circle_filled(dot_pos, 5.5, NAVY);
-            ui.painter()
-                .circle_filled(dot_pos, 4.0, status_color(own_status));
+            super::avatar::header(ui, &mut self.media, avatar_rect, chat, &own);
             ui.painter().galley(
                 pos2(
                     avatar_rect.right() + avatar_gap,
@@ -289,7 +270,9 @@ impl Live {
                         };
                         let resp = widgets::row_response(
                             ui,
-                            is_private.then_some(&mut self.media),
+                            is_private.then(|| {
+                                (&mut self.media, super::avatar::presence(chat, target_id))
+                            }),
                             &symbol,
                             &conv.name,
                             &detail,

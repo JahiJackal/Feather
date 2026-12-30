@@ -1,13 +1,16 @@
-use super::{status::status_color, widgets, Live, NavEntry};
+use super::{
+    conversation::{gear_button, Panel},
+    widgets, Live, NavEntry,
+};
 use crate::{
-    chat::{Message, MessageAction, MUTED, NAVY, PANEL},
+    chat::{Message, MessageAction, MUTED, PANEL},
     input::{Field, Prompt},
     rich::{bold, SKY, TEXT},
 };
 use chrono::Local;
 use egui::{pos2, vec2, Align2, FontId, Rect, RichText, ScrollArea, Sense, Stroke, Ui};
 use fchat_core::{ChatSession, ConnectionStatus, ConversationKind, CONSOLE_KEY};
-use fchat_protocol::{Status, TypingStatus};
+use fchat_protocol::TypingStatus;
 use fchat_storage::LogMessageType;
 
 fn back_arrow_button(ui: &mut Ui, rect: Rect) -> bool {
@@ -34,23 +37,25 @@ fn close_x_button(ui: &mut Ui, rect: Rect) -> bool {
 }
 
 impl Live {
-    pub(super) fn feed(&mut self, ui: &mut Ui, chat: &mut ChatSession) -> Option<Field> {
+    pub(super) fn feed(
+        &mut self,
+        ui: &mut Ui,
+        chat: &mut ChatSession,
+        settings: &fchat_storage::GeneralSettings,
+    ) -> Option<Field> {
+        let embeds = crate::media::embeds::allowed(chat, settings);
         let key = chat.active_conversation().key.clone();
         let console = key == CONSOLE_KEY;
         let is_private = chat.active_conversation().kind == ConversationKind::Private;
         let partner = chat.active_conversation().partner.clone();
         let conv_name = chat.active_conversation().name.clone();
-        let partner_status = partner
-            .as_deref()
-            .and_then(|name| chat.with_character(name, |c| c.status))
-            .unwrap_or(Status::Offline);
         let mut go_back = false;
         let mut leave = false;
         let mut open_partner_profile = false;
         let compact = ui.available_height() < 200.0;
         let bar_h = if compact { 44.0 } else { 52.0 };
 
-        // Single top bar: [←]  [Avatar + Name]  [×]
+        // Keep the close target at the far right for both channels and PMs.
         let (_, bar_rect) = ui.allocate_space(vec2(ui.available_width(), bar_h));
         let btn_side = if compact { 38.0 } else { 44.0 };
         let left_rect = Rect::from_center_size(
@@ -65,21 +70,28 @@ impl Live {
                 pos2(bar_rect.right() - btn_side * 0.5, bar_rect.center().y),
                 vec2(btn_side, btn_side),
             );
+            if gear_button(ui, right_rect.translate(vec2(-btn_side - 4.0, 0.0))) {
+                self.tools.panel = Panel::Settings;
+                ui.ctx().request_repaint();
+                return None;
+            }
             if close_x_button(ui, right_rect) {
                 leave = true;
             }
         }
-        let side_pad = btn_side + 10.0;
+        let side_pad = btn_side + 8.0;
+        let actions = if console { 0.0 } else { btn_side + 4.0 };
         let center_rect = Rect::from_min_max(
             pos2(bar_rect.left() + side_pad, bar_rect.top()),
             pos2(
-                (bar_rect.right() - side_pad).max(bar_rect.left() + side_pad + 1.0),
+                (bar_rect.right() - side_pad - actions).max(bar_rect.left() + side_pad + 1.0),
                 bar_rect.bottom(),
             ),
         );
         let avatar_side = if compact { 28.0 } else { 34.0 };
         let avatar_gap = 8.0;
-        let name_max_w = (center_rect.width() - avatar_side - avatar_gap).max(1.0);
+        let chevron = if !console && !is_private { 18.0 } else { 0.0 };
+        let name_max_w = (center_rect.width() - avatar_side - avatar_gap - chevron).max(1.0);
         let mut name_job = egui::text::LayoutJob::simple_singleline(
             conv_name.clone(),
             bold(if compact { 16.0 } else { 18.0 }),
@@ -89,7 +101,22 @@ impl Live {
         name_job.wrap.max_rows = 1;
         name_job.wrap.break_anywhere = true;
         let galley = ui.fonts(|f| f.layout_job(name_job));
-        let group_w = avatar_side + avatar_gap + galley.size().x;
+        let sender = (self.character_count > 1).then(|| {
+            let mut job = egui::text::LayoutJob::simple_singleline(
+                format!("As {}", chat.own_character),
+                FontId::proportional(13.0),
+                SKY,
+            );
+            job.wrap.max_width = name_max_w;
+            job.wrap.max_rows = 1;
+            job.wrap.break_anywhere = true;
+            ui.fonts(|f| f.layout_job(job))
+        });
+        let sender_size = sender
+            .as_ref()
+            .map(|label| label.size())
+            .unwrap_or_default();
+        let group_w = avatar_side + avatar_gap + galley.size().x.max(sender_size.x) + chevron;
         let start_x = (center_rect.center().x - group_w * 0.5).max(center_rect.left());
         let hit_rect = Rect::from_min_max(
             pos2(start_x - 4.0, bar_rect.top()),
@@ -101,34 +128,30 @@ impl Live {
         let center_resp = ui.interact(
             hit_rect,
             ui.id().with("feed-profile"),
-            if is_private {
+            if !console {
                 Sense::click()
             } else {
                 Sense::hover()
             },
         );
+        if chevron > 0.0 {
+            let mid = pos2(start_x + group_w - 7.0, bar_rect.center().y);
+            ui.painter().add(egui::Shape::line(
+                vec![
+                    mid + vec2(-4.5, -2.),
+                    mid + vec2(0., 2.5),
+                    mid + vec2(4.5, -2.),
+                ],
+                Stroke::new(1.8_f32, SKY),
+            ));
+        }
         let avatar_rect = Rect::from_center_size(
             pos2(start_x + avatar_side * 0.5, bar_rect.center().y),
             vec2(avatar_side, avatar_side),
         );
-        let round = (avatar_side * 0.5).round() as u8;
         if is_private {
             let p_name = partner.as_deref().unwrap_or(&conv_name);
-            if !self.media.paint(ui, p_name, avatar_rect, round) {
-                ui.painter()
-                    .circle_filled(avatar_rect.center(), avatar_side * 0.5, PANEL);
-                ui.painter().text(
-                    avatar_rect.center(),
-                    Align2::CENTER_CENTER,
-                    p_name.chars().next().unwrap_or('?'),
-                    bold(15.0),
-                    SKY,
-                );
-            }
-            let dot_pos = avatar_rect.right_bottom() - vec2(4.0, 4.0);
-            ui.painter().circle_filled(dot_pos, 5.5, NAVY);
-            ui.painter()
-                .circle_filled(dot_pos, 4.0, status_color(partner_status));
+            super::avatar::header(ui, &mut self.media, avatar_rect, chat, p_name);
         } else {
             let symbol = if console { ">" } else { "#" };
             let color = if console { MUTED } else { SKY };
@@ -147,13 +170,22 @@ impl Live {
         }
         let text_pos = pos2(
             avatar_rect.right() + avatar_gap,
-            bar_rect.center().y - galley.size().y * 0.5,
+            bar_rect.center().y - (galley.size().y + sender_size.y) * 0.5,
         );
+        if let Some(sender) = sender {
+            ui.painter()
+                .galley(text_pos + vec2(0., galley.size().y), sender, SKY);
+        }
         ui.painter().galley(text_pos, galley, TEXT);
         ui.painter().line_segment(
             [bar_rect.left_bottom(), bar_rect.right_bottom()],
             Stroke::new(1.0_f32, PANEL),
         );
+        if !is_private && !console && center_resp.clicked() {
+            self.tools.panel = Panel::About;
+            ui.ctx().request_repaint();
+            return None;
+        }
         if is_private && center_resp.clicked() {
             open_partner_profile = true;
         }
@@ -208,7 +240,13 @@ impl Live {
                     draft: conv.entered_chat.clone(),
                 }
                 .place(ui);
-                crate::eicons::suggest(ui, &mut self.media, &chat.char_settings, &mut editor);
+                crate::eicons::suggest(
+                    ui,
+                    &mut self.media,
+                    &chat.char_settings,
+                    settings,
+                    &mut editor,
+                );
                 prompt = Some(editor);
                 match typing {
                     TypingStatus::Typing => {
@@ -268,7 +306,7 @@ impl Live {
                                         m.is_own,
                                     )
                                 })
-                                .show(ui, Some((&mut self.media, &m.sender)));
+                                .show(ui, Some(&mut self.media), Some((chat, embeds)));
                             if action != MessageAction::None {
                                 pending_action = action;
                             }
@@ -289,7 +327,7 @@ impl Live {
                     }
                 } else if self.scroll_settle > 0 {
                     self.scroll_settle -= 1;
-                } else if !console {
+                } else if !console && ui.is_enabled() {
                     let scrollable = out.content_size.y > out.inner_rect.height() + 8.0;
                     let pulling_down = ui
                         .input(|i| i.pointer.any_down() && i.pointer.delta().y > 4.0)
@@ -311,6 +349,12 @@ impl Live {
         }
         match pending_action {
             MessageAction::None => {}
+            MessageAction::Image(url) => {
+                self.tools.viewer = Some(super::profile::viewer::ImageViewer::chat(url));
+                ui.ctx().request_repaint();
+                return None;
+            }
+            MessageAction::Mosaic(code) => self.manage_eicon(chat, code, true),
             MessageAction::Link(link) => self.handle_link(chat, link, ui.ctx()),
             MessageAction::Profile(name) => self.open_profile(chat, &name, ui.ctx()),
             MessageAction::CopyText(text) | MessageAction::CopyBbcode(text) => {

@@ -14,6 +14,10 @@ eframe = { workspace = true, features = ["android-native-activity"] }
 jni = "0.21"
 rustls.workspace = true
 
+reqwest.workspace = true
+futures-util.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
 egui.workspace = true
 chrono.workspace = true
 image.workspace = true
@@ -25,7 +29,12 @@ tokio.workspace = true
 fchat-bbcode = { path = "../fchat-bbcode" }
 
 [dev-dependencies]
+arboard.workspace = true
 tempfile = "3"
+reqwest.workspace = true
+futures-util.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
 egui.workspace = true
 chrono.workspace = true
 image.workspace = true

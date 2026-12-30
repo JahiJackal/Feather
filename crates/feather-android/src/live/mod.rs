@@ -1,15 +1,25 @@
+pub(crate) mod avatar;
 mod chats;
 mod conv_menu;
+mod conversation;
 mod directory;
 #[cfg(test)]
 mod feature_tests;
 mod feed;
+mod input;
+mod picker;
 mod profile;
 mod reorder;
+mod session;
+#[cfg(test)]
+mod session_tests;
+pub(crate) use session::service_name;
+pub use session::{notification_key, SharedSessions};
 mod settings;
 mod status;
 #[cfg(test)]
 mod tests;
+mod upload;
 pub(crate) mod widgets;
 
 use crate::{
@@ -40,6 +50,7 @@ pub type TextCallback = Arc<dyn Fn(&str) + Send + Sync>;
 pub struct Background {
     pub notify: NotifyCallback,
     pub cancel: CancelCallback,
+    pub clear_character: TextCallback,
     pub status: StatusCallback,
     pub open_url: TextCallback,
     pub copy_text: TextCallback,
@@ -50,6 +61,7 @@ impl Default for Background {
         Self {
             notify: Arc::new(|_| {}),
             cancel: Arc::new(|_| {}),
+            clear_character: Arc::new(|_| {}),
             status: Arc::new(|_, _| {}),
             open_url: Arc::new(|_| {}),
             copy_text: Arc::new(|_| {}),
@@ -99,6 +111,7 @@ struct Session {
     settings: GeneralSettings,
     visible_feed: Option<Instant>,
     visible_app: Option<Instant>,
+    foreground_count: Option<usize>,
 }
 
 pub struct Live {
@@ -111,6 +124,11 @@ pub struct Live {
     status_editor: status::StatusEditor,
     profile: profile::ProfileState,
     conv_menu: Option<conv_menu::ConvMenu>,
+    tools: conversation::Tools,
+    upload: Option<upload::Upload>,
+    library: picker::Library,
+    picker: Option<picker::Picker>,
+    resume_cursor: Option<i32>,
     hold: reorder::HoldTracker,
     bar_swipe_start: Option<egui::Pos2>,
     new_pm: bool,
@@ -135,78 +153,23 @@ pub struct Live {
 }
 
 impl Live {
-    pub fn new(
-        root: &Path,
-        account: String,
-        password: String,
-        character: String,
-    ) -> Self {
-        let settings = GeneralSettings {
-            save_login: false,
-            log_messages: true,
-            log_channels: true,
-            log_ads: false,
-            ..Default::default()
-        };
-        let store = SettingsStore::new(root);
-        let profile = profile::ProfileState::new(account.clone(), password.clone());
-        let chat = ChatSession::new(
-            account,
-            password,
-            character,
-            settings.host.clone(),
-            crate::syncing::logs(root),
-            store,
-            GlobalAdCoordinator::new(),
-            SharedServerState::new(),
-        );
-        Self {
-            media: Default::default(),
-            session: Arc::new(Mutex::new(Session {
-                chat,
-                settings,
-                visible_feed: None,
-                visible_app: Some(Instant::now()),
-            })),
-            bg: Background::default(),
-            ctx: None,
-            screen: Screen::Chats,
-            nav_stack: Vec::new(),
-            status_editor: status::StatusEditor::default(),
-            profile,
-            conv_menu: None,
-            hold: reorder::HoldTracker::default(),
-            bar_swipe_start: None,
-            new_pm: false,
-            people_query: String::new(),
-            group: directory::Group::default(),
-            refreshed: Instant::now(),
-            pending: None,
-            query: String::new(),
-            notice: String::new(),
-            cache: HashMap::new(),
-            scroll: false,
-            scroll_settle: 0,
-            preserve_scroll: None,
-            character_index: 0,
-            character_count: 1,
-            switch_character: 0,
-            add_character_requested: false,
-            disconnect_character: false,
-            logout: false,
-            sync_requested: false,
-            activity: None,
-        }
-    }
-
     pub fn own_character(&self) -> String {
         self.session.lock().unwrap().chat.own_character.clone()
     }
 
-    pub fn apply_update(&mut self, update:&fchat_storage::sync_pins::SyncUpdate) {
-        let mut session=self.session.lock().unwrap();
+    pub fn apply_update(&mut self, update: &fchat_storage::sync_pins::SyncUpdate) {
+        let mut session = self.session.lock().unwrap();
         update.apply_general(&mut session.settings);
         session.chat.apply_sync_update(update);
+    }
+
+    pub fn own_presence(&self) -> (String, fchat_protocol::Status) {
+        let session = self.session.lock().unwrap();
+        let chat = &session.chat;
+        (
+            chat.own_character.clone(),
+            avatar::presence(chat, &chat.own_character),
+        )
     }
 
     pub fn connection_info(&self) -> (String, &'static str) {
@@ -221,72 +184,12 @@ impl Live {
         let session = self.session.clone();
         let mut guard = session.lock().unwrap();
         if key == CONSOLE_KEY || guard.chat.conversation(key).is_some() {
+            self.conv_menu = None;
             self.select(&mut guard.chat, key);
             true
         } else {
             false
         }
-    }
-
-    pub fn connect(
-        &mut self,
-        runtime: &tokio::runtime::Runtime,
-        api: ApiClient,
-        ctx: egui::Context,
-        bg: Background,
-    ) {
-        self.bg = bg.clone();
-        self.ctx = Some(ctx.clone());
-        self.profile
-            .attach(runtime.handle().clone(), api.clone(), ctx.clone());
-        self.session
-            .lock()
-            .unwrap()
-            .chat
-            .connect(runtime.handle(), api);
-        let weak = Arc::downgrade(&self.session);
-        // NativeActivity stops rendering when paused. Keep draining the desktop
-        // transport while the foreground service keeps this process alive, slowing
-        // the poll cadence when backgrounded to save battery.
-        runtime.spawn(async move {
-            let mut last_status = "";
-            let mut delay = Duration::from_millis(120);
-            loop {
-                tokio::time::sleep(delay).await;
-                let Some(session) = weak.upgrade() else { break };
-                let (changed, notes, character, status_label) = {
-                    let mut guard = session.lock().unwrap();
-                    let Session {
-                        chat,
-                        settings,
-                        visible_feed,
-                        visible_app,
-                    } = &mut *guard;
-                    delay = tick_delay(*visible_app);
-                    let focused =
-                        visible_feed.is_some_and(|t| t.elapsed() < Duration::from_secs(1));
-                    let changed = chat.tick(settings, focused);
-                    let notes = std::mem::take(&mut chat.pending_notifications);
-                    let label = connection_label(&chat.status);
-                    let character = if label != last_status {
-                        Some(chat.own_character.clone())
-                    } else {
-                        None
-                    };
-                    (changed, notes, character, label)
-                };
-                for note in &notes {
-                    (bg.notify)(note);
-                }
-                if let Some(character) = character {
-                    last_status = status_label;
-                    (bg.status)(&character, status_label);
-                }
-                if changed {
-                    ctx.request_repaint();
-                }
-            }
-        });
     }
 
     pub(super) fn push_nav(&mut self, chat: &ChatSession) {
@@ -320,7 +223,7 @@ impl Live {
                         self.notice.clear();
                         self.cache.clear();
                         chat.select_conversation(&key);
-                        (self.bg.cancel)(&key);
+                        (self.bg.cancel)(&notification_key(&chat.own_character, &key));
                         self.new_pm = false;
                         self.screen = Screen::Feed;
                         self.scroll = false;
@@ -344,6 +247,9 @@ impl Live {
     }
 
     fn select(&mut self, chat: &mut ChatSession, key: &str) {
+        self.picker = None;
+        self.resume_cursor = None;
+        self.tools = Default::default();
         if self.screen != Screen::Feed || chat.selected_key != key {
             self.push_nav(chat);
         }
@@ -351,7 +257,7 @@ impl Live {
         self.notice.clear();
         self.cache.clear();
         chat.select_conversation(key);
-        (self.bg.cancel)(key);
+        (self.bg.cancel)(&notification_key(&chat.own_character, key));
         self.new_pm = false;
         self.screen = Screen::Feed;
         self.scroll = true;
@@ -372,86 +278,10 @@ impl Live {
 
     fn handle_link(&mut self, chat: &mut ChatSession, link: Link, ctx: &egui::Context) {
         match link {
+            Link::Eicon(name) => self.manage_eicon(chat, name, false),
             Link::Url(href) => (self.bg.open_url)(&href),
             Link::User(name) => self.open_profile(chat, &name, ctx),
             Link::Channel { id, .. } => self.join(chat, id),
-        }
-    }
-
-    pub fn finish(&mut self, prompt: Prompt, value: &str) {
-        let session = self.session.clone();
-        let mut guard = session.lock().unwrap();
-        let Session { chat, settings, .. } = &mut *guard;
-        match prompt {
-            Prompt::Message { key, .. } => {
-                let Some(text) = value.strip_prefix('S').or_else(|| value.strip_prefix('D')) else {
-                    return;
-                };
-                let active = chat.selected_key == key;
-                let Some(conv) = chat.conversation_mut(&key) else {
-                    self.notice = "Conversation closed. Nothing was sent.".into();
-                    return;
-                };
-                conv.entered_chat = text.into();
-                if value.starts_with('D') {
-                    if chat.status == ConnectionStatus::Connected {
-                        chat.notify_pm_input_changed(&key);
-                    }
-                } else if value.starts_with('S')
-                    && active
-                    && !conv.is_sending_ads
-                    && chat.status == ConnectionStatus::Connected
-                {
-                    chat.send_input(&key, settings);
-                    self.scroll = true;
-                } else if value.starts_with('S') {
-                    chat.flush_drafts();
-                    self.notice = "Not sent. Your draft was kept.".into();
-                }
-            }
-            Prompt::StatusMessage(_) => {
-                if let Some(text) = value.strip_prefix('D') {
-                    self.status_editor.message = text.into();
-                } else if let Some(text) = value.strip_prefix('S') {
-                    self.status_editor.message = text.into();
-                    self.apply_status(chat);
-                }
-            }
-            Prompt::Memo(_) => {
-                if let Some(text) = value.strip_prefix('D') {
-                    self.profile.memo_draft = text.into();
-                } else if let Some(text) = value.strip_prefix('S') {
-                    self.profile.memo_draft = text.into();
-                    if let Some(ctx) = self.ctx.clone() {
-                        self.profile.save_memo(ctx);
-                    }
-                }
-            }
-            Prompt::Private => {
-                if let Some(name) = value.strip_prefix('S').map(str::trim) {
-                    if name.is_empty()
-                        || name == CONSOLE_KEY
-                        || name.starts_with('#')
-                        || name.eq_ignore_ascii_case(&chat.own_character)
-                    {
-                        self.notice = "Choose another character.".into();
-                        return;
-                    }
-                    let key = chat.ensure_private_conversation(name);
-                    self.select(chat, &key);
-                }
-            }
-            Prompt::People(_) => {
-                if let Some(query) = value.strip_prefix('S') {
-                    self.people_query = query.trim().to_lowercase();
-                }
-            }
-            Prompt::Filter(_) => {
-                if let Some(query) = value.strip_prefix('S') {
-                    self.query = query.trim().to_lowercase();
-                }
-            }
-            _ => {}
         }
     }
 
@@ -459,7 +289,8 @@ impl Live {
         self.ctx = Some(ctx.clone());
         let session = self.session.clone();
         let mut guard = session.lock().unwrap();
-        let chat = &mut guard.chat;
+        let Session { chat, settings, .. } = &mut *guard;
+        self.library.refresh(settings);
         self.profile.poll(chat);
         if let Some((key, since)) = self.pending.clone() {
             if chat.conversation(&key).is_some() {
@@ -473,18 +304,34 @@ impl Live {
         }
         let mut prompt = None;
         page(ctx, |ui| {
-            if matches!(self.screen, Screen::Chats | Screen::Friends | Screen::Settings) {
+            // Keep scroll offsets and widget interaction IDs local to the character.
+            let ui = &mut ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(ui.max_rect())
+                    .id_salt(&chat.own_character),
+            );
+            if self.picker.is_some() {
+                prompt = self.picker_view(ui, chat, settings);
+                return;
+            }
+            if self.upload_view(ui, chat) {
+                return;
+            }
+            if matches!(
+                self.screen,
+                Screen::Chats | Screen::Friends | Screen::Settings
+            ) {
                 self.navigation(ui, chat);
             }
             prompt = match self.screen {
                 Screen::Friends => self.friends(ui, chat),
                 Screen::Settings => {
-                    self.settings_screen(ui, chat);
+                    self.settings_screen(ui, chat, settings);
                     None
                 }
-                Screen::Feed => self.feed(ui, chat),
+                Screen::Feed => self.conversation(ui, chat, settings),
                 Screen::Chats => self.chats(ui, chat),
-                Screen::Status => self.status_screen(ui, chat),
+                Screen::Status => self.status_screen(ui, chat, settings),
                 Screen::Profile => self.profile_screen(ui, chat),
                 _ => self.directory(ui, chat),
             };
@@ -493,9 +340,23 @@ impl Live {
             self.show_conv_menu(ctx, chat);
             prompt = None;
         }
+        if let Some(field) = &mut prompt {
+            field.owner = Some(chat.own_character.clone());
+            if matches!(
+                field.prompt,
+                Prompt::Message { .. } | Prompt::StatusMessage(_)
+            ) {
+                if let Some(cursor) = self.resume_cursor.take() {
+                    field.choice = Some((field.prompt.fields().2.to_owned(), cursor));
+                }
+            }
+        }
         guard.visible_app = Some(Instant::now());
         if guard.chat.status == ConnectionStatus::Connected
             && self.screen == Screen::Feed
+            && self.picker.is_none()
+            && self.upload.is_none()
+            && self.tools.chat_visible()
             && ctx.input(|i| i.focused)
         {
             guard.visible_feed = Some(Instant::now());
@@ -511,6 +372,7 @@ impl Drop for Live {
     fn drop(&mut self) {
         if let Ok(mut guard) = self.session.lock() {
             guard.chat.disconnect();
+            (self.bg.clear_character)(&guard.chat.own_character);
         }
     }
 }

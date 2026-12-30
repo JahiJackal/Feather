@@ -1,4 +1,6 @@
-use egui::{text::LayoutJob, vec2, Color32, FontFamily, FontId, Rect, Sense, Stroke, TextFormat, Ui};
+use egui::{
+    text::LayoutJob, vec2, Color32, FontFamily, FontId, Rect, Sense, Stroke, TextFormat, Ui,
+};
 use fchat_bbcode::{BBCodeNode as Node, BBCodeParser};
 use std::time::Duration;
 
@@ -53,6 +55,7 @@ pub fn italic(size: f32) -> FontId {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Link {
+    Eicon(String),
     Url(String),
     User(String),
     Channel { id: String, title: String },
@@ -291,7 +294,7 @@ pub fn paint_body(
     job.wrap.max_width = ui.available_width().max(1.0);
     job.wrap.break_anywhere = false;
     let galley = ui.fonts(|f| f.layout_job(job));
-    let sense = if body.spoiler || !body.links.is_empty() {
+    let sense = if body.spoiler || !body.links.is_empty() || !body.icons.is_empty() {
         Sense::click()
     } else {
         Sense::hover()
@@ -312,10 +315,7 @@ pub fn paint_body(
                     icons.next();
                     let side = glyph.advance_width.min(row.height());
                     let center = rect.min
-                        + vec2(
-                            glyph.pos.x + glyph.advance_width / 2.0,
-                            row.rect.center().y,
-                        );
+                        + vec2(glyph.pos.x + glyph.advance_width / 2.0, row.rect.center().y);
                     let cell = Rect::from_center_size(center, vec2(side, side));
                     if !ui.is_rect_visible(cell) {
                         continue;
@@ -344,6 +344,13 @@ pub fn paint_body(
                     if local.x >= glyph.pos.x - 4.0
                         && local.x <= glyph.pos.x + glyph.advance_width + 4.0
                     {
+                        if let Some((_, name)) = body
+                            .icons
+                            .iter()
+                            .find(|(section, _)| *section == glyph.section_index)
+                        {
+                            return (Some(Link::Eicon(name.clone())), false);
+                        }
                         if let Some(link) = body.link_for_section(glyph.section_index) {
                             return (Some(link.clone()), false);
                         }

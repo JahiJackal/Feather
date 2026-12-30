@@ -8,7 +8,7 @@ Use the [developer index](docs/INDEX.md) for feature paths. Follow the guide for
 | Crate | Owns |
 | --- | --- |
 | `feather-ui` | Desktop executable, platform setup, views, background tasks and media |
-| `feather-android` | [Android preview](docs/platforms/android.md) with a native composer and one shared-core chat session |
+| `feather-android` | [Android preview](docs/platforms/android.md) with a native composer and one shared-core chat session per connected character |
 | `feather-sync` | [Local network syncing](docs/features/syncing.md) discovery, pairing, encrypted transfer and device list UI |
 | `fchat-core` | Character sessions, conversations, matching and shared server state |
 | `fchat-storage` | Preferences, drafts, credentials, logs and backups |

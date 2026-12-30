@@ -13,6 +13,24 @@ import android.view.WindowInsets;
 public final class FeatherActivity extends NativeActivity {
     private static final int NOTIFY_PERMISSION_REQUEST = 1;
     private InlineEditor editor;
+    final ImagePicker images = new ImagePicker(this);
+    private byte[] selectedImage;
+
+    @Override protected void onActivityResult(int request, int code, Intent data) {
+        super.onActivityResult(request, code, data);
+        images.result(request, code, data);
+    }
+
+    synchronized void imageReady(int id, byte[] bytes) {
+        if (generation == id) selectedImage = bytes;
+    }
+
+    public synchronized byte[] takeImage(int id) {
+        if (generation != id) return null;
+        byte[] bytes = selectedImage;
+        selectedImage = null;
+        return bytes;
+    }
     private int generation;
     private String result;
     private volatile int keyboard;
@@ -136,6 +154,7 @@ public final class FeatherActivity extends NativeActivity {
         if (intent == null) return;
         String key = intent.getStringExtra("conversation_key");
         if (key != null && !key.isEmpty()) {
+            intent.removeExtra("conversation_key");
             pendingConversation = key;
         }
     }
@@ -161,6 +180,7 @@ public final class FeatherActivity extends NativeActivity {
 
     public synchronized String takeInput(int id) {
         if (generation != id) return null;
+        if (result == null && selectedImage != null) return "I";
         String value = result;
         result = null;
         return value != null && value.startsWith("Q") ? "S" + value.substring(1) : value;
@@ -169,18 +189,19 @@ public final class FeatherActivity extends NativeActivity {
     // This activity owns a native surface and input queue. A child window lets a
     // real EditText receive touches only within the slot allocated by the renderer.
     public void bind(int id, String kind, String hint, String draft,
-                     int x, int y, int width, int height) {
+                     int x, int y, int width, int height, int cursor) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
             if (generation != id) {
                 detachEditor();
                 synchronized (this) {
+                    selectedImage = null;
                     generation = id;
                     result = null;
                 }
                 if (kind.equals("login")) new LoginScreen(this);
                 else if (!kind.isEmpty()) {
-                    editor = new InlineEditor(this, id, kind, hint, draft);
+                    editor = new InlineEditor(this, id, kind, hint, draft, cursor);
                 }
             }
             if (editor != null) editor.place(x, y, width, height);

@@ -110,7 +110,7 @@ impl Live {
                         .to_string();
                     if row(
                         ui,
-                        Some(&mut self.media),
+                        Some((&mut self.media, status)),
                         &initial,
                         name,
                         status.display_name(),

@@ -62,6 +62,7 @@ impl Live {
         chat.own_status = status;
         chat.own_status_msg = msg.clone();
         if !msg.is_empty() {
+            chat.record_eicons(&msg);
             let history = &mut chat.char_settings.status_history;
             history.retain(|s| s != &msg);
             history.insert(0, msg);
@@ -85,7 +86,12 @@ impl Live {
         chat.save_char_settings();
     }
 
-    pub(super) fn status_screen(&mut self, ui: &mut Ui, chat: &mut ChatSession) -> Option<Field> {
+    pub(super) fn status_screen(
+        &mut self,
+        ui: &mut Ui,
+        chat: &mut ChatSession,
+        settings: &fchat_storage::GeneralSettings,
+    ) -> Option<Field> {
         if widgets::title(ui, "Status", &chat.own_character, "Back") {
             let ctx = ui.ctx().clone();
             self.go_back(chat, &ctx);
@@ -95,9 +101,9 @@ impl Live {
         let mut toggle_pin = false;
         let chosen = self.status_editor.status;
         ui.columns(3, |cols| {
-            for (col, status) in cols
-                .iter_mut()
-                .zip([Status::Online, Status::Looking, Status::Away])
+            for (col, status) in
+                cols.iter_mut()
+                    .zip([Status::Online, Status::Looking, Status::Away])
             {
                 if status_chip(col, status, chosen == status) {
                     self.status_editor.status = status;
@@ -113,7 +119,13 @@ impl Live {
         });
 
         let mut field = Prompt::StatusMessage(self.status_editor.message.clone()).place(ui);
-        crate::eicons::suggest(ui, &mut self.media, &chat.char_settings, &mut field);
+        crate::eicons::suggest(
+            ui,
+            &mut self.media,
+            &chat.char_settings,
+            settings,
+            &mut field,
+        );
         if let Some((text, _)) = &field.choice {
             self.status_editor.message = text.clone();
         }
@@ -164,10 +176,8 @@ impl Live {
                     ui.label(RichText::new(heading).font(bold(14.0)).color(MUTED));
                     for entry in items {
                         let preview = fchat_bbcode::strip_bbcode_for_notification(entry);
-                        let (rect, resp) = ui.allocate_exact_size(
-                            vec2(ui.available_width(), 46.0),
-                            Sense::click(),
-                        );
+                        let (rect, resp) = ui
+                            .allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
                         if ui.is_rect_visible(rect) {
                             ui.painter().rect_filled(rect, 10, PANEL);
                             widgets::line(

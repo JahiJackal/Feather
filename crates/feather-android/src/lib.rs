@@ -12,6 +12,12 @@ mod media;
 mod rich;
 mod syncing;
 
+// Use the very same provider, request, progress and optimization code as desktop.
+// The Android document picker supplies bytes instead of a desktop file or clipboard.
+#[path = "../../feather-ui/src/uploader/mod.rs"]
+#[allow(dead_code, unused_imports)]
+mod uploader;
+
 #[cfg(target_os = "android")]
 mod android {
     use super::{
@@ -27,114 +33,8 @@ mod android {
     };
     use std::{sync::Arc, time::Duration};
 
-    fn call_bridge(
-        bridge: &(JavaVM, GlobalRef),
-        f: impl FnOnce(&mut jni::JNIEnv, &JObject) -> jni::errors::Result<()>,
-    ) {
-        if let Ok(mut env) = bridge.0.attach_current_thread() {
-            let res = env.with_local_frame(12, |env| f(env, bridge.1.as_obj()));
-            if res.is_err() && env.exception_check().unwrap_or(false) {
-                let _ = env.exception_clear();
-            }
-        }
-    }
-
-    fn make_background(app: &AndroidApp) -> Background {
-        let bridge = (|| -> jni::errors::Result<(JavaVM, GlobalRef)> {
-            let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast())? };
-            let activity = unsafe { JObject::from_raw(app.activity_as_ptr().cast()) };
-            let global = {
-                let mut env = vm.attach_current_thread()?;
-                env.with_local_frame(8, |env| {
-                    let obj = env
-                        .call_method(&activity, "createBridge", "()Ljava/lang/Object;", &[])?
-                        .l()?;
-                    env.new_global_ref(obj)
-                })?
-            };
-            Ok((vm, global))
-        })()
-        .ok()
-        .map(Arc::new);
-        let Some(bridge) = bridge else {
-            return Background::default();
-        };
-        let b_notify = bridge.clone();
-        let b_cancel = bridge.clone();
-        let b_status = bridge.clone();
-        let b_url = bridge.clone();
-        let b_copy = bridge;
-        Background {
-            notify: Arc::new(move |note| {
-                call_bridge(&b_notify, |env, obj| {
-                    let title = env.new_string(&note.title)?;
-                    let body = env.new_string(&note.body)?;
-                    let key = env.new_string(&note.conversation_key)?;
-                    env.call_method(
-                        obj,
-                        "notifyMessage",
-                        "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;Z)V",
-                        &[
-                            JValue::Object(&title),
-                            JValue::Object(&body),
-                            JValue::Object(&key),
-                            JValue::Bool(note.is_urgent.into()),
-                        ],
-                    )?;
-                    Ok(())
-                });
-            }),
-            cancel: Arc::new(move |key| {
-                call_bridge(&b_cancel, |env, obj| {
-                    let key = env.new_string(key)?;
-                    env.call_method(
-                        obj,
-                        "cancelNotification",
-                        "(Ljava/lang/String;)V",
-                        &[JValue::Object(&key)],
-                    )?;
-                    Ok(())
-                });
-            }),
-            status: Arc::new(move |character, status| {
-                call_bridge(&b_status, |env, obj| {
-                    let character = env.new_string(character)?;
-                    let status = env.new_string(status)?;
-                    env.call_method(
-                        obj,
-                        "updateConnection",
-                        "(Ljava/lang/String;Ljava/lang/String;)V",
-                        &[JValue::Object(&character), JValue::Object(&status)],
-                    )?;
-                    Ok(())
-                });
-            }),
-            open_url: Arc::new(move |url| {
-                call_bridge(&b_url, |env, obj| {
-                    let url = env.new_string(url)?;
-                    env.call_method(
-                        obj,
-                        "openUrl",
-                        "(Ljava/lang/String;)V",
-                        &[JValue::Object(&url)],
-                    )?;
-                    Ok(())
-                });
-            }),
-            copy_text: Arc::new(move |text| {
-                call_bridge(&b_copy, |env, obj| {
-                    let text = env.new_string(text)?;
-                    env.call_method(
-                        obj,
-                        "copyText",
-                        "(Ljava/lang/String;)V",
-                        &[JValue::Object(&text)],
-                    )?;
-                    Ok(())
-                });
-            }),
-        }
-    }
+    mod bridge;
+    use bridge::make_background;
 
     #[no_mangle]
     fn android_main(app: AndroidApp) {
@@ -168,7 +68,7 @@ mod android {
     struct Feather {
         app: AndroidApp,
         client: Client,
-        editing: Option<Prompt>,
+        editing: Option<Field>,
         generation: i32,
         bounds: [i32; 4],
         connection: Option<(String, &'static str)>,
@@ -263,7 +163,7 @@ mod android {
             submitted: Option<&str>,
         ) -> jni::errors::Result<()> {
             let same = match (&self.editing, &field) {
-                (Some(old), Some(new)) => old.same_target(&new.prompt),
+                (Some(old), Some(new)) => old.same_target(new),
                 (None, None) => return Ok(()),
                 _ => false,
             };
@@ -277,13 +177,18 @@ mod android {
                     self.generation = self.generation.wrapping_add(1);
                 }
                 self.with_activity(|env, activity| {
-                    let kind = env.new_string(kind)?;
+                    let demo = matches!(field.as_ref().map(|f| &f.prompt), Some(Prompt::Demo(_)));
+                    let kind = env.new_string(if demo { "demo" } else { kind })?;
+                    let cursor = field
+                        .as_ref()
+                        .and_then(|f| f.choice.as_ref())
+                        .map_or(-1, |v| v.1);
                     let hint = env.new_string(hint)?;
                     let draft = env.new_string(draft)?;
                     env.call_method(
                         activity,
                         "bind",
-                        "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;IIII)V",
+                        "(ILjava/lang/String;Ljava/lang/String;Ljava/lang/String;IIIII)V",
                         &[
                             JValue::Int(self.generation),
                             JValue::Object(&kind),
@@ -293,6 +198,7 @@ mod android {
                             JValue::Int(bounds[1]),
                             JValue::Int(bounds[2]),
                             JValue::Int(bounds[3]),
+                            JValue::Int(cursor),
                         ],
                     )?;
                     Ok(())
@@ -300,7 +206,7 @@ mod android {
                 self.bounds = bounds;
             }
             if same && matches!(kind, "message" | "private" | "status" | "memo") {
-                let old = self.editing.as_ref().unwrap().fields().2;
+                let old = self.editing.as_ref().unwrap().prompt.fields().2;
                 let choice = field.as_ref().and_then(|f| f.choice.as_ref());
                 if submitted.is_some()
                     || choice.is_some()
@@ -328,7 +234,7 @@ mod android {
                     })?;
                 }
             }
-            self.editing = field.map(|f| f.prompt);
+            self.editing = field;
             Ok(())
         }
     }
@@ -362,20 +268,36 @@ mod android {
         }
 
         fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-            if let Ok(Some(key)) = self.poll_open_conversation() {
-                self.client.open_conversation(&key);
-            }
+            // Drain edits against the original session before handling a notification tap.
             let mut submitted = None;
             if let Some(target) = &self.editing {
                 match self.poll() {
+                    Ok(Some(value)) if value == "I" => {
+                        let image = self.with_activity(|env, activity| {
+                            let bytes = env
+                                .call_method(
+                                    activity,
+                                    "takeImage",
+                                    "(I)[B",
+                                    &[JValue::Int(self.generation)],
+                                )?
+                                .l()?;
+                            env.convert_byte_array(jni::objects::JByteArray::from(bytes))
+                        });
+                        if let Ok(bytes) = image {
+                            self.client.image(target, bytes, ctx);
+                        }
+                    }
                     Ok(Some(value)) => {
-                        let prompt = target.clone();
+                        self.client.finish(target, &value);
                         if matches!(
-                            prompt,
+                            &target.prompt,
                             Prompt::Demo(_)
                                 | Prompt::Message { .. }
                                 | Prompt::Private
                                 | Prompt::StatusMessage(_)
+                                | Prompt::IconEdit { .. }
+                                | Prompt::Highlights { .. }
                                 | Prompt::Memo(_)
                         ) {
                             submitted = value.strip_prefix('S').map(str::to_owned);
@@ -386,20 +308,24 @@ mod android {
                                 Prompt::Demo(previous)
                                 | Prompt::PairCode(previous)
                                 | Prompt::StatusMessage(previous)
+                                | Prompt::IconEdit { text: previous, .. }
+                                | Prompt::Highlights { text: previous, .. }
                                 | Prompt::Memo(previous)
                                 | Prompt::Message {
                                     draft: previous, ..
                                 },
-                            ) = &mut self.editing
+                            ) = self.editing.as_mut().map(|field| &mut field.prompt)
                             {
                                 draft.clone_into(previous);
                             }
                         }
-                        self.client.finish(prompt, &value);
                     }
                     Ok(None) => {}
                     Err(_) => self.error = true,
                 }
+            }
+            if let Ok(Some(key)) = self.poll_open_conversation() {
+                self.client.open_conversation(&key);
             }
             let field = self.client.show(ctx);
             self.sync_connection(self.client.connection_info());

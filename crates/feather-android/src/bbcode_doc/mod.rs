@@ -24,6 +24,7 @@ pub enum DocAction {
 }
 
 pub struct DocRenderCtx<'a> {
+    pub chat: &'a fchat_core::ChatSession,
     pub scope: &'a str,
     pub inlines: &'a HashMap<String, ProfileInlineImage>,
     pub revealed: &'a mut HashSet<String>,
@@ -127,8 +128,12 @@ impl Walk<'_, '_> {
                                 let name = name.clone();
                                 avatars.next();
                                 let c = cell(glyph);
-                                if ui.is_rect_visible(c) && !self.ctx.media.paint(ui, &name, c, 8) {
-                                    crate::eicons::placeholder(ui, c, &name);
+                                if ui.is_rect_visible(c) {
+                                    if !self.ctx.media.paint(ui, &name, c, 8) {
+                                        crate::eicons::placeholder(ui, c, &name);
+                                    }
+                                    use crate::live::avatar::{dot, presence};
+                                    dot(ui, c, presence(self.ctx.chat, &name));
                                 }
                             }
                         }

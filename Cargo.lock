@@ -1575,6 +1575,7 @@ name = "feather-android"
 version = "0.14.2"
 dependencies = [
  "android-activity",
+ "arboard",
  "chrono",
  "eframe",
  "egui",
@@ -1583,11 +1584,15 @@ dependencies = [
  "fchat-protocol",
  "fchat-storage",
  "feather-sync",
+ "futures-util",
  "image",
  "jni 0.21.1",
+ "reqwest",
  "rustls",
+ "serde_json",
  "tempfile",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

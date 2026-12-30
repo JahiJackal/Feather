@@ -4,6 +4,7 @@ pub mod sxcu;
 mod file;
 mod request;
 pub use file::{UploadFile, EXTENSIONS};
+#[cfg(not(target_os = "android"))]
 pub use image_prep::read_clipboard_image;
 use request::execute_upload;
 pub use sxcu::parse_sxcu;

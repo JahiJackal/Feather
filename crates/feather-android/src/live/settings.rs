@@ -7,7 +7,12 @@ use egui::{vec2, Align2, FontId, RichText, ScrollArea, Sense, Ui};
 use fchat_core::{ChatSession, ConnectionStatus};
 
 impl Live {
-    pub(super) fn settings_screen(&mut self, ui: &mut Ui, chat: &ChatSession) {
+    pub(super) fn settings_screen(
+        &mut self,
+        ui: &mut Ui,
+        chat: &ChatSession,
+        settings: &mut fchat_storage::GeneralSettings,
+    ) {
         if widgets::title(ui, "Settings", &chat.own_character, "Sign out") {
             self.logout = true;
             return;
@@ -32,6 +37,24 @@ impl Live {
                 }
 
                 ui.add_space(10.0);
+                ui.label(
+                    RichText::new("Chat image previews")
+                        .font(bold(14.))
+                        .color(MUTED),
+                );
+                for policy in fchat_storage::MediaEmbedPolicy::ALL {
+                    if widgets::tab(ui, policy.label(), settings.media_embed_policy == policy)
+                        && !self
+                            .library
+                            .edit(settings, |s| s.media_embed_policy = policy)
+                    {
+                        self.notice = "Could not save preview preferences.".into();
+                    }
+                }
+                if !self.notice.is_empty() {
+                    ui.colored_label(CORAL, &self.notice);
+                }
+                ui.add_space(8.);
                 ui.label(RichText::new("Account").font(bold(14.0)).color(MUTED));
                 let conn = match &chat.status {
                     ConnectionStatus::Connected => {

@@ -34,10 +34,10 @@ final class InlineEditor {
     private final WindowManager.LayoutParams params = new WindowManager.LayoutParams();
     private boolean attached, updating;
 
-    InlineEditor(FeatherActivity activity, int id, String kind, String hint, String draft) {
+    InlineEditor(FeatherActivity activity, int id, String kind, String hint, String draft, int cursor) {
         this.activity = activity;
         this.id = id;
-        message = kind.equals("message");
+        message = kind.equals("message") || kind.equals("demo");
         filter = kind.equals("filter");
         pair = kind.equals("pair");
         status = kind.equals("status");
@@ -78,7 +78,7 @@ final class InlineEditor {
                 : multiline ? EditorInfo.IME_ACTION_NONE
                 : pair ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_GO));
         input.setText(draft);
-        input.setSelection(input.length());
+        input.setSelection(cursor < 0 ? input.length() : Math.min(cursor, input.length()));
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(pair ? 6 : status ? 255 : LIMIT)});
         row.addView(input, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
         action = button(filter ? "Clear" : message ? "Send" : pair ? "Pair" : (status || memo) ? "Save" : "Open");
@@ -103,7 +103,18 @@ final class InlineEditor {
             format("Bold", "b");
             format("Italic", "i");
             format("Spoiler", "spoiler");
-            format("Eicon", "eicon");
+            if (kind.equals("demo")) format("Eicon", "eicon");
+            else {
+                Button picker = tool("Eicon");
+                picker.setOnClickListener(v -> {
+                    int start = Math.max(0, input.getSelectionStart());
+                    int end = Math.max(0, input.getSelectionEnd());
+                    activity.publish(id, "E" + Math.min(start,end) + ":" + Math.max(start,end)
+                        + "\n" + input.getText());
+                });
+                picker.setOnLongClickListener(v -> { wrap("eicon"); return true; });
+                if (message) tool("Image").setOnClickListener(v -> activity.images.open(id));
+            }
         }
         updateAction();
         input.addTextChangedListener(new TextWatcher() {
@@ -220,20 +231,28 @@ final class InlineEditor {
         return b;
     }
 
-    private void format(String label, String tag) {
+    private Button tool(String label) {
         Button b = button(label);
+        b.setTextSize(13);
+        b.setSingleLine();
         tools.addView(b, new LinearLayout.LayoutParams(0, MATCH_PARENT, 1));
-        b.setOnClickListener(v -> {
-            int start = Math.min(input.getSelectionStart(), input.getSelectionEnd());
-            int end = Math.max(input.getSelectionStart(), input.getSelectionEnd());
-            if (start < 0) return;
-            String open = "[" + tag + "]";
-            String close = "[/" + tag + "]";
-            if (input.length() + open.length() + close.length() > LIMIT) return;
-            String replacement = open + input.getText().subSequence(start, end) + close;
-            input.getText().replace(start, end, replacement);
-            input.setSelection(start + (start == end ? open.length() : replacement.length()));
-            showKeyboard();
-        });
+        return b;
+    }
+
+    private void format(String label, String tag) {
+        tool(label).setOnClickListener(v -> wrap(tag));
+    }
+
+    private void wrap(String tag) {
+        int start = Math.min(input.getSelectionStart(), input.getSelectionEnd());
+        int end = Math.max(input.getSelectionStart(), input.getSelectionEnd());
+        if (start < 0) return;
+        String open = "[" + tag + "]";
+        String close = "[/" + tag + "]";
+        if (input.length() + open.length() + close.length() > LIMIT) return;
+        String replacement = open + input.getText().subSequence(start, end) + close;
+        input.getText().replace(start, end, replacement);
+        input.setSelection(start + (start == end ? open.length() : replacement.length()));
+        showKeyboard();
     }
 }

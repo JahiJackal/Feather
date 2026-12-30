@@ -7,18 +7,15 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
+import android.net.Uri;
 import java.util.HashMap;
 
 final class Notifications {
     private static final String CHANNEL_ID = "messages";
     private static final HashMap<String, Integer> COUNTS = new HashMap<>();
 
-    private static int idFor(String key) {
-        if (key == null || key.isEmpty()) return 2;
-        int id = key.hashCode();
-        // Keep id 0 and id 1 (foreground service) reserved.
-        return (id == 0 || id == 1) ? 2 : id;
-    }
+    // The tag is the entire character/conversation pair, even for colliding Java hashes.
+    private static final int MESSAGE_ID = 2;
 
     private static void ensureChannel(Context context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
@@ -52,12 +49,14 @@ final class Notifications {
 
             Intent open = new Intent(context, FeatherActivity.class);
             open.setAction("io.github.jahijackal.feather.OPEN_CONVERSATION");
+            // Extras alone do not distinguish PendingIntents.
+            open.setData(new Uri.Builder().scheme("feather").authority("messages")
+                .appendPath(key).build());
             open.putExtra("conversation_key", key);
             open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            int id = idFor(key);
             PendingIntent tap = PendingIntent.getActivity(
                 context,
-                id,
+                MESSAGE_ID,
                 open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
             );
@@ -77,7 +76,7 @@ final class Notifications {
                 .setNumber(count)
                 .setCategory(Notification.CATEGORY_MESSAGE)
                 .setVisibility(Notification.VISIBILITY_PRIVATE);
-            manager.notify(id, builder.build());
+            manager.notify(key, MESSAGE_ID, builder.build());
         } catch (Exception ignored) {
         }
     }
@@ -88,22 +87,19 @@ final class Notifications {
             COUNTS.remove(key);
             NotificationManager manager = context.getSystemService(NotificationManager.class);
             if (manager != null) {
-                manager.cancel(idFor(key));
+                manager.cancel(key, MESSAGE_ID);
             }
         } catch (Exception ignored) {
         }
     }
 
-    static synchronized void clearAll(Context context) {
-        try {
-            NotificationManager manager = context.getSystemService(NotificationManager.class);
-            if (manager != null) {
-                for (String key : COUNTS.keySet()) {
-                    manager.cancel(idFor(key));
-                }
-            }
-            COUNTS.clear();
-        } catch (Exception ignored) {
+    static synchronized void clearMatching(Context context, String prefix) {
+        for (String key : COUNTS.keySet().toArray(new String[0])) {
+            if (key.startsWith(prefix)) cancel(context, key);
         }
+    }
+
+    static void clearAll(Context context) {
+        clearMatching(context, "");
     }
 }

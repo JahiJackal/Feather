@@ -1,6 +1,6 @@
 use crate::{input::Field, media::Media};
 use egui::{vec2, Sense};
-use fchat_storage::CharacterSettings;
+use fchat_storage::{CharacterSettings, GeneralSettings};
 use std::ops::Range;
 
 use crate::{chat::PANEL, rich::SKY};
@@ -54,7 +54,9 @@ fn target(text: &str, caret: i32) -> Option<Range<usize>> {
     }
 }
 
-fn candidates(query: &str, ch: &CharacterSettings) -> Vec<String> {
+pub const STARTERS: [&str; 5] = ["wave", "smile", "hug", "lol", "heart"];
+
+fn candidates(query: &str, ch: &CharacterSettings, settings: &GeneralSettings) -> Vec<String> {
     let prefix = query.trim().to_lowercase();
     let mut names = Vec::new();
     let used = ch
@@ -64,8 +66,15 @@ fn candidates(query: &str, ch: &CharacterSettings) -> Vec<String> {
         .chain(ch.recent_eicons.iter().map(String::as_str))
         .chain(ch.favorite_eicons.iter().map(String::as_str));
     for name in std::iter::once(prefix.as_str())
+        .chain(settings.pinned_eicons.iter().map(String::as_str))
         .chain(used)
-        .chain(["wave", "smile", "hug", "lol", "heart"])
+        .chain(
+            settings
+                .eicon_categories
+                .iter()
+                .flat_map(|c| c.eicons.iter().map(String::as_str)),
+        )
+        .chain(STARTERS)
     {
         let key = name.trim().to_lowercase();
         if key.starts_with(&prefix)
@@ -120,13 +129,19 @@ fn active_name(ui: &Ui, text: &str) -> Option<Range<usize>> {
     target(text, caret)
 }
 
-pub fn suggest(ui: &mut Ui, media: &mut Media, ch: &CharacterSettings, field: &mut Field) {
+pub fn suggest(
+    ui: &mut Ui,
+    media: &mut Media,
+    ch: &CharacterSettings,
+    settings: &GeneralSettings,
+    field: &mut Field,
+) {
     let text = field.prompt.fields().2;
     let Some(range) = active_name(ui, text) else {
         return;
     };
     let query = &text[range.clone()];
-    let names = candidates(query, ch);
+    let names = candidates(query, ch, settings);
     // Wait for a pause before requesting an exact preview for a typed name.
     let now = ui.input(|i| i.time);
     let settled = ui.ctx().data_mut(|d| {
@@ -169,6 +184,32 @@ pub fn suggest(ui: &mut Ui, media: &mut Media, ch: &CharacterSettings, field: &m
     );
 }
 
+pub fn preview(
+    ui: &mut Ui,
+    media: &mut Media,
+    mosaic: &fchat_bbcode::mosaic::Mosaic<'_>,
+    height: f32,
+) {
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
+    paint_mosaic(ui, media, mosaic, rect);
+}
+
+pub fn paint_mosaic(
+    ui: &Ui,
+    media: &mut Media,
+    mosaic: &fchat_bbcode::mosaic::Mosaic<'_>,
+    rect: Rect,
+) {
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
+    let columns = mosaic.rows.iter().map(Vec::len).max().unwrap_or(1).max(1) as f32;
+    let rows = mosaic.rows.len().max(1) as f32;
+    let side = (rect.width() / columns).min(rect.height() / rows).min(80.);
+    let start = rect.center() - vec2(columns, rows) * side * 0.5;
+    media.mosaic(ui, mosaic, start, side);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,13 +227,40 @@ mod tests {
         assert!(target("[b]abc[/b]", 4).is_none());
     }
     #[test]
+    fn global_pins_survive_filtering_and_deduplicate_character_favorites() {
+        let ch = CharacterSettings {
+            favorite_eicons: vec!["Hug".into(), "Hugs".into()],
+            ..Default::default()
+        };
+        let pins = GeneralSettings {
+            pinned_eicons: vec!["hug".into(), "huge".into(), "wave".into()],
+            eicon_categories: vec![fchat_storage::EiconCategory {
+                name: "Animals".into(),
+                eicons: vec!["husky".into()],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        assert_eq!(
+            candidates("hu", &ch, &pins),
+            ["hu", "hug", "huge", "hugs", "husky"]
+        );
+    }
+
+    #[test]
     fn frequent_icons_fill_the_row_after_an_exact_match() {
         let ch = CharacterSettings {
             eicon_usage: vec![("Hugs".into(), 4), ("hUG".into(), 2)],
             ..Default::default()
         };
-        assert_eq!(&candidates("", &ch)[..2], ["hugs", "hug"]);
-        assert_eq!(candidates("Hug", &ch), ["hug", "hugs"]);
-        assert!(candidates("bad/path", &ch).is_empty());
+        assert_eq!(
+            &candidates("", &ch, &GeneralSettings::default())[..2],
+            ["hugs", "hug"]
+        );
+        assert_eq!(
+            candidates("Hug", &ch, &GeneralSettings::default()),
+            ["hug", "hugs"]
+        );
+        assert!(candidates("bad/path", &ch, &GeneralSettings::default()).is_empty());
     }
 }

@@ -102,7 +102,7 @@ impl Chooser {
         &mut self,
         ui: &mut Ui,
         account: &str,
-        connected: &[String],
+        connected: &[(String, fchat_protocol::Status)],
     ) -> Action {
         let compact = ui.available_height() < 400.0;
         if widgets::title(
@@ -148,7 +148,7 @@ impl Chooser {
                 {
                     self.toggle(name);
                 }
-                let is_open = connected.iter().any(|c| c.eq_ignore_ascii_case(name));
+                let is_open = connected.iter().any(|(c, _)| c.eq_ignore_ascii_case(name));
                 if ui
                     .add_sized(
                         [ui.available_width(), 48.0],
@@ -202,7 +202,7 @@ impl Chooser {
                             let selected = self.selected.as_ref() == Some(name);
                             let default = self.default.as_ref() == Some(name);
                             let pinned = self.pinned.contains(name);
-                            let is_open = connected.iter().any(|c| c.eq_ignore_ascii_case(name));
+                            let open = connected.iter().find(|(c, _)| c.eq_ignore_ascii_case(name));
                             let bg = if selected {
                                 Color32::from_rgb(30, 67, 99)
                             } else {
@@ -236,8 +236,9 @@ impl Chooser {
                                 TEXT,
                             );
                             job.wrap.max_width = width - 10.0;
-                            let badge = if is_open {
-                                Some(("Online", widgets::MINT))
+                            let badge = if let Some((_, status)) = open {
+                                crate::live::avatar::dot(ui, portrait, *status);
+                                Some(crate::live::avatar::badge(*status))
                             } else if default {
                                 Some(("Default", SKY))
                             } else if pinned {

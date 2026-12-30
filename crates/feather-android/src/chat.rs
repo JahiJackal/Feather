@@ -1,3 +1,4 @@
+mod content;
 use crate::rich::{bold, paint_body, Body, Link, AMBER, CORAL, SKY, TEXT};
 use egui::{vec2, Color32, FontId, Frame, RichText, Sense, Ui};
 use fchat_storage::LogMessageType;
@@ -58,6 +59,8 @@ pub(crate) enum MessageAction {
     None,
     Link(Link),
     Profile(String),
+    Image(String),
+    Mosaic(String),
     CopyText(String),
     CopyBbcode(String),
 }
@@ -70,9 +73,10 @@ pub(crate) struct Message {
     kind: LogMessageType,
     highlight: bool,
     is_own: bool,
-    body: Body,
+    blocks: Vec<content::Block>,
     revealed: bool,
     actions: bool,
+    collapsed: u8,
 }
 
 impl Message {
@@ -85,9 +89,10 @@ impl Message {
             kind: LogMessageType::Message,
             highlight: false,
             is_own: false,
-            body: Body::parse(text, false),
+            blocks: vec![content::Block::Text(Body::parse(text, false))],
             revealed: false,
             actions: false,
+            collapsed: 0,
         }
     }
 
@@ -100,11 +105,6 @@ impl Message {
         highlight: bool,
         is_own: bool,
     ) -> Self {
-        let body = if kind == LogMessageType::Action {
-            Body::parse_action(text, false)
-        } else {
-            Body::parse(text, false)
-        };
         Self {
             name: label.into(),
             sender: sender.into(),
@@ -113,16 +113,18 @@ impl Message {
             kind,
             highlight,
             is_own,
-            body,
+            blocks: content::blocks(text, kind == LogMessageType::Action, false),
             revealed: false,
             actions: false,
+            collapsed: 0,
         }
     }
 
     pub(crate) fn show(
         &mut self,
         ui: &mut Ui,
-        portrait: Option<(&mut crate::media::Media, &str)>,
+        media: Option<&mut crate::media::Media>,
+        chat: Option<(&fchat_core::ChatSession, bool)>,
     ) -> MessageAction {
         let mut action = MessageAction::None;
         let fill = if self.highlight {
@@ -143,7 +145,7 @@ impl Message {
             Frame::new()
         };
         let resp = frame.show(ui, |ui| {
-            action = self.show_inner(ui, portrait);
+            action = self.show_inner(ui, media, chat);
         });
         if self.highlight {
             let r = resp.response.rect;
@@ -160,7 +162,8 @@ impl Message {
     fn show_inner(
         &mut self,
         ui: &mut Ui,
-        mut portrait: Option<(&mut crate::media::Media, &str)>,
+        mut media: Option<&mut crate::media::Media>,
+        chat: Option<(&fchat_core::ChatSession, bool)>,
     ) -> MessageAction {
         let mut action = MessageAction::None;
         let has_profile = !self.sender.is_empty();
@@ -184,9 +187,9 @@ impl Message {
                 Sense::hover()
             };
             let (avatar, avatar_resp) = ui.allocate_exact_size(vec2(38.0, 38.0), sense);
-            if !portrait
-                .as_mut()
-                .is_some_and(|(cache, name)| cache.paint(ui, name, avatar, 19))
+            if !media
+                .as_deref_mut()
+                .is_some_and(|cache| cache.paint(ui, &self.sender, avatar, 19))
             {
                 ui.painter()
                     .circle_filled(avatar.center(), 19.0, color.gamma_multiply(0.17));
@@ -197,6 +200,12 @@ impl Message {
                     bold(17.0),
                     color,
                 );
+            }
+            if has_profile && ui.is_rect_visible(avatar) {
+                if let Some((chat, _)) = chat {
+                    use crate::live::avatar::{dot, presence};
+                    dot(ui, avatar, presence(chat, &self.sender));
+                }
             }
             if has_profile && avatar_resp.clicked() {
                 action = MessageAction::Profile(self.sender.clone());
@@ -244,19 +253,9 @@ impl Message {
                     }
                 });
 
-                let offline = portrait.is_none();
-                let media = portrait.map(|(cache, _)| cache);
-                let (clicked_link, spoiler_toggled) = paint_body(ui, &self.body, media, offline);
-                if let Some(link) = clicked_link {
-                    action = MessageAction::Link(link);
-                } else if spoiler_toggled {
-                    self.revealed = !self.revealed;
-                    self.body = if self.kind == LogMessageType::Action {
-                        Body::parse_action(&self.source, self.revealed)
-                    } else {
-                        Body::parse(&self.source, self.revealed)
-                    };
-                    ui.ctx().request_repaint();
+                let clicked = self.content(ui, media, chat.is_some_and(|(_, allow)| allow));
+                if clicked != MessageAction::None {
+                    action = clicked;
                 }
 
                 if self.actions {
@@ -387,7 +386,7 @@ impl Chat {
                     .show(ui, |ui| {
                         ui.add_space(18.0);
                         for msg in &mut self.messages {
-                            msg.show(ui, None);
+                            msg.show(ui, None, None);
                         }
                         if std::mem::take(&mut self.jump) {
                             ui.scroll_to_cursor(Some(egui::Align::BOTTOM));

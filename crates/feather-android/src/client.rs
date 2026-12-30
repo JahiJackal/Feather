@@ -11,6 +11,7 @@ use fchat_protocol::{ApiClient, ApiError};
 use std::{path::PathBuf, sync::mpsc, time::Duration};
 use tokio::runtime::{Builder, Runtime};
 
+mod input;
 use crate::input::{Field, Prompt};
 
 pub fn button(ui: &mut Ui, text: impl Into<String>) -> bool {
@@ -48,6 +49,25 @@ struct Account {
     password: String,
     chooser: Chooser,
     remember: Option<bool>,
+    shared: crate::live::SharedSessions,
+}
+
+impl Account {
+    fn start(
+        &mut self,
+        root: &std::path::Path,
+        character: String,
+        rt: &Runtime,
+        ctx: &Context,
+        bg: &crate::live::Background,
+    ) -> Live {
+        let mut live =
+            self.shared
+                .create(root, self.name.clone(), self.password.clone(), character);
+        live.media = Media::new(rt.handle().clone(), self.api.clone());
+        live.connect(rt, self.api.clone(), ctx.clone(), bg.clone());
+        live
+    }
 }
 
 type Reply = Result<Account, &'static str>;
@@ -100,37 +120,32 @@ impl Client {
             return None;
         };
         let (name, status) = sessions.get(*active)?.connection_info();
-        let label = if sessions.len() > 1 {
-            format!("{name} (+{})", sessions.len() - 1)
-        } else {
-            name
-        };
+        let label = crate::live::service_name(&name, sessions.len());
         Some((label, status))
     }
 
-    pub fn open_conversation(&mut self, key: &str) {
-        if let Stage::Online {
+    pub fn open_conversation(&mut self, target: &str) {
+        let Some((owner, key)) = target.split_once('\n') else {
+            return;
+        };
+        let Stage::Online {
             sessions,
             active,
             choosing,
             ..
         } = &mut self.stage
+        else {
+            return;
+        };
+        // An old notification must never fall back to a different character's PM.
+        if let Some(idx) = sessions
+            .iter()
+            .position(|live| live.own_character() == owner)
         {
-            if sessions
-                .get_mut(*active)
-                .is_some_and(|live| live.open_conversation(key))
-            {
+            if sessions[idx].open_conversation(key) {
+                *active = idx;
                 *choosing = false;
                 self.sync.close();
-                return;
-            }
-            for (idx, live) in sessions.iter_mut().enumerate() {
-                if idx != *active && live.open_conversation(key) {
-                    *active = idx;
-                    *choosing = false;
-                    self.sync.close();
-                    return;
-                }
             }
         }
     }
@@ -165,6 +180,7 @@ impl Client {
                         password,
                         chooser,
                         remember: Some(remember),
+                        shared: Default::default(),
                     })
                 }
                 Ok(_) => Err("There are no characters on this account."),
@@ -187,58 +203,6 @@ impl Client {
         }
     }
 
-    pub fn finish(&mut self, prompt: Prompt, result: &str) {
-        match prompt {
-            Prompt::Demo(_) => self.demo.finish(result),
-            Prompt::Login => {
-                if result == "C" {
-                    self.stage = Stage::Offline;
-                    return;
-                }
-                if result == "Y" {
-                    self.sync.open();
-                    return;
-                }
-                if let Some((name, password)) = result
-                    .strip_prefix(['R', 'S'])
-                    .and_then(|s| s.split_once('\n'))
-                {
-                    if !name.trim().is_empty() && !password.is_empty() {
-                        self.reset();
-                        self.login(name.trim().into(), password.into(), result.starts_with('R'));
-                    }
-                }
-            }
-            Prompt::PairCode(_) => self.sync.finish(result),
-            Prompt::Characters(_) => {
-                if let Some(query) = result.strip_prefix('S') {
-                    match &mut self.stage {
-                        Stage::Choose(account) => account.chooser.filter(query),
-                        Stage::Online {
-                            account,
-                            choosing: true,
-                            ..
-                        } => account.chooser.filter(query),
-                        _ => {}
-                    }
-                }
-            }
-            other => {
-                if let Stage::Online {
-                    sessions,
-                    active,
-                    choosing: false,
-                    ..
-                } = &mut self.stage
-                {
-                    if let Some(live) = sessions.get_mut(*active) {
-                        live.finish(other, result);
-                    }
-                }
-            }
-        }
-    }
-
     // Called once after a successful ticket response, never on submission.
     pub fn accepted_login(&mut self) -> Option<(&str, &str, bool)> {
         let Stage::Choose(account) = &mut self.stage else {
@@ -249,6 +213,26 @@ impl Client {
     }
 
     pub fn show(&mut self, ctx: &Context) -> Option<Field> {
+        let field = self.draw(ctx);
+        if let Stage::Online {
+            sessions,
+            active,
+            choosing,
+            ..
+        } = &self.stage
+        {
+            for (index, live) in sessions.iter().enumerate() {
+                let front = index == *active;
+                live.set_foreground(
+                    front.then_some(sessions.len()),
+                    front && !*choosing && !self.sync.is_open(),
+                );
+            }
+        }
+        field
+    }
+
+    fn draw(&mut self, ctx: &Context) -> Option<Field> {
         if let Stage::Waiting(rx) = &self.stage {
             match rx.try_recv() {
                 Ok(Ok(account)) => self.stage = Stage::Choose(Box::new(account)),
@@ -303,8 +287,7 @@ impl Client {
                 choosing,
             } => {
                 if *choosing {
-                    let connected: Vec<String> =
-                        sessions.iter().map(Live::own_character).collect();
+                    let connected: Vec<_> = sessions.iter().map(Live::own_presence).collect();
                     let mut back = false;
                     let mut open_sync = false;
                     let mut next_char = None;
@@ -340,14 +323,7 @@ impl Client {
                             return None;
                         }
                         if let (Some(root), Some(rt)) = (&self.root, &self.runtime) {
-                            let mut live = Live::new(
-                                root,
-                                account.name.clone(),
-                                account.password.clone(),
-                                character,
-                            );
-                            live.media = Media::new(rt.handle().clone(), account.api.clone());
-                            live.connect(rt, account.api.clone(), ctx.clone(), self.bg.clone());
+                            let live = account.start(root, character, rt, ctx, &self.bg);
                             sessions.push(live);
                             *active = sessions.len() - 1;
                             *choosing = false;
@@ -385,7 +361,8 @@ impl Client {
                                 return None;
                             }
                         } else if delta != 0 && total > 1 {
-                            *active = (*active as isize + delta).rem_euclid(total as isize) as usize;
+                            *active =
+                                (*active as isize + delta).rem_euclid(total as isize) as usize;
                             ctx.request_repaint();
                             return None;
                         }
@@ -427,16 +404,9 @@ impl Client {
             return None;
         }
         if let Some(character) = pick {
-            if let Stage::Choose(account) = std::mem::replace(&mut self.stage, Stage::Offline) {
+            if let Stage::Choose(mut account) = std::mem::replace(&mut self.stage, Stage::Offline) {
                 if let (Some(root), Some(rt)) = (&self.root, &self.runtime) {
-                    let mut live = Live::new(
-                        root,
-                        account.name.clone(),
-                        account.password.clone(),
-                        character,
-                    );
-                    live.media = Media::new(rt.handle().clone(), account.api.clone());
-                    live.connect(rt, account.api.clone(), ctx.clone(), self.bg.clone());
+                    let live = account.start(root, character, rt, ctx, &self.bg);
                     self.stage = Stage::Online {
                         account,
                         sessions: vec![live],
@@ -458,293 +428,4 @@ impl Drop for Client {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn cancelled_login_and_offline_input_do_not_start_a_connection() {
-        let mut client = Client::new(None);
-        assert!(matches!(client.stage, Stage::Login));
-        client.finish(Prompt::Login, "C");
-        assert!(client.accepted_login().is_none());
-        let demo = Prompt::Demo("draft".into());
-        assert_eq!(demo.fields(), ("message", "Write a message…", "draft"));
-        client.finish(demo, "Slocal");
-        assert!(client.runtime.is_none());
-        assert!(matches!(client.stage, Stage::Offline));
-        let ctx = Context::default();
-        crate::rich::install_fonts(&ctx);
-        let _ = ctx.run(Default::default(), |ctx| {
-            client.show(ctx);
-        });
-    }
-}
-
-#[cfg(test)]
-mod login_tests {
-    use super::*;
-
-    #[test]
-    fn credentials_are_offered_to_android_once_after_acceptance() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join(".sync-devices.json"),
-            r#"{"id":"00000000-0000-4000-8000-000000000002","enabled":false,"peers":{}}"#,
-        )
-        .unwrap();
-        let ctx = Context::default();
-        crate::rich::install_fonts(&ctx);
-        let mut client = Client::new(Some(dir.path().into()));
-        let _ = ctx.run(Default::default(), |ctx| {
-            assert!(matches!(
-                client.show(ctx),
-                Some(Field {
-                    prompt: Prompt::Login,
-                    ..
-                })
-            ))
-        });
-        for remember in [true, false] {
-            let (tx, rx) = mpsc::channel();
-            client.stage = Stage::Waiting(rx);
-            assert!(client.accepted_login().is_none());
-            tx.send(Ok(Account {
-                api: ApiClient::new(),
-                name: "demo".into(),
-                password: "fixture".into(),
-                chooser: Chooser::new(
-                    fchat_storage::SettingsStore::new(dir.path()),
-                    vec!["Test".into()],
-                    None,
-                    Media::default(),
-                ),
-                remember: Some(remember),
-            }))
-            .unwrap();
-            let _ = ctx.run(Default::default(), |ctx| {
-                client.show(ctx);
-            });
-            assert_eq!(client.accepted_login(), Some(("demo", "fixture", remember)));
-            assert!(client.accepted_login().is_none());
-        }
-        let (tx, rx) = mpsc::channel();
-        client.stage = Stage::Waiting(rx);
-        tx.send(Err("Declined")).unwrap();
-        let _ = ctx.run(Default::default(), |ctx| {
-            client.show(ctx);
-        });
-        assert!(client.accepted_login().is_none());
-    }
-
-    #[test]
-    fn client_reports_online_connection_and_opens_notified_conversation() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join(".sync-devices.json"),
-            r#"{"id":"00000000-0000-4000-8000-000000000004","enabled":false,"peers":{}}"#,
-        )
-        .unwrap();
-        let mut client = Client::new(Some(dir.path().into()));
-        assert!(client.connection_info().is_none());
-        let mut alice = Live::new(dir.path(), "acct".into(), String::new(), "Alice".into());
-        alice.finish(Prompt::Private, "SBob");
-        let mut nova = Live::new(dir.path(), "acct".into(), String::new(), "Nova".into());
-        nova.finish(Prompt::Private, "SCarol");
-        let account = Box::new(Account {
-            api: ApiClient::new(),
-            name: "acct".into(),
-            password: String::new(),
-            chooser: Chooser::new(
-                fchat_storage::SettingsStore::new(dir.path()),
-                vec!["Alice".into(), "Nova".into()],
-                None,
-                Media::default(),
-            ),
-            remember: None,
-        });
-        client.stage = Stage::Online {
-            account,
-            sessions: vec![alice, nova],
-            active: 0,
-            choosing: false,
-        };
-        client.sync.open();
-        assert_eq!(
-            client.connection_info(),
-            Some(("Alice (+1)".into(), "Disconnected"))
-        );
-        // Opening a conversation belonging to another open character switches to that character.
-        client.open_conversation("carol");
-        assert!(!client.sync.is_open());
-        assert_eq!(
-            client.connection_info(),
-            Some(("Nova (+1)".into(), "Disconnected"))
-        );
-
-        // Return from Carol's feed to Chats via the top-left Back arrow, then slide top bar to Alice.
-        let ctx = Context::default();
-        crate::rich::install_fonts(&ctx);
-        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(380.0, 780.0));
-        let run = |client: &mut Client, events: Vec<egui::Event>| {
-            ctx.run(
-                egui::RawInput {
-                    screen_rect: Some(rect),
-                    events,
-                    ..Default::default()
-                },
-                |ctx| {
-                    client.show(ctx);
-                },
-            )
-        };
-        run(&mut client, vec![]);
-        let back_pos = egui::pos2(rect.left() + 36.0, 36.0);
-        for pressed in [true, false] {
-            run(
-                &mut client,
-                vec![
-                    egui::Event::PointerMoved(back_pos),
-                    egui::Event::PointerButton {
-                        pos: back_pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: Default::default(),
-                    },
-                ],
-            );
-        }
-        run(&mut client, vec![]);
-        let start = egui::pos2(240.0, 36.0);
-        let end = egui::pos2(140.0, 36.0);
-        run(
-            &mut client,
-            vec![
-                egui::Event::PointerMoved(start),
-                egui::Event::PointerButton {
-                    pos: start,
-                    button: egui::PointerButton::Primary,
-                    pressed: true,
-                    modifiers: Default::default(),
-                },
-            ],
-        );
-        run(
-            &mut client,
-            vec![
-                egui::Event::PointerMoved(end),
-                egui::Event::PointerButton {
-                    pos: end,
-                    button: egui::PointerButton::Primary,
-                    pressed: false,
-                    modifiers: Default::default(),
-                },
-            ],
-        );
-        assert_eq!(
-            client.connection_info(),
-            Some(("Alice (+1)".into(), "Disconnected"))
-        );
-
-        // Alice was on Bob's feed; tap Back to Chats, then tap the far-right Console button.
-        run(&mut client, vec![]);
-        for pos in [
-            egui::pos2(rect.left() + 36.0, 36.0),
-            egui::pos2(rect.right() - 36.0, 36.0),
-        ] {
-            for pressed in [true, false] {
-                run(
-                    &mut client,
-                    vec![
-                        egui::Event::PointerMoved(pos),
-                        egui::Event::PointerButton {
-                            pos,
-                            button: egui::PointerButton::Primary,
-                            pressed,
-                            modifiers: Default::default(),
-                        },
-                    ],
-                );
-            }
-            run(&mut client, vec![]);
-        }
-        let out = run(&mut client, vec![]);
-        assert!(out.shapes.iter().any(|s| matches!(
-            &s.shape,
-            egui::Shape::Text(t) if t.galley.text() == "Console"
-        )));
-    }
-
-    #[test]
-    fn sync_opens_before_sign_in_and_returns_to_login_on_back() {
-        let dir = tempfile::tempdir().unwrap();
-        std::fs::write(
-            dir.path().join(".sync-devices.json"),
-            r#"{"id":"00000000-0000-4000-8000-000000000003","enabled":false,"peers":{}}"#,
-        )
-        .unwrap();
-        let ctx = Context::default();
-        crate::rich::install_fonts(&ctx);
-        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(360.0, 780.0));
-        let mut client = Client::new(Some(dir.path().into()));
-        client.finish(Prompt::Login, "Y");
-        assert!(client.sync.is_open());
-
-        let mut field = None;
-        let output = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(rect),
-                ..Default::default()
-            },
-            |ctx| {
-                field = client.show(ctx);
-            },
-        );
-        assert!(field.is_none());
-        let back_pos = output
-            .shapes
-            .iter()
-            .find_map(|s| match &s.shape {
-                egui::Shape::Text(t) if t.galley.text() == "Back" => {
-                    Some(t.pos + t.galley.size() * 0.5)
-                }
-                _ => None,
-            })
-            .expect("missing Back button on Sync screen");
-
-        for pressed in [true, false] {
-            let _ = ctx.run(
-                egui::RawInput {
-                    screen_rect: Some(rect),
-                    events: vec![
-                        egui::Event::PointerMoved(back_pos),
-                        egui::Event::PointerButton {
-                            pos: back_pos,
-                            button: egui::PointerButton::Primary,
-                            pressed,
-                            modifiers: Default::default(),
-                        },
-                    ],
-                    ..Default::default()
-                },
-                |ctx| {
-                    client.show(ctx);
-                },
-            );
-        }
-        assert!(!client.sync.is_open());
-        let _ = ctx.run(
-            egui::RawInput {
-                screen_rect: Some(rect),
-                ..Default::default()
-            },
-            |ctx| {
-                assert!(matches!(
-                    client.show(ctx),
-                    Some(Field {
-                        prompt: Prompt::Login,
-                        ..
-                    })
-                ));
-            },
-        );
-    }
-}
+mod tests;

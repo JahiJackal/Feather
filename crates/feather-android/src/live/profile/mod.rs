@@ -1,7 +1,7 @@
 mod icons;
 mod state;
 mod tabs;
-mod viewer;
+pub(super) mod viewer;
 
 pub(super) use state::ProfileState;
 
@@ -14,16 +14,16 @@ use self::{
     tabs::{render_details, render_images, render_kinks_area},
     viewer::ImageViewer,
 };
-use super::{status::status_color, widgets, Live, Screen};
+use super::{widgets, Live, Screen};
 use crate::{
     bbcode_doc::{parse_document, render_document, DocAction, DocRenderCtx},
-    chat::{MUTED, NAVY, PANEL},
+    chat::{MUTED, PANEL},
     input::{Field, Prompt},
     rich::{bold, paint_body, Body, Link, CORAL, SKY, TEXT},
 };
-use egui::{pos2, vec2, Align2, Color32, Frame, Rect, RichText, ScrollArea, Stroke, Ui};
+use egui::{pos2, vec2, Color32, Frame, Rect, RichText, ScrollArea, Stroke, Ui};
 use fchat_core::ChatSession;
-use fchat_protocol::{profile_url, Status};
+use fchat_protocol::profile_url;
 
 const PULL_REFRESH_THRESHOLD: f32 = 64.0;
 
@@ -65,16 +65,15 @@ impl Live {
 
         let name = self.profile.current.clone();
         let key = name.to_lowercase();
-        let (status, status_text, is_friend, is_bookmarked) = chat
+        let (status_text, is_friend, is_bookmarked) = chat
             .with_character(&name, |c| {
                 (
-                    c.status,
                     c.status_text.clone(),
                     c.is_friend || c.is_character_friend,
                     c.is_bookmarked,
                 )
             })
-            .unwrap_or((Status::Offline, String::new(), false, false));
+            .unwrap_or_default();
 
         // Single top bar matching Chat: [←]  [Avatar + Name]
         let (_, bar) = ui.allocate_space(vec2(ui.available_width(), 52.0));
@@ -105,21 +104,7 @@ impl Live {
             pos2(start_x + avatar_side * 0.5, bar.center().y),
             vec2(avatar_side, avatar_side),
         );
-        if !self.media.paint(ui, &name, avatar_rect, 17) {
-            ui.painter()
-                .circle_filled(avatar_rect.center(), 17.0, PANEL);
-            ui.painter().text(
-                avatar_rect.center(),
-                Align2::CENTER_CENTER,
-                name.chars().next().unwrap_or('?'),
-                bold(15.0),
-                SKY,
-            );
-        }
-        let dot_pos = avatar_rect.right_bottom() - vec2(4.0, 4.0);
-        ui.painter().circle_filled(dot_pos, 5.5, NAVY);
-        ui.painter()
-            .circle_filled(dot_pos, 4.0, status_color(status));
+        super::avatar::header(ui, &mut self.media, avatar_rect, chat, &name);
         ui.painter().galley(
             pos2(
                 avatar_rect.right() + avatar_gap,
@@ -349,6 +334,7 @@ impl Live {
                                 }
                                 if let Some((_, nodes)) = &self.profile.ast_cache {
                                     let mut rctx = DocRenderCtx {
+                                        chat,
                                         scope: &key,
                                         inlines: &profile.inlines,
                                         revealed: &mut self.profile.revealed,

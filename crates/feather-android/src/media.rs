@@ -18,6 +18,7 @@ const MAX_FETCHES: usize = 4;
 // Keep the same animation limits and delay handling without linking the desktop UI.
 #[path = "../../feather-ui/src/media/decode.rs"]
 mod decode;
+pub(crate) mod embeds;
 
 struct DecodedFrame {
     image: ColorImage,
@@ -32,6 +33,7 @@ struct Animation {
     duration: u64,
     pixels: usize,
     texture: Option<(usize, TextureHandle)>,
+    first: Option<TextureHandle>,
 }
 
 impl Animation {
@@ -51,6 +53,7 @@ impl Animation {
             duration,
             pixels,
             texture: None,
+            first: None,
         }
     }
 
@@ -115,6 +118,12 @@ impl Media {
         }
     }
 
+    pub(crate) fn network(&self) -> Option<(Handle, ApiClient)> {
+        self.source
+            .as_ref()
+            .map(|source| (source.runtime.clone(), source.api.clone()))
+    }
+
     fn poll(&mut self, ctx: &egui::Context) {
         let Some(source) = &self.source else { return };
         while let Ok((key, is_full, frames)) = source.rx.try_recv() {
@@ -173,6 +182,50 @@ impl Media {
         self.request(ui, name, rect, None)
     }
 
+    /// Keep partial mosaics still. A separate texture lets the same tile animate
+    /// elsewhere without modifying the frame displayed in an incomplete group.
+    pub(crate) fn mosaic(
+        &mut self,
+        ui: &Ui,
+        mosaic: &fchat_bbcode::mosaic::Mosaic<'_>,
+        start: egui::Pos2,
+        side: f32,
+    ) {
+        self.poll(ui.ctx());
+        let mut ready = true;
+        let mut tiles = Vec::new();
+        for (y, row) in mosaic.rows.iter().enumerate() {
+            for (x, name) in row.iter().enumerate() {
+                let key = eicon_url(name, true);
+                let offset = egui::vec2(x as f32, y as f32) * side;
+                let tile = Rect::from_min_size(start + offset, egui::Vec2::splat(side));
+                ready &= is_valid_flist_name(name) && self.ensure(ui, name, &key, false);
+                tiles.push((name, key, tile));
+            }
+        }
+        for (name, key, tile) in tiles {
+            if !ui.is_rect_visible(tile) {
+                continue;
+            }
+            if let Some((_, Some(icon))) = self.entries.get_mut(&key) {
+                if ready || icon.frames.len() == 1 {
+                    icon.paint(ui, tile, 0);
+                } else {
+                    let first = icon.first.get_or_insert_with(|| {
+                        ui.ctx().load_texture(
+                            "Mosaic preview",
+                            icon.frames[0].0.clone(),
+                            egui::TextureOptions::LINEAR,
+                        )
+                    });
+                    egui::Image::new(&*first).paint_at(ui, tile);
+                }
+            } else if side >= 14. {
+                crate::eicons::placeholder(ui, tile, name);
+            }
+        }
+    }
+
     /// Loads an image at up to `max_side` px preserving aspect ratio for inline images and lightbox.
     /// Returns `Some((texture_id, [w, h]))` once loaded, `None` while loading or on failure.
     pub fn full_image(
@@ -181,11 +234,34 @@ impl Media {
         url: &str,
         max_side: u32,
     ) -> Option<(egui::TextureId, [usize; 2], bool)> {
+        self.load_full(ctx, url, max_side, false)
+    }
+
+    pub fn chat_image(
+        &mut self,
+        ctx: &egui::Context,
+        url: &str,
+    ) -> Option<(egui::TextureId, [usize; 2], bool)> {
+        self.load_full(ctx, url, 1280, true)
+    }
+
+    fn load_full(
+        &mut self,
+        ctx: &egui::Context,
+        url: &str,
+        max_side: u32,
+        external: bool,
+    ) -> Option<(egui::TextureId, [usize; 2], bool)> {
+        let key = if external {
+            format!("chat:{url}")
+        } else {
+            url.to_owned()
+        };
         if !(url.starts_with("https://") || url.starts_with("http://")) {
             return None;
         }
         self.poll(ctx);
-        if let Some((used, tex, size)) = self.full.get_mut(url) {
+        if let Some((used, tex, size)) = self.full.get_mut(&key) {
             if let Some(handle) = tex {
                 *used = Instant::now();
                 return Some((handle.id(), *size, false));
@@ -197,15 +273,19 @@ impl Media {
         let Some(source) = &self.source else {
             return None;
         };
-        if self.pending.len() >= MAX_FETCHES || !self.pending.insert(url.to_owned()) {
+        if self.pending.len() >= MAX_FETCHES || !self.pending.insert(key.clone()) {
             return None;
         }
         let api = source.api.clone();
         let tx = source.tx.clone();
         let ctx = ctx.clone();
-        let key = url.to_owned();
+        let url = url.to_owned();
         source.runtime.spawn(async move {
-            let frames = fetch(&api, &key, false, max_side).await;
+            let frames = if external {
+                embeds::fetch_image(&url).await
+            } else {
+                fetch(&api, &url, false, max_side).await
+            };
             if tx.send((key, true, frames)).is_ok() {
                 ctx.request_repaint();
             }
@@ -214,8 +294,7 @@ impl Media {
     }
 
     pub fn paint_url(&mut self, ui: &Ui, url: &str, rect: Rect, round: u8) -> bool {
-        if !ui.is_rect_visible(rect)
-            || !(url.starts_with("https://") || url.starts_with("http://"))
+        if !ui.is_rect_visible(rect) || !(url.starts_with("https://") || url.starts_with("http://"))
         {
             return false;
         }
@@ -259,10 +338,19 @@ impl Media {
         } else {
             eicon_url(name, true)
         };
-        if let Some((used, image)) = self.entries.get_mut(&key) {
-            if let Some(image) = image {
-                *used = Instant::now();
+        if self.ensure(ui, name, &key, portrait.is_some()) {
+            if let Some((_, Some(image))) = self.entries.get_mut(&key) {
                 image.paint(ui, rect, portrait.unwrap_or(0));
+                return true;
+            }
+        }
+        false
+    }
+
+    fn ensure(&mut self, ui: &Ui, name: &str, key: &str, portrait: bool) -> bool {
+        if let Some((used, image)) = self.entries.get_mut(key) {
+            if image.is_some() {
+                *used = Instant::now();
                 return true;
             }
             if used.elapsed() < Duration::from_secs(60) {
@@ -272,15 +360,16 @@ impl Media {
         let Some(source) = &self.source else {
             return false;
         };
-        if self.pending.len() >= MAX_FETCHES || !self.pending.insert(key.clone()) {
+        if self.pending.len() >= MAX_FETCHES || !self.pending.insert(key.to_owned()) {
             return false;
         }
         let api = source.api.clone();
         let tx = source.tx.clone();
         let ctx = ui.ctx().clone();
-        let still = portrait.is_none().then(|| eicon_url(name, false));
+        let key = key.to_owned();
+        let still = (!portrait).then(|| eicon_url(name, false));
         source.runtime.spawn(async move {
-            let mut frames = fetch(&api, &key, portrait.is_none(), 128).await;
+            let mut frames = fetch(&api, &key, !portrait, 128).await;
             if let (None, Some(url)) = (&frames, still) {
                 frames = fetch(&api, &url, false, 128).await;
             }
@@ -298,7 +387,7 @@ async fn fetch(
     animated: bool,
     max_side: u32,
 ) -> Option<Vec<DecodedFrame>> {
-    let mut response = api
+    let response = api
         .http()
         .get(url)
         .send()
@@ -306,6 +395,14 @@ async fn fetch(
         .ok()?
         .error_for_status()
         .ok()?;
+    read_image(response, animated, max_side).await
+}
+
+async fn read_image(
+    mut response: reqwest::Response,
+    animated: bool,
+    max_side: u32,
+) -> Option<Vec<DecodedFrame>> {
     if response.content_length().unwrap_or_default() > MAX_BYTES as u64 {
         return None;
     }
@@ -340,16 +437,20 @@ async fn animation(bytes: Vec<u8>) -> Option<Vec<DecodedFrame>> {
     (!frames.is_empty()).then_some(frames)
 }
 
-fn decode(data: &[u8], max_side: u32) -> Option<ColorImage> {
+pub(crate) fn decode(data: &[u8], max_side: u32) -> Option<ColorImage> {
     let mut reader = image::ImageReader::new(Cursor::new(data))
         .with_guessed_format()
         .ok()?;
     let mut limits = image::Limits::default();
-    limits.max_image_width = Some(4096);
-    limits.max_image_height = Some(4096);
+    limits.max_image_width = Some(6144);
+    limits.max_image_height = Some(6144);
     limits.max_alloc = Some(64 * 1024 * 1024);
     reader.limits(limits);
-    let rgba = reader.decode().ok()?.thumbnail(max_side, max_side).into_rgba8();
+    let rgba = reader
+        .decode()
+        .ok()?
+        .thumbnail(max_side, max_side)
+        .into_rgba8();
     Some(ColorImage::from_rgba_unmultiplied(
         [rgba.width() as usize, rgba.height() as usize],
         rgba.as_raw(),
@@ -357,81 +458,4 @@ fn decode(data: &[u8], max_side: u32) -> Option<ColorImage> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn resizes_valid_images_and_rejects_non_images() {
-        assert_eq!(
-            decode(include_bytes!("../../../assets/icon.png"), 128)
-                .unwrap()
-                .size,
-            [128, 128]
-        );
-        assert!(decode(b"<html>unavailable</html>", 128).is_none());
-    }
-
-    #[test]
-    fn animated_eicons_follow_frame_delays_and_reject_oversized_canvases() {
-        let mut bytes = Vec::new();
-        let frames = [60, 130].into_iter().map(|ms| {
-            image::Frame::from_parts(
-                image::RgbaImage::from_pixel(32, 32, image::Rgba([ms as u8, 0, 0, 255])),
-                0,
-                0,
-                image::Delay::from_numer_denom_ms(ms, 1),
-            )
-        });
-        image::codecs::gif::GifEncoder::new(&mut bytes)
-            .encode_frames(frames)
-            .unwrap();
-        let rt = tokio::runtime::Builder::new_current_thread()
-            .build()
-            .unwrap();
-        let icon = Animation::new(rt.block_on(animation(bytes.clone())).unwrap());
-        assert_eq!(icon.pixels, 2048);
-        assert_eq!(icon.frame(59), (0, 1));
-        assert_eq!(icon.frame(60), (1, 130));
-        assert_eq!(icon.frame(190), (0, 60));
-        bytes[6..8].copy_from_slice(&5000u16.to_le_bytes());
-        assert!(rt.block_on(animation(bytes)).is_none());
-    }
-
-    #[test]
-    fn inline_images_follow_wrapped_glyphs_and_skip_hidden_spoilers() {
-        let mut media = Media::default();
-        let frame = || DecodedFrame {
-            image: ColorImage::new([4, 4], egui::Color32::RED),
-            delay: Duration::from_millis(50),
-        };
-        for key in ["one", "two", "hidden"] {
-            media.entries.insert(
-                eicon_url(key, true),
-                (Instant::now(), Some(Animation::new(vec![frame()]))),
-            );
-        }
-        let mut msg=crate::chat::Message::new("A",
-            "🐦 [eicon]one[/eicon][eicon]two[/eicon]\n[eicon]one[/eicon][spoiler][eicon]hidden[/eicon][/spoiler]");
-        let ctx = egui::Context::default();
-        crate::rich::install_fonts(&ctx);
-        let output = ctx.run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.set_max_width(180.);
-                msg.show(ui, Some((&mut media, "A")));
-            });
-        });
-        let tiles: Vec<_> = output
-            .shapes
-            .into_iter()
-            .filter(|s| s.shape.texture_id() != egui::TextureId::default())
-            .map(|s| s.shape.visual_bounding_rect())
-            .collect();
-        assert_eq!(tiles.len(), 3);
-        assert!(tiles[2].top() >= tiles[0].bottom());
-        assert!(media.entries[&eicon_url("hidden", true)]
-            .1
-            .as_ref()
-            .unwrap()
-            .texture
-            .is_none());
-    }
-}
+mod tests;
