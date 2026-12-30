@@ -1,4 +1,4 @@
-use super::is_pasteable_url;
+use super::{is_pasteable_url, selection, view};
 use crate::spellcheck::{
     extract_checkable_words, is_word_correct, read_clipboard_text, suggest_corrections,
 };
@@ -117,7 +117,7 @@ pub(super) fn attach_text_edit_context_menu(
                 let ba = char_idx_to_byte(buf, a);
                 let bb = char_idx_to_byte(buf, b);
                 ctx.copy_text(buf[ba..bb].to_string());
-                buf.replace_range(ba..bb, "");
+                selection::delete(ctx, text_edit_id, buf, a..b);
                 let mut state = egui::TextEdit::load_state(ctx, text_edit_id).unwrap_or_default();
                 state
                     .cursor
@@ -152,10 +152,26 @@ pub(super) fn attach_text_edit_context_menu(
                 });
                 let ba = char_idx_to_byte(buf, a);
                 let bb = char_idx_to_byte(buf, b);
-                let insertion = if is_pasteable_url(&pasted) {
+                let rich = view::mode(ctx) == view::Mode::Wysiwyg;
+                let link = is_pasteable_url(&pasted);
+                let insertion = if link {
                     let trimmed = pasted.trim();
                     let selected_text = &buf[ba..bb];
-                    if selected_text.is_empty() {
+                    if rich {
+                        let escaped = trimmed.replace('[', "%5B").replace(']', "%5D");
+                        if a == b {
+                            format!("[url]{escaped}[/url]")
+                        } else {
+                            selection::format_range(
+                                ctx,
+                                text_edit_id,
+                                buf,
+                                a..b,
+                                &format!("[url={escaped}]"),
+                                "[/url]",
+                            )
+                        }
+                    } else if selected_text.is_empty() {
                         format!("[url={trimmed}][/url]")
                     } else {
                         format!("[url={trimmed}]{selected_text}[/url]")
@@ -163,12 +179,17 @@ pub(super) fn attach_text_edit_context_menu(
                 } else {
                     pasted
                 };
-                let new_cursor = if insertion.ends_with("[/url]") && a == b {
+                let new_cursor = if !rich && insertion.ends_with("[/url]") && a == b {
                     a + insertion.chars().count() - "[/url]".len()
                 } else {
                     a + insertion.chars().count()
                 };
-                buf.replace_range(ba..bb, &insertion);
+                if rich && !link {
+                    selection::delete(ctx, text_edit_id, buf, a..b);
+                    buf.insert_str(ba, &insertion);
+                } else {
+                    buf.replace_range(ba..bb, &insertion);
+                }
                 let mut state = egui::TextEdit::load_state(ctx, text_edit_id).unwrap_or_default();
                 state
                     .cursor

@@ -1,0 +1,37 @@
+[package]
+name = "feather-android"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "android")'.dependencies]
+android-activity = { version = "0.6", features = ["native-activity"] }
+eframe = { workspace = true, features = ["android-native-activity"] }
+jni = "0.21"
+rustls.workspace = true
+
+egui.workspace = true
+chrono.workspace = true
+image.workspace = true
+fchat-protocol = { path = "../fchat-protocol" }
+feather-sync = { path = "../feather-sync" }
+fchat-core = { path = "../fchat-core" }
+fchat-storage = { path = "../fchat-storage" }
+tokio.workspace = true
+fchat-bbcode = { path = "../fchat-bbcode" }
+
+[dev-dependencies]
+tempfile = "3"
+egui.workspace = true
+chrono.workspace = true
+image.workspace = true
+fchat-protocol = { path = "../fchat-protocol" }
+feather-sync = { path = "../feather-sync" }
+fchat-core = { path = "../fchat-core" }
+fchat-storage = { path = "../fchat-storage" }
+tokio.workspace = true
+fchat-bbcode = { path = "../fchat-bbcode" }

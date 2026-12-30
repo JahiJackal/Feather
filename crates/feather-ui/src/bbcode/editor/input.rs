@@ -1,3 +1,4 @@
+use super::{editing, view};
 use crate::settings::preferences::Preferences;
 use crate::theme::ThemePalette;
 use egui::{Id, Response, TextEdit, Ui, Vec2};
@@ -25,8 +26,10 @@ impl Input {
         session: &fchat_core::ChatSession,
         images: &mut crate::media::ImageCache,
     ) -> Response {
-        let (mut output, _) = self.show_with_paste(ui, id, draft, general, palette);
-        if let Some(choice) = super::completion::show(&output, session, general, images, false) {
+        let (mut output, _) = self.show_with_paste(ui, id, draft, general, palette, images);
+        if let Some(choice) =
+            super::completion::show(&output, draft, session, general, images, false)
+        {
             choice.apply(&mut output.response, draft);
         }
         output.response
@@ -40,7 +43,20 @@ impl Input {
         draft: &mut String,
         general: &mut Preferences,
         palette: &ThemePalette,
+        images: &mut crate::media::ImageCache,
     ) -> (egui::text_edit::TextEditOutput, bool) {
+        let mode = view::mode(ui.ctx());
+        let parser =
+            fchat_bbcode::BBCodeParser::chat().with_disallowed(general.disallowed_tags.clone());
+        let rich = mode == view::Mode::Wysiwyg;
+        if rich {
+            ui.data_mut(|d| d.insert_temp(id.with("bbcode_parser"), parser.clone()));
+        }
+        let before = TextEdit::load_state(ui.ctx(), id).and_then(|s| s.cursor.char_range());
+        let caret = before
+            .filter(|r| r.primary.index == r.secondary.index && ui.memory(|m| m.has_focus(id)))
+            .map(|r| r.primary.index);
+        let mut tiles = Vec::new();
         let spellcheck =
             general.spellcheck_enabled && !matches!(self, Self::Chat { console: true, .. });
         let mut layouter = |ui: &Ui, text: &str, width: f32| {
@@ -54,9 +70,17 @@ impl Input {
                 &general.custom_dictionary,
                 cursor,
             );
-            ui.fonts(|fonts| fonts.layout_job(job))
+            view::layout(ui, job, &parser, mode, palette, caret, &mut tiles)
         };
-        let edit = TextEdit::multiline(draft).id(id).layouter(&mut layouter);
+        let mut buffer = editing::Buffer {
+            draft,
+            parser: &parser,
+            rich,
+            caret,
+        };
+        let edit = TextEdit::multiline(&mut buffer)
+            .id(id)
+            .layouter(&mut layouter);
         // egui collapses the cursor range on any pointer press, including a
         // right-click inside selected BBCode. Keep it for the context menu.
         let selection = if ui.input(|i| i.pointer.secondary_pressed()) {
@@ -114,6 +138,17 @@ impl Input {
                     output.state.clone().store(ui.ctx(), id);
                 }
             }
+        }
+        if rich {
+            editing::snap(&mut output, before, draft, &parser);
+            view::paint_tiles(
+                ui,
+                &output,
+                &tiles,
+                images,
+                general.animated_eicons,
+                palette,
+            );
         }
         let mut mosaic = None;
         let (changed, new_word, paste_without_text) = super::menu::attach_text_edit_context_menu(

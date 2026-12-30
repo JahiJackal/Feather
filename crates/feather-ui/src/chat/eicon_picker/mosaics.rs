@@ -39,15 +39,18 @@ pub(super) enum Action {
     Pin(usize),
     Remove(usize),
     Reorder {
+        category: Option<String>,
         from: usize,
         to: usize,
         insert_after: bool,
     },
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 struct ActiveMosaicDrag {
     from_idx: usize,
+    code: String,
+    category: Option<String>,
 }
 
 struct DragTracker {
@@ -57,9 +60,17 @@ struct DragTracker {
 }
 
 impl DragTracker {
-    fn begin(ctx: &Context, enabled: bool) -> Self {
+    fn begin(ctx: &Context, enabled: bool, active_category: Option<&str>) -> Self {
         let active = if enabled {
-            ctx.data(|d| d.get_temp::<ActiveMosaicDrag>(Id::new(DRAG_STATE_ID)))
+            let existing = ctx.data(|d| d.get_temp::<ActiveMosaicDrag>(Id::new(DRAG_STATE_ID)));
+            match existing {
+                Some(drag) if drag.category.as_deref() == active_category => Some(drag),
+                Some(_) => {
+                    ctx.data_mut(|d| d.remove::<ActiveMosaicDrag>(Id::new(DRAG_STATE_ID)));
+                    None
+                }
+                None => None,
+            }
         } else {
             ctx.data_mut(|d| d.remove::<ActiveMosaicDrag>(Id::new(DRAG_STATE_ID)));
             None
@@ -75,27 +86,34 @@ impl DragTracker {
         self.active.is_some()
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn handle_card(
         &mut self,
         ui: &Ui,
         rect: Rect,
         resp: &egui::Response,
-        idx: usize,
+        order_idx: usize,
+        code: &str,
+        active_category: Option<&str>,
         palette: &ThemePalette,
     ) {
         if resp.drag_started_by(PointerButton::Primary) {
-            let state = ActiveMosaicDrag { from_idx: idx };
+            let state = ActiveMosaicDrag {
+                from_idx: order_idx,
+                code: code.to_owned(),
+                category: active_category.map(str::to_owned),
+            };
             ui.ctx()
-                .data_mut(|d| d.insert_temp(Id::new(DRAG_STATE_ID), state));
+                .data_mut(|d| d.insert_temp(Id::new(DRAG_STATE_ID), state.clone()));
             self.active = Some(state);
             self.started_this_frame = true;
         }
 
-        let Some(drag) = self.active else {
+        let Some(drag) = &self.active else {
             return;
         };
 
-        if drag.from_idx == idx {
+        if drag.from_idx == order_idx {
             ui.painter()
                 .rect_filled(rect, 6.0, Color32::from_rgba_unmultiplied(0, 0, 0, 115));
             ui.painter().rect_stroke(
@@ -123,7 +141,7 @@ impl DragTracker {
                     ],
                     Stroke::new(3.0_f32, palette.accent),
                 );
-                self.drop_target = Some((idx, insert_after));
+                self.drop_target = Some((order_idx, insert_after));
             }
         }
     }
@@ -131,7 +149,6 @@ impl DragTracker {
     fn finish(
         self,
         ctx: &Context,
-        saved: &[String],
         animated: bool,
         palette: &ThemePalette,
         images: &mut ImageCache,
@@ -142,6 +159,7 @@ impl DragTracker {
         if !primary_down && !self.started_this_frame {
             ctx.data_mut(|d| d.remove::<ActiveMosaicDrag>(Id::new(DRAG_STATE_ID)));
             return self.drop_target.map(|(to, insert_after)| Action::Reorder {
+                category: drag.category,
                 from: drag.from_idx,
                 to,
                 insert_after,
@@ -162,19 +180,17 @@ impl DragTracker {
                 220,
             );
             painter.rect_filled(ghost, 6.0, bg);
-            if let Some(code) = saved.get(drag.from_idx) {
-                if let Some(mosaic) = Mosaic::parse(code) {
-                    paint_preview(
-                        ctx,
-                        &painter,
-                        ghost.shrink(8.0),
-                        &mosaic,
-                        animated,
-                        palette,
-                        images,
-                        Color32::from_rgba_unmultiplied(255, 255, 255, 215),
-                    );
-                }
+            if let Some(mosaic) = Mosaic::parse(&drag.code) {
+                paint_preview(
+                    ctx,
+                    &painter,
+                    ghost.shrink(8.0),
+                    &mosaic,
+                    animated,
+                    palette,
+                    images,
+                    Color32::from_rgba_unmultiplied(255, 255, 255, 215),
+                );
             }
             painter.rect_stroke(
                 ghost,
@@ -261,19 +277,36 @@ pub(super) fn show(
 
     let is_searching = !query.trim().is_empty();
     let category = category.filter(|_| !is_searching);
-    let filtered = is_searching || category.is_some();
-    let visible: Vec<usize> = if filtered {
+    let can_reorder = !is_searching;
+    let active_category = category.map(|c| c.name.as_str());
+    // Pairs of `(saved_idx, order_idx)` where `order_idx` indexes either `general.eicon_mosaics`
+    // (All) or `category.mosaics` (inside a category).
+    let visible: Vec<(usize, usize)> = if is_searching {
         saved
             .iter()
             .enumerate()
-            .filter(|(_, code)| category.is_none_or(|c| c.mosaics.contains(*code)))
-            .filter_map(|(idx, code)| matches_query(code, query).then_some(idx))
+            .filter_map(|(idx, code)| matches_query(code, query).then_some((idx, idx)))
+            .collect()
+    } else if let Some(cat) = category {
+        let saved_index: std::collections::HashMap<String, usize> = saved
+            .iter()
+            .enumerate()
+            .map(|(i, code)| (code.to_ascii_lowercase(), i))
+            .collect();
+        cat.mosaics
+            .iter()
+            .enumerate()
+            .filter_map(|(cat_idx, code)| {
+                saved_index
+                    .get(&code.to_ascii_lowercase())
+                    .map(|&saved_idx| (saved_idx, cat_idx))
+            })
             .collect()
     } else {
-        (0..saved.len()).collect()
+        (0..saved.len()).map(|idx| (idx, idx)).collect()
     };
 
-    let mut drag = DragTracker::begin(ui.ctx(), !filtered);
+    let mut drag = DragTracker::begin(ui.ctx(), can_reorder, active_category);
     if visible.is_empty() {
         ui.add_space(16.0);
         ui.label(
@@ -284,13 +317,13 @@ pub(super) fn show(
             })
             .color(palette.text_muted),
         );
-        let _ = drag.finish(ui.ctx(), saved, general.animated_eicons, palette, images);
+        let _ = drag.finish(ui.ctx(), general.animated_eicons, palette, images);
         return None;
     }
 
     let mut action = None;
     if enter_pressed {
-        action = Some(Action::Insert(visible[0]));
+        action = Some(Action::Insert(visible[0].0));
     }
 
     let scroll = ui.spacing().scroll;
@@ -309,11 +342,11 @@ pub(super) fn show(
         for row in rows {
             ui.horizontal(|ui| {
                 for vis_idx in row * cols..((row + 1) * cols).min(visible.len()) {
-                    let idx = visible[vis_idx];
-                    let sense = if filtered {
-                        Sense::click()
-                    } else {
+                    let (idx, order_idx) = visible[vis_idx];
+                    let sense = if can_reorder {
                         Sense::click_and_drag()
+                    } else {
+                        Sense::click()
                     };
                     let (rect, response) = ui.allocate_exact_size(card_size, sense);
                     if !ui.is_rect_visible(rect) {
@@ -347,8 +380,16 @@ pub(super) fn show(
                             action = Some(Action::Insert(idx));
                         }
                     }
-                    if !filtered {
-                        drag.handle_card(ui, rect, &response, idx, palette);
+                    if can_reorder {
+                        drag.handle_card(
+                            ui,
+                            rect,
+                            &response,
+                            order_idx,
+                            &saved[idx],
+                            active_category,
+                            palette,
+                        );
                     }
                     response.context_menu(|ui| {
                         if ui.button("Pin to category...").clicked() {
@@ -372,7 +413,7 @@ pub(super) fn show(
     });
 
     if let Some(reorder_action) =
-        drag.finish(ui.ctx(), saved, general.animated_eicons, palette, images)
+        drag.finish(ui.ctx(), general.animated_eicons, palette, images)
     {
         action = Some(reorder_action);
     }

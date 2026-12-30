@@ -8,7 +8,9 @@ Feather builds one native desktop executable, `feather`. The crate that owns a c
 
 | Crate | Imports from this workspace | Responsibilities |
 | --- | --- | --- |
-| [feather-ui](../../crates/feather-ui/Cargo.toml) | All four libraries | egui views, platform integration, background work, media and rendering |
+| [feather-ui](../../crates/feather-ui/Cargo.toml) | All libraries including feather-sync | egui views, platform integration, background work, media and rendering |
+| [feather-android](../../crates/feather-android/Cargo.toml) | All libraries including feather-sync | [Android](../platforms/android.md) login, character grid, avatars, channel navigation, chat feed, LAN sync and native composer |
+| [feather-sync](../../crates/feather-sync/Cargo.toml) | fchat-storage | [Local network syncing](../features/syncing.md) discovery, SPAKE2/Noise transport and shared device list UI |
 | [fchat-core](../../crates/fchat-core/Cargo.toml) | fchat-protocol, fchat-bbcode, fchat-storage | Session behavior, conversation state, commands, matching and ad coordination |
 | [fchat-storage](../../crates/fchat-storage/Cargo.toml) | fchat-protocol | Settings, credentials, drafts, Horizon logs, backups and migration |
 | [fchat-protocol](../../crates/fchat-protocol/Cargo.toml) | None | F-Chat wire types and commands, F-List REST and site requests, profile metadata |

@@ -93,10 +93,8 @@ pub(crate) fn show_centered_modal_tabs(
                         let seg_w = ((ui.available_width() - 3.0 * (n - 1.0)) / n).max(72.0);
                         for (idx, lbl) in tabs.iter().enumerate() {
                             let active = tab_idx == idx;
-                            let (rect, resp) = ui.allocate_exact_size(
-                                Vec2::new(seg_w, 24.0),
-                                egui::Sense::click(),
-                            );
+                            let (rect, resp) = ui
+                                .allocate_exact_size(Vec2::new(seg_w, 24.0), egui::Sense::click());
                             let fill = if active {
                                 palette.panel_bg
                             } else if resp.hovered() {
@@ -232,6 +230,45 @@ fn show_centered_modal_shell<R>(
             },
         );
     });
+}
+
+/// Place trailing controls first so a leading text field can fill the remaining width.
+pub(crate) fn right_to_left_row(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+        egui::Layout::right_to_left(egui::Align::Center),
+        contents,
+    );
+}
+
+/// Leave space for a separator and one themed button row below a scrollable body.
+pub(crate) fn body_height_before_actions(ui: &egui::Ui) -> f32 {
+    let text = ui
+        .text_style_height(&egui::TextStyle::Body)
+        .max(ui.text_style_height(&egui::TextStyle::Button));
+    let row = (text + 2. * ui.spacing().button_padding.y)
+        .ceil()
+        .max(ui.spacing().interact_size.y)
+        .max(28.);
+    (ui.available_height() - row - 2. * ui.spacing().item_spacing.y - 6.).max(0.)
+}
+
+pub(super) fn editor_above_actions(ui: &mut egui::Ui, id: &str, editor: egui::TextEdit<'_>) {
+    let height = body_height_before_actions(ui);
+    egui::ScrollArea::vertical()
+        .id_salt(id)
+        .min_scrolled_height(0.)
+        .max_height(height)
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.add(
+                editor
+                    .desired_rows(1)
+                    .desired_width(f32::INFINITY)
+                    .min_size(egui::vec2(0., height)),
+            );
+        });
+    ui.add_space(6.);
 }
 
 pub(crate) fn close_button(ui: &mut egui::Ui, tooltip: &str) -> bool {

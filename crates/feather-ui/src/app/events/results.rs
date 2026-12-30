@@ -26,6 +26,12 @@ pub(in crate::app) enum BgResult {
         request_id: uuid::Uuid,
         result: Result<Vec<String>, String>,
     },
+    BookmarkResult {
+        tab_id: usize,
+        name: String,
+        add: bool,
+        result: Result<(), String>,
+    },
     GuestbookLoaded {
         tab_id: usize,
         character_id: u64,
@@ -140,6 +146,12 @@ impl FeatherApp {
                         dialogs.profile_friends.complete(request_id, result);
                     }
                 }
+                BgResult::BookmarkResult {
+                    tab_id,
+                    name,
+                    add,
+                    result,
+                } => self.bookmark_result(tab_id, name, add, result),
                 BgResult::GuestbookLoaded {
                     tab_id,
                     character_id,

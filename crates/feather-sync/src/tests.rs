@@ -154,11 +154,8 @@ fn wrong_code_does_not_pair_or_transfer() {
 }
 
 #[test]
-fn manage_data_shows_nearby_devices_and_sync_button() {
-    use crate::modals::ModalStates;
+fn device_list_shows_nearby_devices_and_sync_button() {
     let ctx = egui::Context::default();
-    crate::fonts::apply_fonts(&ctx, None).unwrap();
-    let palette = crate::theme::ThemePalette::for_theme(fchat_storage::ThemeKind::DefaultNavy);
     let dir = tempfile::tempdir().unwrap();
     let shared = load(&dir);
     let id = Uuid::new_v4();
@@ -175,33 +172,23 @@ fn manage_data_shows_nearby_devices_and_sync_button() {
         },
     );
     ctx.data_mut(|d| d.insert_temp(egui::Id::new("sync-service"), Arc::downgrade(&shared)));
-    let mut general = fchat_storage::GeneralSettings::default();
-    let mut modals = ModalStates::default();
-    modals.backup_inventory_loaded = true;
-    modals.backup_tab = 4;
-    let mut render = || {
+    let render = || {
         ctx.run(
             egui::RawInput {
                 screen_rect: Some(egui::Rect::from_min_size(
                     egui::Pos2::ZERO,
-                    egui::vec2(720., 480.),
+                    egui::vec2(670., 360.),
                 )),
                 ..Default::default()
             },
             |ctx| {
-                crate::backup_modal::show_backup_center_modal(
-                    ctx,
-                    &mut modals,
-                    &mut general,
-                    &palette,
-                    &mut vec![],
-                )
+                egui::CentralPanel::default().show(ctx, tab);
             },
         )
     };
     render();
     let output = render();
-    for label in ["Syncing", "Test Mac", "Sync"] {
+    for label in ["Test Mac", "Sync"] {
         assert!(output.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text()==label && shape.clip_rect.contains_rect(egui::Rect::from_min_size(t.pos,t.galley.size())))),"missing or clipped {label}");
     }
     shared.lock().unwrap().config.peers.insert(

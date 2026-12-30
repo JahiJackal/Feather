@@ -46,6 +46,15 @@ impl ChatSession {
         }
     }
 
+    pub fn push_console_event(
+        &mut self,
+        text: impl Into<String>,
+        mirror_to_active: bool,
+        general: &GeneralSettings,
+    ) {
+        self.add_console_event(text, mirror_to_active, general);
+    }
+
     pub(super) fn add_console_event(
         &mut self,
         text: impl Into<String>,

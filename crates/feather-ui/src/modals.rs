@@ -270,6 +270,7 @@ pub fn render_modals(
                     general,
                     palette,
                     images,
+                    profiles,
                     revealed_spoilers,
                     &mut actions,
                 );

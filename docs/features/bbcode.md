@@ -2,6 +2,22 @@
 
 [Developer index](../INDEX.md) · [Chat](chat.md) · [Profiles](profiles.md)
 
+## Input views
+
+Expand **Aa** in chat or use the toolbar in the status or ad editor. Click the eye at the right end of the toolbar to choose a view. The menu opens below the eye and extends to the left. Hover over the eye to see the current mode. Hover over each option for an explanation and an example of how it displays `[b]bold[/b]`. The choice applies to all three editors until Feather closes. Press **Ctrl+Shift+P** to toggle the separate preview.
+
+| View | What you edit |
+| --- | --- |
+| **Pure BBCode** (default) | The original BBCode with spellchecking. |
+| **Live BBCode** | Visible tags with live formatting. Try typing `[b]bold [i]and italic[/i][/b]`. |
+| **Rich Text** | Formatted text with paired tags hidden. Unfinished pairs, disabled tags and literal text inside `[noparse]` stay visible. |
+
+In Rich Text, **B**, **I**, underline and strikethrough light up at the caret. The color button shows the current shade. Select text to see which styles apply throughout the selection. Click a highlighted style to turn it off, or choose **Default** in the color picker to clear the color. The selection stays in place so you can apply multiple styles. With no selection, toggles affect what you type next, even in the middle of a word.
+
+Pasting a URL uses the selected text as its label or shows the address if nothing is selected. Icon names stay editable during completion and turn into images when the caret leaves. Spoilers stay readable with a highlighted background. Use Pure BBCode or Live BBCode to edit hidden parameters, and the separate preview to check interactive widgets, character colors and spoiler concealment.
+
+The [input layout](../../crates/feather-ui/src/bbcode/editor/view.rs) uses the chat parser's source ranges and keeps a character position for every hidden character. The [editing buffer](../../crates/feather-ui/src/bbcode/editor/editing.rs) skips delimiters during navigation and deletion. Switching views leaves the original draft, undo history and byte count intact. Run `cargo test -p feather-ui editor::view` for [input tests](../../crates/feather-ui/src/bbcode/editor/view_tests.rs).
+
 ## Character autocomplete
 
 Press **Ctrl+O** for `[icon][/icon]` or **Ctrl+R** for `[user][/user]`. The [suggestion card](../../crates/feather-ui/src/bbcode/editor/completion.rs) also opens when the caret moves inside an existing pair. Type a prefix to narrow the list, scroll through matches, then press **Tab** for the highlighted row or click a name or portrait. The caret moves past the closing tag.

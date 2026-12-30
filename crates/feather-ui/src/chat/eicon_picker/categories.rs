@@ -91,11 +91,10 @@ impl Item {
                 category.eicons.retain(|e| !e.eq_ignore_ascii_case(name));
             }
             Self::Eicon(name) => category.eicons.push(name.clone()),
-            Self::Mosaic(code) => {
-                if !category.mosaics.remove(code) {
-                    category.mosaics.insert(code.clone());
-                }
+            Self::Mosaic(code) if self.contains(category) => {
+                category.mosaics.retain(|s| !s.eq_ignore_ascii_case(code));
             }
+            Self::Mosaic(code) => category.mosaics.push(code.clone()),
         }
     }
 }

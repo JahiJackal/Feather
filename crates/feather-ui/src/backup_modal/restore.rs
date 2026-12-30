@@ -15,23 +15,8 @@ pub(super) fn render_import_tab(
     );
     ui.add_space(6.0);
 
-    ui.horizontal(|ui| {
-        let input_w = (ui.available_width() - 170.0).max(200.0);
-        ui.add_enabled(
-            !modals.backup_in_progress,
-            egui::TextEdit::singleline(&mut modals.backup_path_input)
-                .hint_text("/path/to/feather-backup.zip or horizon-export.zip")
-                .desired_width(input_w),
-        );
-        if ui
-            .add_enabled(
-                !modals.backup_in_progress,
-                egui::Button::new("📂 Browse..."),
-            )
-            .clicked()
-        {
-            actions.push(ModalAction::PickBackupFile);
-        }
+    // Size the buttons first so the path uses exactly the remaining width.
+    crate::modals::surface::right_to_left_row(ui, |ui| {
         if ui
             .add_enabled(
                 !modals.backup_in_progress && !modals.backup_path_input.trim().is_empty(),
@@ -42,6 +27,21 @@ pub(super) fn render_import_tab(
             let p = PathBuf::from(modals.backup_path_input.trim());
             actions.push(ModalAction::InspectBackup(p));
         }
+        if ui
+            .add_enabled(
+                !modals.backup_in_progress,
+                egui::Button::new("📂 Browse..."),
+            )
+            .clicked()
+        {
+            actions.push(ModalAction::PickBackupFile);
+        }
+        ui.add_enabled(
+            !modals.backup_in_progress,
+            egui::TextEdit::singleline(&mut modals.backup_path_input)
+                .hint_text("/path/to/feather-backup.zip or horizon-export.zip")
+                .desired_width(f32::INFINITY),
+        );
     });
 
     if let Some(err) = &modals.backup_error {

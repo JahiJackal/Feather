@@ -11,7 +11,7 @@ fn first_sync_unions_all_pins_without_losing_data() {
         eicon_categories: vec![EiconCategory {
             name: "Favorites".into(),
             eicons: vec!["wave".into()],
-            mosaics: ["[eicon]a[/eicon][eicon]b[/eicon]".into()].into(),
+            mosaics: vec!["[eicon]a[/eicon][eicon]b[/eicon]".into()],
         }],
         ..Default::default()
     };
@@ -32,7 +32,7 @@ fn first_sync_unions_all_pins_without_losing_data() {
         eicon_categories: vec![EiconCategory {
             name: "favorites".into(),
             eicons: vec!["heart".into()],
-            mosaics: ["[eicon]c[/eicon][eicon]d[/eicon]".into()].into(),
+            mosaics: vec!["[eicon]c[/eicon][eicon]d[/eicon]".into()],
         }],
         ..Default::default()
     };
@@ -58,7 +58,13 @@ fn first_sync_unions_all_pins_without_losing_data() {
     );
     assert_eq!(merged.eicon_categories.len(), 1);
     assert_eq!(merged.eicon_categories[0].eicons, ["wave", "heart"]);
-    assert_eq!(merged.eicon_categories[0].mosaics.len(), 2);
+    assert_eq!(
+        merged.eicon_categories[0].mosaics,
+        [
+            "[eicon]a[/eicon][eicon]b[/eicon]",
+            "[eicon]c[/eicon][eicon]d[/eicon]",
+        ]
+    );
 
     let alice = merged.for_character("Alice");
     assert_eq!(alice.pinned_channels, ["Frontpage", "Lounge"]);
@@ -88,6 +94,37 @@ fn subsequent_sync_propagates_removals_and_reorders_without_clocks() {
     let merged_lr = PinsSnapshot::merge(&left, &right, Some(&base));
     assert_eq!(merged_lr.pinned_characters, ["Alice", "Carol"]);
     assert_eq!(merged_lr.pinned_eicons, ["c", "b"]);
+}
+
+#[test]
+fn category_mosaic_and_eicon_reorders_survive_three_way_merge() {
+    let m1 = "[eicon]a1[/eicon][eicon]a2[/eicon]".to_string();
+    let m2 = "[eicon]b1[/eicon][eicon]b2[/eicon]".to_string();
+    let m3 = "[eicon]c1[/eicon][eicon]c2[/eicon]".to_string();
+    let base = PinsSnapshot {
+        eicon_mosaics: vec![m1.clone(), m2.clone(), m3.clone()],
+        eicon_categories: vec![EiconCategory {
+            name: "Fun".into(),
+            eicons: vec!["alpha".into(), "beta".into(), "gamma".into()],
+            mosaics: vec![m1.clone(), m2.clone(), m3.clone()],
+        }],
+        ..Default::default()
+    };
+    // Secondary reordered category eicons and mosaics without changing All's mosaic order.
+    let mut right = base.clone();
+    right.eicon_categories[0].eicons = vec!["gamma".into(), "alpha".into(), "beta".into()];
+    right.eicon_categories[0].mosaics = vec![m3.clone(), m1.clone(), m2.clone()];
+
+    let merged = PinsSnapshot::merge(&base, &right, Some(&base));
+    assert_eq!(merged.eicon_mosaics, [m1.clone(), m2.clone(), m3.clone()]);
+    assert_eq!(
+        merged.eicon_categories[0].eicons,
+        ["gamma", "alpha", "beta"]
+    );
+    assert_eq!(
+        merged.eicon_categories[0].mosaics,
+        [m3.clone(), m1.clone(), m2.clone()]
+    );
 }
 
 #[test]

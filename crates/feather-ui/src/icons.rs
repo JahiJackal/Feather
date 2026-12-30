@@ -503,17 +503,17 @@ pub fn toolbar_glyph_button(
     text: egui::RichText,
     tooltip: &str,
     hover_bg: Color32,
+    active_bg: Option<Color32>,
 ) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::click());
     let resp = resp.on_hover_text(tooltip);
     let hover_t = ui.ctx().animate_bool_responsive(resp.id, resp.hovered());
-    let bg = lerp_color(Color32::TRANSPARENT, hover_bg, hover_t);
-    let draw_rect = paint_animated_button_bg(ui.painter(), rect, 7.0, hover_t, bg, false);
-    let mut child_ui = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(draw_rect)
-            .layout(egui::Layout::centered_and_justified(egui::Direction::TopDown)),
-    );
+    let bg = active_bg.unwrap_or_else(|| lerp_color(Color32::TRANSPARENT, hover_bg, hover_t));
+    let draw_rect =
+        paint_animated_button_bg(ui.painter(), rect, 7.0, hover_t, bg, active_bg.is_some());
+    let mut child_ui = ui.new_child(egui::UiBuilder::new().max_rect(draw_rect).layout(
+        egui::Layout::centered_and_justified(egui::Direction::TopDown),
+    ));
     child_ui.add(egui::Label::new(text).selectable(false));
     resp
 }

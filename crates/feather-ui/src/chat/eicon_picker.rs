@@ -16,6 +16,8 @@ mod categories;
 pub use categories::Categories;
 pub(crate) use categories::Item as CategoryItem;
 #[cfg(test)]
+mod category_reorder_tests;
+#[cfg(test)]
 mod focus_tests;
 mod mosaics;
 pub(crate) use mosaics::{save_mosaic, save_mosaic_button};
@@ -211,8 +213,9 @@ pub fn show_eicon_picker(
                 picked_eicon = Some((list.item(0, eicon_index).0.to_owned(), shift_held_on_enter));
             }
 
-            let can_reorder = !is_searching && category.is_none();
-            let mut drag = reorder::DragTracker::begin(ctx, can_reorder);
+            let can_reorder = !is_searching;
+            let active_category = category.filter(|_| !is_searching).map(|c| c.name.as_str());
+            let mut drag = reorder::DragTracker::begin(ctx, can_reorder, active_category);
             if list.len() == 0 {
                 ui.add_space(16.0);
                 ui.label(
@@ -227,6 +230,14 @@ pub fn show_eicon_picker(
                 let offset = (reset || reset_grid).then_some(0.0);
                 render_eicon_grid(ui, list.len(), offset, |ui, idx| {
                     let (name, local, global) = list.item(idx, eicon_index);
+                    let drag_tile = can_reorder.then(|| {
+                        let scope = match active_category {
+                            Some(cat) => reorder::ReorderScope::Category(cat.to_owned()),
+                            None if local => reorder::ReorderScope::CharPins,
+                            None => reorder::ReorderScope::GlobalPins,
+                        };
+                        (&mut drag, scope)
+                    });
                     tile::render_eicon_tile(
                         ui,
                         name,
@@ -237,7 +248,7 @@ pub fn show_eicon_picker(
                         general.animated_eicons,
                         palette,
                         images,
-                        can_reorder.then_some(&mut drag),
+                        drag_tile,
                         &mut picked_eicon,
                         &mut category_item,
                         &mut toggle_pin,
@@ -272,41 +283,75 @@ pub fn show_eicon_picker(
         Some(mosaics::Action::Remove(index)) => {
             let code = general.eicon_mosaics.remove(index);
             for category in &mut general.eicon_categories {
-                category.mosaics.remove(&code);
+                category
+                    .mosaics
+                    .retain(|saved| !saved.eq_ignore_ascii_case(&code));
             }
             actions.push(ModalAction::SaveGeneralSettings);
         }
         Some(mosaics::Action::Reorder {
+            category,
             from,
             to,
             insert_after,
         }) => {
-            if mosaics::reorder_mosaic(&mut general.eicon_mosaics, from, to, insert_after) {
-                actions.push(ModalAction::SaveGeneralSettings);
+            let target = match category {
+                Some(name) => general
+                    .eicon_categories
+                    .iter_mut()
+                    .find(|c| c.name == name)
+                    .map(|c| &mut c.mosaics),
+                None => Some(&mut general.eicon_mosaics),
+            };
+            if let Some(list) = target {
+                if mosaics::reorder_mosaic(list, from, to, insert_after) {
+                    actions.push(ModalAction::SaveGeneralSettings);
+                }
             }
         }
         None => {}
     }
 
     if let Some(move_pin) = pin_reorder {
-        if move_pin.is_char_pin {
-            if let Some(sess) = session.as_deref_mut() {
+        match move_pin.scope {
+            reorder::ReorderScope::CharPins => {
+                if let Some(sess) = session.as_deref_mut() {
+                    if reorder::reorder_pin(
+                        &mut sess.char_settings.favorite_eicons,
+                        &move_pin.from,
+                        &move_pin.to,
+                        move_pin.insert_after,
+                    ) {
+                        sess.save_char_settings();
+                    }
+                }
+            }
+            reorder::ReorderScope::GlobalPins => {
                 if reorder::reorder_pin(
-                    &mut sess.char_settings.favorite_eicons,
+                    &mut general.pinned_eicons,
                     &move_pin.from,
                     &move_pin.to,
                     move_pin.insert_after,
                 ) {
-                    sess.save_char_settings();
+                    actions.push(ModalAction::SaveGeneralSettings);
                 }
             }
-        } else if reorder::reorder_pin(
-            &mut general.pinned_eicons,
-            &move_pin.from,
-            &move_pin.to,
-            move_pin.insert_after,
-        ) {
-            actions.push(ModalAction::SaveGeneralSettings);
+            reorder::ReorderScope::Category(name) => {
+                if let Some(category) = general
+                    .eicon_categories
+                    .iter_mut()
+                    .find(|c| c.name == name)
+                {
+                    if reorder::reorder_pin(
+                        &mut category.eicons,
+                        &move_pin.from,
+                        &move_pin.to,
+                        move_pin.insert_after,
+                    ) {
+                        actions.push(ModalAction::SaveGeneralSettings);
+                    }
+                }
+            }
         }
     }
 

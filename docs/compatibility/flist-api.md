@@ -25,7 +25,7 @@ The WebSocket loop identifies the selected character with `IDN`. Application-lev
 
 ## Profile distinctions
 
-- `character-data.php` returns profile data. Inspect `get_character_profile` and `parse_profile_images_json` before changing gallery rendering. A character name, numeric profile ID and image ID serve different purposes.
+- `character-data.php` returns profile data. Inspect `get_character_profile`, `profile_settings`, and `parse_profile_images_json` before changing profile settings or gallery rendering. A character name, numeric profile ID and image ID serve different purposes. `settings.prevent_bookmarks` (falling back to `settings.block_bookmarks`) marks a character as unbookmarkable.
 - [Public profile friends](../../crates/fchat-protocol/src/api/profile_friends.rs) require explicit visibility. `character-friends.php` serves the public grid. An empty list and an unavailable response have different meanings. `character-friend-list.php` handles account-character relationships. Use the relevant helper for each.
 - Guestbook pages are zero-based. For edits in the browser, the [metadata wizard](../features/profile-metadata.md) uses the numeric character ID.
 - Apply results through [UI event handlers](../../crates/feather-ui/src/app/events/). A shared profile cache entry can update after navigation. Dialog results still need the initiating tab and any target or request identifiers.

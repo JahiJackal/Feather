@@ -15,7 +15,7 @@ class SocketGroups(unittest.TestCase):
 
     def test_sync(self):
         for path in [
-            "crates/feather-ui/src/syncing/wire/checkpoint.rs",
+            "crates/feather-sync/src/wire/checkpoint.rs",
             "crates/feather-ui/src/app/tabs.rs",
             "crates/fchat-core/src/session/sync.rs",
             "crates/fchat-storage/src/backup/sync_logs.rs",
@@ -32,7 +32,7 @@ class SocketGroups(unittest.TestCase):
     def test_both(self):
         self.assertEqual(groups(["Cargo.lock"]), BOTH)
         self.assertEqual(groups(["crates/feather-ui/src/instance/mod.rs",
-                                 "crates/feather-ui/src/syncing/mod.rs"]), BOTH)
+                                 "crates/feather-sync/src/lib.rs"]), BOTH)
 
 
 if __name__ == "__main__":

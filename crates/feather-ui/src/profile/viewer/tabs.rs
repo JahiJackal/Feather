@@ -103,60 +103,63 @@ impl ProfileView<'_> {
             }
             // Opposite end of the tab bar: Bookmark (left) + Friend (far right)
             if let Some(sess) = session.as_deref() {
-                if ui.available_width() < 220.0 {
-                    ui.end_row();
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if !prof.is_self
-                        && !target.eq_ignore_ascii_case(&sess.own_character)
-                        && prof.id > 0
-                    {
-                        let is_any_friend = sess.is_character_friend(target)
-                            || sess
-                                .with_character(target, |c| c.is_friend)
-                                .unwrap_or(false)
-                            || (modals.friend_modal.target_id == prof.id
-                                && !modals.friend_modal.data.existing.is_empty());
-                        let friend_btn = if is_any_friend {
-                            ui.add(
-                                egui::Button::new(
-                                    RichText::new("Friend").strong().color(Color32::WHITE),
+                let is_self = prof.is_self || target.eq_ignore_ascii_case(&sess.own_character);
+                let show_friend = !is_self && prof.id > 0;
+                let is_bm = sess
+                    .with_character(target, |c| c.is_bookmarked)
+                    .unwrap_or(false);
+                let show_bookmark = is_bm || (!is_self && !prof.prevent_bookmarks);
+                if show_friend || show_bookmark {
+                    if ui.available_width() < 220.0 {
+                        ui.end_row();
+                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if show_friend {
+                            let is_any_friend = sess.is_character_friend(target)
+                                || sess
+                                    .with_character(target, |c| c.is_friend)
+                                    .unwrap_or(false)
+                                || (modals.friend_modal.target_id == prof.id
+                                    && !modals.friend_modal.data.existing.is_empty());
+                            let friend_btn = if is_any_friend {
+                                ui.add(
+                                    egui::Button::new(
+                                        RichText::new("Friend").strong().color(Color32::WHITE),
+                                    )
+                                    .fill(palette.success),
                                 )
-                                .fill(palette.success),
-                            )
-                            .on_hover_text(format!("Manage friends & requests with {target}"))
-                        } else {
-                            ui.button("+ Friend").on_hover_text(format!(
-                                "Add {target} as a friend or manage requests"
-                            ))
-                        };
-                        if friend_btn.clicked() {
-                            modals.friend_modal.open_for(target.to_owned(), prof.id);
-                            actions.push(ModalAction::CharacterFriends {
-                                change: FriendChange::Refresh,
-                                target_name: target.to_owned(),
-                                target_id: prof.id,
+                                .on_hover_text(format!("Manage friends & requests with {target}"))
+                            } else {
+                                ui.button("+ Friend").on_hover_text(format!(
+                                    "Add {target} as a friend or manage requests"
+                                ))
+                            };
+                            if friend_btn.clicked() {
+                                modals.friend_modal.open_for(target.to_owned(), prof.id);
+                                actions.push(ModalAction::CharacterFriends {
+                                    change: FriendChange::Refresh,
+                                    target_name: target.to_owned(),
+                                    target_id: prof.id,
+                                });
+                            }
+                        }
+
+                        if show_bookmark
+                            && ui
+                                .button(if is_bm {
+                                    "★ Unbookmark"
+                                } else {
+                                    "☆ Bookmark"
+                                })
+                                .clicked()
+                        {
+                            actions.push(ModalAction::ToggleBookmark {
+                                name: target.to_owned(),
+                                add: !is_bm,
                             });
                         }
-                    }
-
-                    let is_bm = sess
-                        .with_character(target, |c| c.is_bookmarked)
-                        .unwrap_or(false);
-                    if ui
-                        .button(if is_bm {
-                            "★ Unbookmark"
-                        } else {
-                            "☆ Bookmark"
-                        })
-                        .clicked()
-                    {
-                        actions.push(ModalAction::ToggleBookmark {
-                            name: target.to_owned(),
-                            add: !is_bm,
-                        });
-                    }
-                });
+                    });
+                }
             }
         });
         ui.separator();

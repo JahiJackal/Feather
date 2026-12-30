@@ -1,9 +1,13 @@
 //! Shared formatting tools. The caller owns its draft, text edit and submit behavior.
 mod colors;
 pub mod completion;
+mod editing;
+mod formatting;
 mod input;
 mod menu;
+mod view;
 pub use input::Input;
+pub(crate) use view::selector as view_selector;
 pub mod eicon;
 
 mod selection;
@@ -33,6 +37,7 @@ pub enum Action {
     Wrap(&'static str, &'static str),
     Colors,
     Color(BBCodeColor),
+    DefaultColor,
     Eicon,
     Preview,
     Submit,
@@ -105,7 +110,7 @@ impl Toolbar {
                 self.cancel_color(ui.ctx(), id);
                 return None;
             }
-            return choice.map(Action::Color);
+            return choice;
         }
         if !ui.memory(|m| m.has_focus(id)) {
             return None;
@@ -131,8 +136,15 @@ impl Toolbar {
         })
     }
 
-    pub fn buttons(&self, ui: &mut Ui, palette: &ThemePalette) -> Option<Action> {
+    pub fn buttons(
+        &self,
+        ui: &mut Ui,
+        id: Id,
+        draft: &str,
+        palette: &ThemePalette,
+    ) -> Option<Action> {
         let mut clicked = None;
+        let styles = formatting::active(ui.ctx(), id, draft);
         let bg = palette.button_hover_bg();
         let fg = palette.text_primary;
         let rest = palette.text_muted;
@@ -140,47 +152,45 @@ impl Toolbar {
             if *key == Key::L {
                 ui.separator();
             }
+            let active = match key {
+                Key::B => styles.bold,
+                Key::I => styles.italic,
+                Key::U => styles.underline,
+                Key::S => styles.strikethrough,
+                Key::D => styles.color.is_some() || self.picking_color(),
+                _ => false,
+            };
             let response = match face {
-                Icon(icon) => toolbar_icon_button(
-                    ui,
-                    *icon,
-                    tooltip,
-                    *action == Action::Colors && self.picking_color(),
-                    rest,
-                    bg,
-                    palette.accent,
-                    fg,
-                ),
+                Icon(icon) => {
+                    toolbar_icon_button(ui, *icon, tooltip, active, rest, bg, palette.accent, fg)
+                }
                 Glyph(label) => {
-                    let text = RichText::new(*label).color(fg);
+                    let text =
+                        RichText::new(*label).color(if active { egui::Color32::WHITE } else { fg });
                     let glyph = match key {
-                        Key::B => text.strong().size(14.5),
+                        Key::B => text.family(crate::fonts::bold_font_family()).size(14.5),
                         Key::I => text.family(crate::fonts::italic_font_family()).size(14.5),
                         Key::U => text.underline().size(14.),
                         Key::S => text.strikethrough().size(14.),
                         _ => text.size(13.).color(rest),
                     };
-                    toolbar_glyph_button(ui, glyph, tooltip, bg)
+                    toolbar_glyph_button(ui, glyph, tooltip, bg, active.then_some(palette.accent))
                 }
             };
+            if *key == Key::D {
+                if let Some(color) = styles.color {
+                    let (r, g, b) = color.rgb(palette.dark);
+                    ui.painter().circle(
+                        response.rect.right_bottom() - egui::vec2(5., 5.),
+                        4.5,
+                        egui::Color32::from_rgb(r, g, b),
+                        egui::Stroke::new(1.0_f32, palette.panel_bg),
+                    );
+                }
+            }
             if response.clicked() {
                 clicked = Some(*action);
             }
-        }
-        ui.separator();
-        if toolbar_icon_button(
-            ui,
-            IconKind::Eye,
-            "Toggle BBCode preview (Ctrl+Shift+P)",
-            self.preview,
-            rest,
-            bg,
-            palette.accent,
-            fg,
-        )
-        .clicked()
-        {
-            clicked = Some(Action::Preview);
         }
         clicked
     }
@@ -188,7 +198,12 @@ impl Toolbar {
     pub fn apply(&mut self, ctx: &Context, id: Id, draft: &mut String, action: Action) -> Outcome {
         let mut out = Outcome::default();
         let was_picking = self.color_query.take().is_some();
+        if let Some(changed) = formatting::apply(ctx, id, draft, action) {
+            out.changed = changed;
+            return out;
+        }
         match action {
+            Action::DefaultColor => {}
             Wrap(open, close) => {
                 wrap_selection_with_bbcode(ctx, id, draft, open, close);
                 out.changed = true;
@@ -223,10 +238,19 @@ impl Toolbar {
     ) -> Outcome {
         let shortcut = self.begin(ui, id, palette, true);
         let click = ui
-            .horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing.x = 2.;
-                self.buttons(ui, palette)
-            })
+            .allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), 26.),
+                egui::Layout::right_to_left(egui::Align::Min),
+                |ui| {
+                    view_selector(ui, id, palette);
+                    ui.spacing_mut().item_spacing.x = 2.;
+                    ui.with_layout(
+                        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                        |ui| self.buttons(ui, id, draft, palette),
+                    )
+                    .inner
+                },
+            )
             .inner;
         let outcome = click
             .or(shortcut)

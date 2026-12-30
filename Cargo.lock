@@ -1571,6 +1571,46 @@ dependencies = [
 ]
 
 [[package]]
+name = "feather-android"
+version = "0.14.2"
+dependencies = [
+ "android-activity",
+ "chrono",
+ "eframe",
+ "egui",
+ "fchat-bbcode",
+ "fchat-core",
+ "fchat-protocol",
+ "fchat-storage",
+ "feather-sync",
+ "image",
+ "jni 0.21.1",
+ "rustls",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
+name = "feather-sync"
+version = "0.14.2"
+dependencies = [
+ "chrono",
+ "egui",
+ "fchat-storage",
+ "gethostname",
+ "if-addrs",
+ "mdns-sd",
+ "rand 0.8.8",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "snow",
+ "spake2",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "feather-ui"
 version = "0.14.2"
 dependencies = [
@@ -1584,17 +1624,14 @@ dependencies = [
  "fchat-core",
  "fchat-protocol",
  "fchat-storage",
+ "feather-sync",
  "futures-util",
- "gethostname",
  "hex",
  "iana-time-zone",
- "if-addrs",
  "image",
- "mdns-sd",
  "mimalloc",
  "notify-rust",
  "open",
- "rand 0.8.8",
  "regex",
  "reqwest",
  "resvg",
@@ -1604,8 +1641,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "snow",
- "spake2",
  "spellbook",
  "svgtypes",
  "tempfile",

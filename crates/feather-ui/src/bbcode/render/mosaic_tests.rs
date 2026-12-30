@@ -143,7 +143,7 @@ fn check_context_menu(choice: &str) {
         };
         item.clone().toggle_saved(&mut general, &category);
         assert_eq!(general.eicon_mosaics, [text]);
-        assert!(general.eicon_categories[0].mosaics.contains(text));
+        assert_eq!(general.eicon_categories[0].mosaics, [text]);
         assert!(general.eicon_categories[0].eicons.is_empty());
         item.toggle_saved(&mut general, &category);
         assert!(general.eicon_categories[0].mosaics.is_empty());

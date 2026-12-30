@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::Weak;
 
-pub(crate) fn tab(ui: &mut egui::Ui) {
+pub fn tab(ui: &mut egui::Ui) {
     let service = ui
         .ctx()
         .data(|d| d.get_temp::<Weak<Mutex<State>>>(egui::Id::new("sync-service")));
@@ -15,7 +15,8 @@ pub(crate) fn tab(ui: &mut egui::Ui) {
     };
     ui.ctx().request_repaint_after(Duration::from_secs(1));
     let mut s = shared.lock().unwrap();
-    ui.heading(format!("This computer · {}", s.device.name));
+    let touch = ui.spacing().interact_size.y >= 40.;
+    ui.heading(format!("This device · {}", s.device.name));
     if ui
         .checkbox(
             &mut s.config.enabled,
@@ -27,19 +28,20 @@ pub(crate) fn tab(ui: &mut egui::Ui) {
             s.config.enabled = !s.config.enabled;
             s.error = Some(e.to_string());
         } else {
+            s.error = None;
             s.nearby.clear();
             s.retry.clear();
         }
     }
-    ui.label("Sync this device with another computer running Feather. All your conversations and important settings stay shared between paired machines. Only pair devices you trust.");
+    ui.label("Pair only trusted devices. Feather shares all characters’ chat logs, saved drafts and selected settings both ways.");
     ui.collapsing(
         egui::RichText::new("What gets synced?").small().weak(),
         |ui| {
             ui.small(
-                "Shared both ways for all characters: chat logs, unsent drafts (when saving is enabled on both computers), pinned conversations, sidebar folders & ordering, pinned/favorite eicons, eicon usage, mosaics & categories, pinned characters, status pins & history, saved ads, vanished/hidden users, character prefixes, highlights, per-conversation overrides, custom themes, saved Visualiser characters, custom dictionary, and saved searches.",
+                "Both devices share pinned conversations, sidebar folders and order, favorite eicons, usage counts, mosaics and categories, pinned characters, status pins and history, saved ads, hidden users, character prefixes, highlights, conversation settings, themes, Visualiser characters, dictionary and searches. Draft sharing requires saving on both devices.",
             );
             ui.small(
-                "Stays local: passwords, login state, uploader keys, file paths, and per-device display/audio preferences.",
+                "Passwords, login state, uploader keys, paths and display and audio preferences stay local.",
             );
         },
     );
@@ -52,9 +54,9 @@ pub(crate) fn tab(ui: &mut egui::Ui) {
         ui.add_space(8.);
         ui.separator();
         ui.strong(if paired {
-            "Paired computers"
+            "Paired devices"
         } else {
-            "Nearby computers"
+            "Nearby devices"
         });
         let ids: Vec<_> = if paired {
             s.config.peers.keys().copied().collect()
@@ -67,9 +69,9 @@ pub(crate) fn tab(ui: &mut egui::Ui) {
         };
         if ids.is_empty() {
             ui.weak(if paired {
-                "No paired computers yet."
+                "No paired devices yet."
             } else if s.config.enabled {
-                "Looking for Feather on your network… Keep Feather open on both computers."
+                "Looking for Feather on your network… Keep Feather open on both devices."
             } else {
                 "Discovery is off."
             });
@@ -84,14 +86,16 @@ pub(crate) fn tab(ui: &mut egui::Ui) {
                     .map(|p| &p.name)
                     .or_else(|| nearby.map(|n| &n.device.name))
                     .unwrap();
-                ui.horizontal_wrapped(|ui| {
+                let available = nearby.is_some() && s.busy.is_none() && s.config.enabled;
+                let header = |ui: &mut egui::Ui| {
                     ui.strong(name);
                     if let Some(peer) = nearby {
                         ui.weak(peer.addr.ip().to_string());
                     } else {
                         ui.weak("Offline");
                     }
-                    let available = nearby.is_some() && s.busy.is_none() && s.config.enabled;
+                };
+                let mut buttons = |ui: &mut egui::Ui| {
                     if ui
                         .add_enabled(
                             available,
@@ -102,8 +106,11 @@ pub(crate) fn tab(ui: &mut egui::Ui) {
                         start = Some((id, false));
                     }
                     if paired
-                        && ui.add_enabled(available, egui::Button::new("Full sync"))
-                            .on_hover_text("Verify all chat logs on both computers. Feather also does this monthly.")
+                        && ui
+                            .add_enabled(available, egui::Button::new("Full sync"))
+                            .on_hover_text(
+                                "Verify all chat logs on both devices. Feather also does this monthly.",
+                            )
                             .clicked()
                     {
                         start = Some((id, true));
@@ -115,11 +122,23 @@ pub(crate) fn tab(ui: &mut egui::Ui) {
                     {
                         forget = Some(id);
                     }
-                });
+                };
+                if touch {
+                    ui.horizontal_wrapped(header);
+                    ui.horizontal_wrapped(buttons);
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        header(ui);
+                        buttons(ui);
+                    });
+                }
                 if s.busy == Some(id) {
                     s.progress.show(ui);
                 } else if let Some(status) = s.status.get(&id) {
                     ui.small(status);
+                }
+                if touch {
+                    ui.add_space(6.);
                 }
             });
         }
@@ -133,53 +152,4 @@ pub(crate) fn tab(ui: &mut egui::Ui) {
     if let Some((id, full)) = start {
         connect(&shared, ui.ctx(), id, full);
     }
-}
-
-pub(super) fn prompt(ctx: &egui::Context, palette: &crate::theme::ThemePalette, p: &mut Prompt) {
-    let mut open = true;
-    let client = p.code.is_empty();
-    let mut cancel = false;
-    crate::modals::show_centered_modal(
-        ctx,
-        "sync-pair",
-        "Pair computers",
-        [450., 290.],
-        palette,
-        &mut open,
-        |ui| {
-            ui.heading(&p.peer.name);
-            ui.label(
-                "Pairing shares your conversations and important settings both ways, including future changes.",
-            );
-            ui.add_space(8.);
-            if client {
-                ui.label("Enter the six-digit code shown on the other computer.");
-                let input = &mut p.input;
-                let response = ui.add(egui::TextEdit::singleline(input).char_limit(6));
-                input.retain(|c| c.is_ascii_digit());
-                let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-                if ui
-                    .add_enabled(input.len() == 6, egui::Button::new("Pair and sync"))
-                    .clicked()
-                    || (enter && input.len() == 6)
-                {
-                    let _ = p.reply.send(Some(input.clone()));
-                }
-            } else {
-                ui.label("Only enter this code on a computer you trust.");
-                ui.heading(egui::RichText::new(&p.code).monospace().size(26.));
-            }
-            ui.horizontal(|ui| {
-                cancel = ui.button("Cancel").clicked();
-                ui.weak(format!(
-                    "Expires in {} seconds",
-                    TIMEOUT.saturating_sub(p.started.elapsed()).as_secs()
-                ));
-            });
-        },
-    );
-    if cancel || !open {
-        let _ = p.reply.send(None);
-    }
-    ctx.request_repaint_after(Duration::from_secs(1));
 }

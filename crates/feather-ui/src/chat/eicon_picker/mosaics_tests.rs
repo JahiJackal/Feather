@@ -353,7 +353,7 @@ fn right_click_creates_category_and_tab_filters_to_pinned_mosaic() {
     assert_eq!(cards.len(), 1);
     frame(click_events(cards[0].center(), PointerButton::Primary));
     assert_eq!(modals.status_msg_draft, format!("\n{code}"));
-    assert!(general.eicon_categories[0].mosaics.contains(code));
+    assert_eq!(general.eicon_categories[0].mosaics, [code]);
     assert!(actions
         .iter()
         .any(|a| matches!(a, ModalAction::SaveGeneralSettings)));

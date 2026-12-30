@@ -1,7 +1,7 @@
 //! Modernized Settings modal with a wider layout and left-hand category sidebar.
 
 use crate::audio;
-use crate::fonts::{bold_font_family, font_label_for_path};
+use crate::fonts::bold_font_family;
 use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
 use crate::settings::chat::render_chat_bbcode_tab;
 use crate::settings::search as settings_search;
@@ -9,7 +9,10 @@ use crate::theme::ThemePalette;
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
 use fchat_core::SoundId;
 use fchat_protocol::CLIENT_VERSION;
-use fchat_storage::{ChatLayoutMode, ColorblindMode, EmojiStyle, GeneralSettings};
+use fchat_storage::GeneralSettings;
+
+mod appearance;
+mod footer;
 
 pub(crate) const SETTINGS_CATEGORIES: &[(usize, &str)] = &[
     (0, "Appearance"),
@@ -53,16 +56,27 @@ pub fn show_settings(
         |ui| {
             // ─── TOP SETTINGS SEARCH BAR ───────────────────────────────────
             let mut enter_jump = false;
-            ui.horizontal(|ui| {
-                let has_query = !modals.settings_search.is_empty();
-                let clear_reserve = if has_query { 34.0 } else { 0.0 };
-                let search_w = (ui.available_width() - clear_reserve).max(160.0);
+            crate::modals::surface::right_to_left_row(ui, |ui| {
+                if !modals.settings_search.is_empty()
+                    && ui
+                        .add(
+                            egui::Button::new(RichText::new("✕").color(palette.text_muted))
+                                .min_size(Vec2::new(26.0, 22.0)),
+                        )
+                        .on_hover_text("Clear search (Esc)")
+                        .clicked()
+                {
+                    modals.settings_search.clear();
+                }
+                // Keep focus when typing the first character adds the clear button.
+                let search_id = modals.widget_id("settings_search");
                 let search_resp = ui.add(
                     egui::TextEdit::singleline(&mut modals.settings_search)
+                        .id(search_id)
                         .hint_text(
                             "🔍 Search settings (e.g. font, spellcheck, sound, theme, logs)...",
                         )
-                        .desired_width(search_w),
+                        .desired_width(f32::INFINITY),
                 );
                 if modals.settings_search_focus_req {
                     search_resp.request_focus();
@@ -75,17 +89,6 @@ pub fn show_settings(
                     && ctx.input(|i| i.key_pressed(egui::Key::Enter))
                 {
                     enter_jump = true;
-                }
-                if has_query
-                    && ui
-                        .add(
-                            egui::Button::new(RichText::new("✕").color(palette.text_muted))
-                                .min_size(Vec2::new(26.0, 22.0)),
-                        )
-                        .on_hover_text("Clear search (Esc)")
-                        .clicked()
-                {
-                    modals.settings_search.clear();
                 }
             });
             ui.add_space(6.0);
@@ -103,13 +106,16 @@ pub fn show_settings(
             }
             let searching = !modals.settings_search.trim().is_empty();
 
-            let body_h = (ui.available_height() - 48.0).max(220.0);
+            let body_h = crate::modals::surface::body_height_before_actions(ui);
             let total_w = ui.available_width();
             let sidebar_w = 195.0_f32;
             let gap = 12.0_f32;
             let right_w = (total_w - sidebar_w - gap).max(340.0);
 
-            ui.horizontal_top(|ui| {
+            // A wide setting must not push the shared footer outside the modal.
+            let (body_rect, _) = ui.allocate_exact_size(Vec2::new(total_w, body_h), Sense::hover());
+            let mut body = ui.new_child(egui::UiBuilder::new().max_rect(body_rect));
+            body.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
 
                 // ─── LEFT CATEGORY SIDEBAR ─────────────────────────────────
@@ -123,8 +129,7 @@ pub fn show_settings(
                             .corner_radius(8.0)
                             .inner_margin(egui::Margin::same(8))
                             .show(ui, |ui| {
-                                ui.set_width(sidebar_w - 16.0);
-                                ui.set_min_height(body_h - 16.0);
+                                ui.set_min_size(ui.available_size());
                                 ui.vertical(|ui| {
                                     ui.spacing_mut().item_spacing.y = 4.0;
                                     let row_h = ((body_h - 42.) / SETTINGS_CATEGORIES.len() as f32 - 4.).clamp(23., 34.);
@@ -296,13 +301,11 @@ pub fn show_settings(
                             + ui.spacing().scroll.bar_outer_margin
                             + 6.0;
                         let content_w = (right_w - scroll_reserve).max(300.0);
-                        let scroll_h = (body_h - 38.0).max(160.0);
 
                         if searching {
                             let mut selected_entry = None;
                             ScrollArea::vertical()
                                 .id_salt("settings_search_results_scroll")
-                                .max_height(scroll_h)
                                 .show(ui, |ui| {
                                     ui.set_width(content_w);
                                     ui.spacing_mut().item_spacing.y = 5.0;
@@ -319,13 +322,12 @@ pub fn show_settings(
                         } else {
                             ScrollArea::vertical()
                                 .id_salt(("settings_content_scroll", modals.settings_tab))
-                                .max_height(scroll_h)
                                 .show(ui, |ui| {
                                     ui.set_width(content_w);
                                     ui.spacing_mut().item_spacing.y = 5.0;
                                     settings_search::render_jump_banner(ui, modals, palette);
                                     match modals.settings_tab {
-                                        0 => render_appearance_tab(
+                                        0 => appearance::render(
                                             ui, modals, general, palette, actions,
                                         ),
                                         9 => crate::settings::matching::render(
@@ -368,25 +370,8 @@ pub fn show_settings(
                 );
             });
 
-            ui.add_space(6.0);
             ui.separator();
-            ui.horizontal(|ui| {
-                if ui
-                    .add(
-                        egui::Button::new(RichText::new("✓ Done").strong().color(Color32::WHITE))
-                            .fill(palette.accent)
-                            .min_size(Vec2::new(96.0, 28.0)),
-                    )
-                    .clicked()
-                {
-                    done_clicked = true;
-                }
-                ui.label(
-                    RichText::new("Changes are saved automatically.")
-                        .small()
-                        .color(palette.text_muted),
-                );
-            });
+            done_clicked = footer::render(ui, modals, palette, actions);
         },
     );
 
@@ -397,232 +382,6 @@ pub fn show_settings(
         modals.apply_settings_edits(general);
         actions.push(ModalAction::SaveGeneralSettings);
     }
-}
-
-fn render_appearance_tab(
-    ui: &mut egui::Ui,
-    modals: &mut ModalStates,
-    general: &mut GeneralSettings,
-    palette: &ThemePalette,
-    actions: &mut Vec<ModalAction>,
-) {
-    ui.horizontal(|ui| {
-        ui.label("Emoji Style:");
-        egui::ComboBox::from_id_salt("set_emoji_style_cb")
-            .selected_text(general.emoji_style.label())
-            .show_ui(ui, |ui| {
-                for style in EmojiStyle::ALL {
-                    ui.selectable_value(&mut general.emoji_style, style, style.label());
-                }
-            });
-    });
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.label(RichText::new("Preview:").small().color(palette.text_muted));
-        for em in [
-            "👑", "🔥", "✨", "💎", "🌙", "⚡", "🎀", "🐾", "😍", "🦊", "🐺", "💜",
-        ] {
-            crate::emoji::render::add_inline_emoji_for_style(
-                ui,
-                general.emoji_style,
-                em,
-                20.0,
-                palette.text_primary,
-            );
-        }
-    });
-    ui.horizontal(|ui| {
-        ui.label("Colorblind Mode:");
-        egui::ComboBox::from_id_salt("set_cb_cb")
-            .selected_text(general.colorblind_mode.label())
-            .show_ui(ui, |ui| {
-                for cb in ColorblindMode::ALL {
-                    ui.selectable_value(&mut general.colorblind_mode, cb, cb.label());
-                }
-            });
-    });
-    ui.horizontal(|ui| {
-        ui.label("Message Layout:");
-        ui.selectable_value(&mut general.layout_mode, ChatLayoutMode::Modern, "Modern");
-        ui.selectable_value(&mut general.layout_mode, ChatLayoutMode::Classic, "Classic");
-    });
-    ui.horizontal(|ui| {
-        ui.label("Font Size:");
-        ui.add(egui::Slider::new(&mut general.font_size, 11.0..=20.0));
-    });
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        ui.label("UI Font:");
-        ui.label(
-            RichText::new(font_label_for_path(general.custom_font_path.as_deref()))
-                .strong()
-                .color(palette.accent_hover),
-        );
-        if ui.small_button("📂 Browse .ttf/.otf...").clicked() {
-            actions.push(ModalAction::PickFontFile);
-        }
-        if general.custom_font_path.is_some() && ui.small_button("Reset").clicked() {
-            general.custom_font_path = None;
-        }
-    });
-    if let Some(err) = &modals.font_error {
-        ui.colored_label(palette.danger, err);
-    }
-    ui.horizontal(|ui| {
-        let search_w = (ui.available_width() - 95.0).max(200.0);
-        ui.add(
-            egui::TextEdit::singleline(&mut modals.font_search)
-                .hint_text("Search installed system fonts (e.g. Noto, Fira, Open Sans, Inter)...")
-                .desired_width(search_w),
-        );
-        ui.checkbox(&mut modals.show_all_fonts, "Show all");
-    });
-    let fq = modals.font_search.to_lowercase();
-    egui::Frame::new()
-        .fill(palette.sidebar_bg)
-        .inner_margin(egui::Margin::same(6))
-        .corner_radius(6.0)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ScrollArea::vertical()
-                .id_salt("font_picker_scroll")
-                .max_height(130.0)
-                .show(ui, |ui| {
-                    let is_default = general.custom_font_path.is_none();
-                    if fq.is_empty() || "roboto regular built-in default".contains(&fq) {
-                        if ui
-                            .selectable_label(is_default, "★ Roboto Regular (Built-in Default)")
-                            .clicked()
-                        {
-                            general.custom_font_path = None;
-                        }
-                    }
-                    let mut shown = 0usize;
-                    for f in &modals.system_fonts {
-                        if !fq.is_empty() {
-                            if !f.display_name.to_lowercase().contains(&fq) {
-                                continue;
-                            }
-                        } else if !modals.show_all_fonts && !f.recommended {
-                            continue;
-                        }
-                        let selected =
-                            general.custom_font_path.as_deref() == Some(f.path.as_path());
-                        let label = if f.recommended {
-                            format!("★ {}", f.display_name)
-                        } else {
-                            f.display_name.clone()
-                        };
-                        if ui
-                            .selectable_label(selected, label)
-                            .on_hover_text(f.path.to_string_lossy())
-                            .clicked()
-                        {
-                            general.custom_font_path = Some(f.path.clone());
-                        }
-                        shown += 1;
-                        if shown >= 150 {
-                            break;
-                        }
-                    }
-                    if shown == 0 && !fq.is_empty() {
-                        ui.label(
-                            RichText::new(
-                                "No matching fonts found. Try another search or click Browse.",
-                            )
-                            .small()
-                            .color(palette.text_muted),
-                        );
-                    }
-                });
-        });
-    ui.add_space(4.0);
-    ui.checkbox(
-        &mut general.message_grouping,
-        "Group consecutive messages (Modern layout)",
-    );
-    ui.checkbox(
-        &mut general.show_user_message_dividers,
-        "Show divider line between messages from different users",
-    );
-    ui.checkbox(&mut general.show_avatars, "Show character avatars");
-    ui.checkbox(
-        &mut general.show_custom_portraits,
-        "Show Horizon / Rising custom portraits (images & videos)",
-    );
-    ui.checkbox(
-        &mut general.show_custom_name_colors,
-        "Show Horizon custom name colors ([color=...]Horizon Color[/color])",
-    );
-    ui.checkbox(&mut general.animated_eicons, "Animate [eicon] GIFs");
-    ui.checkbox(
-        &mut general.show_gender_markers,
-        "Show gender symbols next to names",
-    );
-    ui.checkbox(
-        &mut general.compact_friends_list,
-        "Compact friends & member list (show character friends as names with tighter spacing)",
-    );
-    ui.checkbox(
-        &mut general.compact_chat_line_breaks,
-        "Compact chat line break spacing (tighter spacing between lines and messages)",
-    );
-    ui.checkbox(
-        &mut general.use_status_symbols,
-        "Use status symbols instead of colored dots",
-    );
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = Vec2::new(8.0, 4.0);
-        ui.label(RichText::new("Preview:").small().color(palette.text_muted));
-        for st in crate::status_icon::ALL_STATUSES {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 3.0;
-                crate::status_icon::add_status_indicator(
-                    ui,
-                    12.0,
-                    st,
-                    palette.status_color(st),
-                    general.use_status_symbols,
-                );
-                let lbl = if st == fchat_protocol::Status::Dnd {
-                    "DND"
-                } else {
-                    st.display_name()
-                };
-                ui.label(RichText::new(lbl).small().color(palette.text_muted));
-            });
-        }
-    });
-    ui.add_space(6.0);
-    ui.separator();
-    ui.add_space(4.0);
-    ui.checkbox(
-        &mut general.check_for_updates,
-        "Check for new versions on GitHub at startup",
-    );
-    ui.horizontal(|ui| {
-        let checking = modals.update_checker.checking;
-        if ui
-            .add_enabled(
-                !checking,
-                egui::Button::new(if checking {
-                    "Checking GitHub..."
-                } else {
-                    "Check for Updates Now"
-                }),
-            )
-            .clicked()
-        {
-            actions.push(ModalAction::CheckForUpdates);
-        }
-        if let Some((msg, is_err)) = &modals.update_checker.manual_status {
-            ui.label(RichText::new(msg).small().color(if *is_err {
-                palette.danger
-            } else {
-                palette.success
-            }));
-        }
-    });
 }
 
 fn render_notifications_tab(

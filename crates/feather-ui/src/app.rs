@@ -5,6 +5,8 @@ mod frame;
 mod tab_bar;
 mod tabs;
 mod windows;
+#[cfg(any(windows, test))]
+pub(crate) mod windows_alt_codes;
 
 use crate::app::events::BgResult;
 use crate::app::tabs::{AppTab, ChatUi, TabMode};
@@ -235,7 +237,7 @@ impl eframe::App for FeatherApp {
         let actions = self.render_active_tab(ctx, &palette, top);
         self.render_dialogs(ctx, &palette, actions);
         self.render_overlays(ctx, &palette);
-        let sync = self.syncing.frame(ctx, &palette, &self.log_store);
+        let sync = self.syncing.frame(&self.log_store, |p| crate::syncing::prompt(ctx, &palette, p));
         if sync.logs_changed {
             self.invalidate_log_views();
         }

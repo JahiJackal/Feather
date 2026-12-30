@@ -1,0 +1,211 @@
+package io.github.jahijackal.feather.preview;
+
+import android.Manifest;
+import android.app.NativeActivity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.Bundle;
+import android.view.View;
+import android.view.WindowInsets;
+
+public final class FeatherActivity extends NativeActivity {
+    private static final int NOTIFY_PERMISSION_REQUEST = 1;
+    private InlineEditor editor;
+    private int generation;
+    private String result;
+    private volatile int keyboard;
+    volatile boolean editorFocused;
+    volatile int caret = -1;
+    // Read atomically by the Rust renderer. Never query Android views off the UI thread.
+    private volatile long safeInsets;
+    private boolean connectionActive;
+    private String connectionCharacter = "";
+    private String connectionStatus = "";
+    private String pendingConversation;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        captureConversation(getIntent());
+        View root = getWindow().getDecorView();
+        root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
+            WindowInsets insets = root.getRootWindowInsets();
+            if (insets != null) {
+                updateInsets(insets);
+                keyboardInsets(root, insets);
+            }
+        });
+        // Measure IME overlap against the full surface. Insets relative to the
+        // moving editor would shrink again as soon as it cleared the keyboard.
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            updateInsets(insets);
+            keyboardInsets(v, insets);
+            return v.onApplyWindowInsets(insets);
+        });
+        root.requestApplyInsets();
+    }
+
+    @SuppressWarnings("deprecation") // Stable insets for API 24–29
+    private void updateInsets(WindowInsets insets) {
+        int left, top, right, bottom;
+        if (Build.VERSION.SDK_INT >= 30) {
+            android.graphics.Insets bars = insets.getInsetsIgnoringVisibility(
+                WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            left = bars.left;
+            top = bars.top;
+            right = bars.right;
+            bottom = bars.bottom;
+        } else {
+            left = insets.getStableInsetLeft();
+            top = insets.getStableInsetTop();
+            right = insets.getStableInsetRight();
+            bottom = insets.getStableInsetBottom();
+            if (Build.VERSION.SDK_INT >= 28 && insets.getDisplayCutout() != null) {
+                android.view.DisplayCutout cutout = insets.getDisplayCutout();
+                left = Math.max(left, cutout.getSafeInsetLeft());
+                top = Math.max(top, cutout.getSafeInsetTop());
+                right = Math.max(right, cutout.getSafeInsetRight());
+                bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+            }
+        }
+        safeInsets = ((long) left << 48) | ((long) top << 32) | ((long) right << 16) | bottom;
+    }
+
+    private void keyboardInsets(View view, WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            keyboard = insets.getInsets(WindowInsets.Type.ime()).bottom;
+        } else {
+            Rect visible = new Rect();
+            view.getWindowVisibleDisplayFrame(visible);
+            View decor = getWindow().getDecorView();
+            int[] origin = new int[2];
+            decor.getLocationOnScreen(origin);
+            keyboard = Math.max(0, origin[1] + decor.getHeight() - visible.bottom);
+        }
+    }
+
+    public Object createBridge() {
+        return new ConnectionService.Bridge(this);
+    }
+
+    public void setConnection(boolean active, String character, String status) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (active) {
+                if (!connectionActive) {
+                    requestNotificationPermission();
+                    ConnectionService.start(this, character, status);
+                } else if (!character.equals(connectionCharacter) || !status.equals(connectionStatus)) {
+                    ConnectionService.update(this, character, status);
+                }
+                connectionActive = true;
+                connectionCharacter = character;
+                connectionStatus = status;
+            } else {
+                if (connectionActive) {
+                    ConnectionService.stop(this);
+                    Notifications.clearAll(this);
+                }
+                connectionActive = false;
+                connectionCharacter = "";
+                connectionStatus = "";
+            }
+        });
+    }
+
+    public synchronized String takeOpenConversation() {
+        String key = pendingConversation;
+        pendingConversation = null;
+        return key;
+    }
+
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+            && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(
+                new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                NOTIFY_PERMISSION_REQUEST
+            );
+        }
+    }
+
+    private synchronized void captureConversation(Intent intent) {
+        if (intent == null) return;
+        String key = intent.getStringExtra("conversation_key");
+        if (key != null && !key.isEmpty()) {
+            pendingConversation = key;
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        captureConversation(intent);
+    }
+
+    public void acceptedLogin(String name, String password, boolean remember) {
+        LoginScreen.accepted(this, name, password, remember);
+    }
+
+    void loginResult(String value) { publish(generation, value); }
+
+    synchronized void publish(int id, String value) {
+        if (generation != id) return;
+        // Coalesce edits, preserving an explicit send until the render thread reads it.
+        if (result == null || result.startsWith("D") || value.startsWith("Q")) result = value;
+    }
+
+    public synchronized String takeInput(int id) {
+        if (generation != id) return null;
+        String value = result;
+        result = null;
+        return value != null && value.startsWith("Q") ? "S" + value.substring(1) : value;
+    }
+
+    // This activity owns a native surface and input queue. A child window lets a
+    // real EditText receive touches only within the slot allocated by the renderer.
+    public void bind(int id, String kind, String hint, String draft,
+                     int x, int y, int width, int height) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (generation != id) {
+                detachEditor();
+                synchronized (this) {
+                    generation = id;
+                    result = null;
+                }
+                if (kind.equals("login")) new LoginScreen(this);
+                else if (!kind.isEmpty()) {
+                    editor = new InlineEditor(this, id, kind, hint, draft);
+                }
+            }
+            if (editor != null) editor.place(x, y, width, height);
+        });
+    }
+
+    public void reconcile(int id, String previous, String draft, int position) {
+        runOnUiThread(() -> {
+            if (generation == id && editor != null) editor.reconcile(previous, draft, position);
+        });
+    }
+
+    private void detachEditor() {
+        if (editor != null) editor.close();
+        editor = null;
+        keyboard = 0;
+        editorFocused = false;
+        caret = -1;
+    }
+
+    @Override protected void onDestroy() {
+        detachEditor();
+        connectionActive = false;
+        ConnectionService.stop(this);
+        Notifications.clearAll(this);
+        super.onDestroy();
+    }
+}

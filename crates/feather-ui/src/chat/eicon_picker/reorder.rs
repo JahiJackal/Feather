@@ -7,10 +7,27 @@ use fchat_protocol::eicon_url;
 
 const DRAG_STATE_ID: &str = "feather_eicon_pin_drag";
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ReorderScope {
+    CharPins,
+    GlobalPins,
+    Category(String),
+}
+
+impl ReorderScope {
+    fn matches_view(&self, active_category: Option<&str>) -> bool {
+        match (self, active_category) {
+            (Self::CharPins | Self::GlobalPins, None) => true,
+            (Self::Category(name), Some(active)) => name == active,
+            _ => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct ActivePinDrag {
     pub(super) name: String,
-    pub(super) is_char_pin: bool,
+    pub(super) scope: ReorderScope,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -18,7 +35,7 @@ pub(super) struct PinReorder {
     pub(super) from: String,
     pub(super) to: String,
     pub(super) insert_after: bool,
-    pub(super) is_char_pin: bool,
+    pub(super) scope: ReorderScope,
 }
 
 pub(super) struct DragTracker {
@@ -28,9 +45,17 @@ pub(super) struct DragTracker {
 }
 
 impl DragTracker {
-    pub(super) fn begin(ctx: &Context, enabled: bool) -> Self {
+    pub(super) fn begin(ctx: &Context, enabled: bool, active_category: Option<&str>) -> Self {
         let active = if enabled {
-            ctx.data(|d| d.get_temp::<ActivePinDrag>(Id::new(DRAG_STATE_ID)))
+            let existing = ctx.data(|d| d.get_temp::<ActivePinDrag>(Id::new(DRAG_STATE_ID)));
+            match existing {
+                Some(drag) if drag.scope.matches_view(active_category) => Some(drag),
+                Some(_) => {
+                    ctx.data_mut(|d| d.remove::<ActivePinDrag>(Id::new(DRAG_STATE_ID)));
+                    None
+                }
+                None => None,
+            }
         } else {
             ctx.data_mut(|d| d.remove::<ActivePinDrag>(Id::new(DRAG_STATE_ID)));
             None
@@ -48,13 +73,13 @@ impl DragTracker {
         rect: Rect,
         resp: &egui::Response,
         name: &str,
-        is_char_pin: bool,
+        scope: ReorderScope,
         palette: &ThemePalette,
     ) {
         if resp.drag_started_by(PointerButton::Primary) {
             let state = ActivePinDrag {
                 name: name.to_string(),
-                is_char_pin,
+                scope: scope.clone(),
             };
             ui.ctx()
                 .data_mut(|d| d.insert_temp(Id::new(DRAG_STATE_ID), state.clone()));
@@ -66,7 +91,7 @@ impl DragTracker {
             return;
         };
 
-        if drag.is_char_pin == is_char_pin && drag.name.eq_ignore_ascii_case(name) {
+        if drag.scope == scope && drag.name.eq_ignore_ascii_case(name) {
             // Dim the source slot while it's being dragged.
             ui.painter()
                 .rect_filled(rect, 2.0, Color32::from_rgba_unmultiplied(0, 0, 0, 125));
@@ -79,7 +104,7 @@ impl DragTracker {
             return;
         }
 
-        if drag.is_char_pin != is_char_pin {
+        if drag.scope != scope {
             return;
         }
 
@@ -119,7 +144,7 @@ impl DragTracker {
                 from: drag.name,
                 to,
                 insert_after,
-                is_char_pin: drag.is_char_pin,
+                scope: drag.scope,
             });
         }
 

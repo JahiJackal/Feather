@@ -15,7 +15,7 @@ A successful fetch updates remembered appearance and the shared [profile cache](
 | Dialog frame and sidebar | [Viewer](../../crates/feather-ui/src/profile/viewer/mod.rs) coordinates the surface and nested overlays. Check backdrop clicks while a child dialog is open. |
 | Overview | [Description](../../crates/feather-ui/src/profile/viewer/overview.rs) uses standard BBCode, profile inline images and a profile-specific selection scope. Visualiser embeds are disabled here. |
 | Width and clipping | [Layout helpers](../../crates/feather-ui/src/profile/mod.rs) compute the viewer rectangle, available Overview width and kink columns. Check the last column after a wide dropdown. |
-| Info and Images | [Info](../../crates/feather-ui/src/profile/viewer/info.rs) renders profile fields. [Tabs](../../crates/feather-ui/src/profile/viewer/tabs.rs) reset gallery selection when the target changes and filter images through [gallery helpers](../../crates/feather-ui/src/profile/gallery_tabs.rs). |
+| Info and Images | [Info](../../crates/feather-ui/src/profile/viewer/info.rs) renders profile fields. [Tabs](../../crates/feather-ui/src/profile/viewer/tabs.rs) reset gallery selection when the target changes, hide adding bookmarks for self or `prevent_bookmarks` profiles, and filter images through [gallery helpers](../../crates/feather-ui/src/profile/gallery_tabs.rs). |
 | Friends | A public list requires `show_friends` and a nonzero profile ID. [FriendsState](../../crates/feather-ui/src/profile/viewer/friends.rs) tracks the character and a request UUID. Ignore late results after refresh or navigation. Display friends as an avatar grid. |
 
 ## Matching and Compare Kinks

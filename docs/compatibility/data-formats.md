@@ -19,7 +19,7 @@ Use [SettingsStore](../../crates/fchat-storage/src/settings.rs) and [LogStore](.
 
 The optional `eicon_usage` list in `character_settings.json` stores name and count pairs ordered by descending frequency, then most recent use. It defaults to empty. The optional `eicon_usage_sources` map records counts already included in that list by installation ID and lowercase eicon name. The reserved `legacy` entry represents uses from a shared older checkpoint. Native backups restore both fields with eicons. Horizon’s recent picker list remains separate.
 
-The optional `eicon_categories` array in `general_settings.json` defaults to empty. Each [picker category](../features/eicons.md#pin-to-categories) stores a name, an ordered `eicons` list and a `mosaics` array of saved BBCode strings. Mosaic membership survives changes in the order of `eicon_mosaics`.
+The optional `eicon_categories` array in `general_settings.json` defaults to empty. Each [picker category](../features/eicons.md#pin-to-categories) stores a name, an ordered `eicons` list and an ordered `mosaics` list of saved BBCode strings. Category mosaic membership and order are independent of `eicon_mosaics`.
 
 ## Draft JSON
 

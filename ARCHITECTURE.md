@@ -8,12 +8,14 @@ Use the [developer index](docs/INDEX.md) for feature paths. Follow the guide for
 | Crate | Owns |
 | --- | --- |
 | `feather-ui` | Desktop executable, platform setup, views, background tasks and media |
+| `feather-android` | [Android preview](docs/platforms/android.md) with a native composer and one shared-core chat session |
+| `feather-sync` | [Local network syncing](docs/features/syncing.md) discovery, pairing, encrypted transfer and device list UI |
 | `fchat-core` | Character sessions, conversations, matching and shared server state |
 | `fchat-storage` | Preferences, drafts, credentials, logs and backups |
 | `fchat-protocol` | F-Chat wire commands, F-List API and site data |
 | `fchat-bbcode` | Parsing and text transformations |
 
-The UI imports all four libraries. Core imports storage, protocol and BBCode. Storage also imports protocol. See [dependencies and startup](docs/architecture/overview.md).
+The desktop UI imports all four libraries. Core imports storage, protocol and BBCode. Storage also imports protocol. See [dependencies and startup](docs/architecture/overview.md).
 
 ## Shared vs. Per-Character State
 

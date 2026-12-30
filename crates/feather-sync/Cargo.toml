@@ -1,0 +1,25 @@
+[package]
+name = "feather-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+sync-socket-tests = []
+
+[dependencies]
+fchat-storage = { path = "../fchat-storage" }
+chrono.workspace = true
+egui.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+uuid.workspace = true
+rand.workspace = true
+tempfile = "3"
+snow = "0.10"
+spake2 = "0.4"
+gethostname = "1"
+if-addrs = "0.14"
+mdns-sd = "0.17"

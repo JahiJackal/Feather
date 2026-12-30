@@ -11,6 +11,18 @@
 
 Keep the editions in separate folders. A sibling `feather-data` can change where a regular build saves data. [Updater selection](../../crates/feather-ui/src/updater/windows_zip.rs) follows the compiled edition. Check paths and installation status in Settings → Installation.
 
+## Alt codes
+
+With Num Lock on, focus a text field, hold left Alt, type decimal digits on the numeric keypad and release Alt. Windows chooses the character using the system code pages. Keep any leading zero. The number row above the letters does not start a code.
+
+The [Windows input hook](../../crates/feather-ui/src/app/windows_alt_codes.rs) passes the keystrokes through to Windows. On Alt release it forwards the resulting printable `WM_CHAR` to egui as text. This covers a gap in winit 0.30, which expects characters to accompany a key press. Recheck this path when upgrading winit.
+
+Run `cargo test -p feather-ui windows_alt_codes` on any host for simulated message sequences. On Windows, try these checks in the chat composer and a search field.
+
+- Place the caret between two letters. Enter `Alt+0169` and immediately type another letter. On a Western Windows setup, expect one © followed by the new letter, with no digits inserted.
+- Select text and use `Alt+3` to replace it with ♥. Compare other codes with a standard Windows text field on the same machine.
+- Check ordinary keypad typing, Alt+Left and Alt+Right in chat, and switching away during a code. No unfinished code should carry into the next field.
+
 ## Build inputs
 
 Native Windows builds use stable Rust with the MSVC compiler, linker and Windows SDK. [Cargo configuration](../../.cargo/config.toml) enables static CRT linkage for MSVC and specifies MinGW tools for the GNU cross-target.

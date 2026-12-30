@@ -22,21 +22,30 @@ pub(super) fn merge_categories(
         |p, s, b| EiconCategory {
             name: p.name.clone(),
             eicons: merge_ordered_ci(&p.eicons, &s.eicons, b.map_or(&[], |c| c.eicons.as_slice())),
-            mosaics: merge_set_ci(&p.mosaics, &s.mosaics, b.map(|c| &c.mosaics)),
+            mosaics: merge_ordered_ci(
+                &p.mosaics,
+                &s.mosaics,
+                b.map_or(&[], |c| c.mosaics.as_slice()),
+            ),
         },
     );
 
-    // Keep category mosaic memberships aligned with the merged saved mosaic list.
+    // Keep category mosaic memberships aligned with the merged saved mosaic list while
+    // preserving each category's own order.
     let canonical_mosaics: HashMap<String, &str> = merged_mosaics
         .iter()
         .map(|m| (m.to_ascii_lowercase(), m.as_str()))
         .collect();
     for cat in &mut result {
+        let mut seen = std::collections::HashSet::new();
         cat.mosaics = cat
             .mosaics
             .iter()
-            .filter_map(|m| canonical_mosaics.get(&m.to_ascii_lowercase()).copied())
-            .map(str::to_owned)
+            .filter_map(|m| {
+                let key = m.to_ascii_lowercase();
+                let canonical = *canonical_mosaics.get(&key)?;
+                seen.insert(key).then(|| canonical.to_owned())
+            })
             .collect();
     }
     result

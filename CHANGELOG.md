@@ -4,6 +4,34 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### BBCode editing in chat, statuses and ads
+
+Use the **eye** button on the formatting toolbar to switch views without losing your draft or undo history. In chat, click **Aa** to open the toolbar. Your choice applies to all three editors until you close Feather.
+
+- **Pure BBCode** is the default and shows the original text and tags.
+- **Live BBCode** keeps the tags visible while showing formatting as you type.
+- **Rich Text** hides paired tags so you can edit the formatted text directly. Unfinished tags stay visible. Icon and eicon names turn into images when you move the caret away.
+
+In **Rich Text**, the toolbar shows which styles apply at the caret or across your selection. Toggle bold, italics, underline or strikethrough without reselecting the text. Choose **Default** to clear the text color. Paste a URL over selected text to make it a link, or paste with no selection to display the address.
+
+### Added
+
+- **Custom order within eicon categories** — Clear the search box and drag eicons or mosaic cards into place. Each category keeps its own order, independent of **All** and other categories. Local network sync carries that order across computers.
+- **Windows Alt codes** — With Num Lock on, hold left Alt, type a code on the numeric keypad and release Alt to insert the character in a text field. Windows interprets the code, including any leading zero.
+
+### Changed
+
+- **Settings** — **Check for Updates Now** and its result are available in the footer on every page, including during search. Automatic startup checks are still under **Appearance**.
+- **Quick Jump** — Results fill the available height, and you can click anywhere across a row to select it.
+
+### Fixed
+
+- **Bookmarks** — Profiles hide the bookmark button for your own character and characters who block bookmarks. The user menu respects the same restrictions when profile data is available. You can still remove existing bookmarks. If adding or removing one fails, Feather shows the error in the originating tab’s console.
+- **Guestbooks** — Feather now recognizes enabled guestbooks when F-List sends the setting as text such as `"1"` or `"true"`.
+- **Dialog layout** — Settings, conversation settings, memos and reports keep their action buttons visible at larger text sizes. The backup import path leaves room for **Browse** and **Inspect**, and the Ad Center editor scrolls within its frame.
+
 ## [0.14.2] - 2026-12-28
 
 ### Redesigned Log Viewer

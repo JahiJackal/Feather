@@ -7,6 +7,7 @@ mod wire;
 
 use fchat_storage::sync_pins::SyncUpdate;
 use fchat_storage::{LogStore, SettingsStore};
+pub use progress::format_bytes;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -17,7 +18,7 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-pub(crate) use ui::tab;
+pub use ui::tab;
 use uuid::Uuid;
 use wire::{Channel, Hello, Summary};
 
@@ -57,13 +58,8 @@ struct Seen {
     boot: Uuid,
 }
 
-struct Prompt {
-    input: String,
-    peer: Device,
-    code: String,
-    reply: mpsc::Sender<Option<String>>,
-    started: Instant,
-}
+mod pairing;
+pub use pairing::Prompt;
 
 struct State {
     file: PathBuf,
@@ -81,6 +77,7 @@ struct State {
     pending_pins: Vec<SyncUpdate>,
     error: Option<String>,
     last_prompt: Option<Instant>,
+    allow_pairing: bool,
 }
 
 impl State {
@@ -91,14 +88,18 @@ impl State {
             Ok(bytes) => serde_json::from_slice(&bytes)?,
             Err(e) if e.kind() == io::ErrorKind::NotFound => Config {
                 id: Uuid::new_v4(),
-                enabled: true,
+                enabled: !cfg!(target_os = "android"),
                 peers: BTreeMap::new(),
             },
             Err(e) => return Err(e),
         };
         let device = Device {
             id: config.id,
-            name: gethostname::gethostname().to_string_lossy().into_owned(),
+            name: if cfg!(target_os = "android") {
+                format!("Feather Android · {}", &config.id.to_string()[..6])
+            } else {
+                gethostname::gethostname().to_string_lossy().into_owned()
+            },
         };
         let state = Self {
             file,
@@ -116,6 +117,7 @@ impl State {
             pending_pins: Vec::new(),
             error: None,
             last_prompt: None,
+            allow_pairing: !cfg!(target_os = "android"),
         };
         if !state.file.exists() {
             state.save()?
@@ -160,56 +162,8 @@ impl State {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct SyncFrame {
-    pub logs_changed: bool,
-    pub pins_updated: Vec<SyncUpdate>,
-    pub activity: Option<String>,
-}
-
-pub(crate) struct Sync(Option<Shared>);
-impl Sync {
-    pub fn start(ctx: &egui::Context, root: PathBuf, logs: LogStore) -> Self {
-        match State::load(root, logs) {
-            Ok(state) => {
-                let shared = Arc::new(Mutex::new(state));
-                let weak = Arc::downgrade(&shared);
-                ctx.data_mut(|d| d.insert_temp(egui::Id::new("sync-service"), weak.clone()));
-                let ctx = ctx.clone();
-                thread::spawn(move || discovery::run(weak, ctx));
-                Self(Some(shared))
-            }
-            Err(e) => {
-                ctx.data_mut(|d| d.insert_temp(egui::Id::new("sync-error"), e.to_string()));
-                Self(None)
-            }
-        }
-    }
-
-    pub fn frame(
-        &self,
-        ctx: &egui::Context,
-        palette: &crate::theme::ThemePalette,
-        logs: &LogStore,
-    ) -> SyncFrame {
-        let Some(shared) = &self.0 else {
-            return SyncFrame::default();
-        };
-        let mut state = shared.lock().unwrap();
-        if logs.root_dir() != state.logs.root_dir() {
-            state.logs = logs.clone();
-            state.retry.clear();
-        }
-        if let Some(prompt) = &mut state.prompt {
-            ui::prompt(ctx, palette, prompt);
-        }
-        SyncFrame {
-            logs_changed: std::mem::take(&mut state.changed),
-            pins_updated: std::mem::take(&mut state.pending_pins),
-            activity: state.busy.and_then(|_| state.progress.activity()),
-        }
-    }
-}
+mod service;
+pub use service::{Sync, SyncFrame};
 
 fn configure(s: &TcpStream) -> io::Result<()> {
     // Winsock inherits the listener's nonblocking mode on accept. Session
@@ -244,7 +198,7 @@ fn connect(shared: &Shared, ctx: &egui::Context, id: Uuid, full: bool) {
             let mut s = TcpStream::connect_timeout(&addr, Duration::from_secs(5)).map_err(|e| {
                 io::Error::new(
                     e.kind(),
-                    format!("Could not reach {addr} ({e}). Try Sync from the other computer."),
+                    format!("Could not reach {addr} ({e}). Try Sync from the other device."),
                 )
             })?;
             configure(&s)?;
@@ -274,9 +228,10 @@ fn accept(shared: &Shared, ctx: &egui::Context, mut s: TcpStream) -> io::Result<
             return Ok(());
         }
         if hello.pair {
-            if state
-                .last_prompt
-                .is_some_and(|t| t.elapsed() < Duration::from_secs(10))
+            if !state.allow_pairing
+                || state
+                    .last_prompt
+                    .is_some_and(|t| t.elapsed() < Duration::from_secs(10))
             {
                 return Ok(());
             }
@@ -434,7 +389,7 @@ fn finish(shared: &Shared, ctx: &egui::Context, id: Uuid, result: io::Result<Sum
             )
         }
         Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => {
-            "Sync interrupted · The other computer closed the connection. Check its sync status and retry.".into()
+            "Sync interrupted · The other device closed the connection. Check its sync status and retry.".into()
         }
         Err(e) => format!("Sync failed · {e}"),
     };

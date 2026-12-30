@@ -29,18 +29,11 @@ pub(super) fn show_report_dialog(
                 ui.text_edit_singleline(&mut modals.report_user);
             });
             ui.label("Reason / Details:");
-            egui::ScrollArea::vertical()
-                .id_salt("report_text_scroll")
-                .max_height(150.0)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    let w = ui.available_width();
-                    ui.add(
-                        egui::TextEdit::multiline(&mut modals.report_text)
-                            .desired_rows(6)
-                            .desired_width(w),
-                    );
-                });
+            super::surface::editor_above_actions(
+                ui,
+                "report_text_scroll",
+                egui::TextEdit::multiline(&mut modals.report_text),
+            );
             if ui.button("Submit Report").clicked() && !modals.report_text.trim().is_empty() {
                 actions.push(ModalAction::SubmitReport {
                     character: sess.own_character.clone(),

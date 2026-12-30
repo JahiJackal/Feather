@@ -17,6 +17,7 @@ pub(super) fn show_user_menu(
     general: &mut GeneralSettings,
     palette: &ThemePalette,
     images: &mut ImageCache,
+    profiles: &crate::profile::cache::ProfileCache,
     revealed_spoilers: &mut HashSet<String>,
     actions: &mut Vec<ModalAction>,
 ) {
@@ -166,13 +167,22 @@ pub(super) fn show_user_menu(
                         if ui.add(egui::Button::new("📄 View Profile").min_size(btn_size)).clicked() {
                             actions.push(ModalAction::OpenProfile(target.clone()));
                         }
+                        let cached_prof = profiles.get(&target.to_lowercase());
+                        let is_self = target.eq_ignore_ascii_case(&sess.own_character)
+                            || cached_prof.is_some_and(|p| p.is_self);
+                        let prevent_bookmarks = cached_prof.is_some_and(|p| p.prevent_bookmarks);
                         let is_bm = ch.as_ref().map(|c| c.is_bookmarked).unwrap_or(false);
-                        if ui
-                            .add(
-                                egui::Button::new(if is_bm { "★ Remove Bookmark" } else { "☆ Add Bookmark" })
+                        if (is_bm || (!is_self && !prevent_bookmarks))
+                            && ui
+                                .add(
+                                    egui::Button::new(if is_bm {
+                                        "★ Remove Bookmark"
+                                    } else {
+                                        "☆ Add Bookmark"
+                                    })
                                     .min_size(btn_size),
-                            )
-                            .clicked()
+                                )
+                                .clicked()
                         {
                             actions.push(ModalAction::ToggleBookmark {
                                 name: target.clone(),
