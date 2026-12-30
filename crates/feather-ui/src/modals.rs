@@ -43,6 +43,8 @@ pub enum ActiveModal {
     UserMemo,
     RecentConversations,
     VisualizeMeasurement,
+    EiconMaker,
+    BbcodeEditor,
     ConfirmVanish,
     ConfirmLogout,
     ConfirmCloseTab,
@@ -319,6 +321,23 @@ pub fn render_modals(
                 &mut actions,
             );
         }
+        ActiveModal::EiconMaker => {
+            crate::eicon_maker::show_eicon_maker_modal(ctx, modals, palette, &mut actions);
+        }
+        ActiveModal::BbcodeEditor => {
+            crate::bbcode_editor::show_bbcode_editor_modal(
+                ctx,
+                modals,
+                session.as_deref(),
+                general,
+                palette,
+                images,
+                profiles,
+                loading_profiles,
+                revealed_spoilers,
+                &mut actions,
+            );
+        }
         ActiveModal::ConfirmVanish => {
             crate::chat::vanish_modal::show_vanish_confirm_modal(
                 ctx,
@@ -366,12 +385,14 @@ fn dismiss_topmost(ctx: &egui::Context, modals: &mut ModalStates) {
     } else if modals.friend_modal.open {
         modals.friend_modal.close();
     } else {
-        use crate::bbcode::editor::eicon::{AD_INPUT_ID, STATUS_INPUT_ID};
+        use crate::bbcode::editor::eicon::{AD_INPUT_ID, BBCODE_EDITOR_INPUT_ID, STATUS_INPUT_ID};
         let ad_id = modals.widget_id(AD_INPUT_ID);
         let status_id = modals.widget_id(STATUS_INPUT_ID);
+        let bbcode_id = egui::Id::new(BBCODE_EDITOR_INPUT_ID);
         let canceled_color = match modals.active {
             ActiveModal::AdCenter => modals.ad_toolbar.cancel_color(ctx, ad_id),
             ActiveModal::StatusSwitcher => modals.status_toolbar.cancel_color(ctx, status_id),
+            ActiveModal::BbcodeEditor => modals.bbcode_editor.toolbar.cancel_color(ctx, bbcode_id),
             _ => false,
         };
         if !canceled_color {
@@ -393,6 +414,12 @@ fn release_unused_media(ctx: &egui::Context, modals: &mut ModalStates) {
         crate::visualiser::outline::clear_outline_cache(ctx);
         modals.visualize.release_loaded_media();
         crate::svg_silhouettes::clear_silhouette_cache(ctx);
+    }
+    if modals.active != ActiveModal::EiconMaker {
+        modals.eicon_maker.release_preview_media();
+    }
+    if modals.active != ActiveModal::BbcodeEditor {
+        modals.bbcode_editor.release_cached_preview();
     }
 }
 #[cfg(test)]

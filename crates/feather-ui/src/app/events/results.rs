@@ -68,6 +68,8 @@ pub(in crate::app) enum BgResult {
     PickedBackupFile(PathBuf),
     PickedLogDir(PathBuf),
     PickedFontFile(PathBuf),
+    PickedEiconMakerInput(PathBuf),
+    PickedEiconMakerOutputDir(PathBuf),
     ThemeImported(Option<Result<fchat_storage::CustomTheme, String>>),
     ThemeExported(Option<Result<String, String>>),
     UploaderImported(Result<fchat_storage::ShareXUploaderConfig, String>),
@@ -192,6 +194,12 @@ impl FeatherApp {
                 }
                 BgResult::PickedFontFile(path) => {
                     self.general.custom_font_path = Some(path);
+                }
+                BgResult::PickedEiconMakerInput(path) => {
+                    self.modals.eicon_maker.set_input_path(path);
+                }
+                BgResult::PickedEiconMakerOutputDir(dir) => {
+                    self.modals.eicon_maker.set_output_dir(dir);
                 }
                 BgResult::ThemeImported(result) => {
                     self.modals.theme_editor.imported(&mut self.general, result);

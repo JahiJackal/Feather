@@ -30,10 +30,18 @@ fn pairs(text: &str, parser: &BBCodeParser, caret: Option<usize>) -> Vec<Pair> {
     offsets[text.len()] = text.chars().count();
     let mut result = Vec::new();
     for tag in parser.source_tags(text) {
-        if tag.close.is_empty() {
+        if tag.is_unclosed() {
             continue;
         }
         let open = offsets[tag.open.start]..offsets[tag.open.end];
+        if tag.is_self_closing() {
+            result.push(Pair {
+                open: open.clone(),
+                close: open.end..open.end,
+                atomic: true,
+            });
+            continue;
+        }
         let close = offsets[tag.close.start]..offsets[tag.close.end];
         match content(text, &tag, caret) {
             Content::Widget => result.push(Pair {
@@ -41,7 +49,7 @@ fn pairs(text: &str, parser: &BBCodeParser, caret: Option<usize>) -> Vec<Pair> {
                 close: close.end..close.end,
                 atomic: true,
             }),
-            Content::Address(param) => {
+            Content::Address(param) | Content::CollapseTitle(param) => {
                 result.push(Pair {
                     open: open.start..offsets[param],
                     close: open.end - 1..open.end,

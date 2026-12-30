@@ -125,18 +125,28 @@ pub fn render_status_event_card(
         palette.panel_bg.b(),
         215,
     );
-    let stripe_w = 3.5_f32;
+    let compact = general.is_compact_ui();
+    let stripe_w = if compact { 3.0_f32 } else { 3.5_f32 };
 
-    ui.add_space(3.0);
+    ui.add_space(if compact { 1.0 } else { 3.0 });
     let frame_resp = egui::Frame::new()
         .fill(card_bg)
         .stroke(Stroke::new(1.0_f32, palette.border))
-        .corner_radius(CornerRadius::same(7))
-        .inner_margin(egui::Margin {
-            left: 12,
-            right: 10,
-            top: 6,
-            bottom: 6,
+        .corner_radius(CornerRadius::same(if compact { 4 } else { 7 }))
+        .inner_margin(if compact {
+            egui::Margin {
+                left: 8,
+                right: 6,
+                top: 2,
+                bottom: 2,
+            }
+        } else {
+            egui::Margin {
+                left: 12,
+                right: 10,
+                top: 6,
+                bottom: 6,
+            }
         })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -246,7 +256,7 @@ pub fn render_status_event_card(
 
                 // Optional status message body rendered with full BBCode support
                 if let Some(status_bb) = body_bbcode {
-                    ui.add_space(4.0);
+                    ui.add_space(if compact { 1.0 } else { 4.0 });
                     let nodes = bodies.event(msg_id, status_bb);
                     let scope = format!("m:{msg_id}");
                     let mut rctx = BBCodeRenderCtx {
@@ -312,17 +322,18 @@ pub fn render_status_event_card(
         egui::pos2(r.min.x + 1.0, r.min.y + 1.0),
         egui::pos2(r.min.x + 1.0 + stripe_w, r.max.y - 1.0),
     );
+    let stripe_r = if compact { 3 } else { 6 };
     ui.painter().rect_filled(
         stripe_rect,
         CornerRadius {
-            nw: 6,
-            sw: 6,
+            nw: stripe_r,
+            sw: stripe_r,
             ne: 0,
             se: 0,
         },
         accent_color,
     );
-    ui.add_space(3.0);
+    ui.add_space(if compact { 1.0 } else { 3.0 });
 
     bb_action
 }

@@ -10,11 +10,16 @@ use fchat_protocol::ChannelMode;
 impl ChatView<'_> {
     pub(super) fn header(&mut self, ui: &mut egui::Ui) {
         let palette = self.palette;
+        let compact = self.general.is_compact_ui();
         // Conversation Header (always full-width across Console, DM, and Channel)
         egui::Frame::new()
             .fill(palette.panel_bg)
-            .corner_radius(6.0)
-            .inner_margin(egui::Margin::symmetric(10, 6))
+            .corner_radius(if compact { 4.0 } else { 6.0 })
+            .inner_margin(if compact {
+                egui::Margin::symmetric(6, 3)
+            } else {
+                egui::Margin::symmetric(10, 6)
+            })
             .stroke(Stroke::new(1.0_f32, palette.border))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());

@@ -6,6 +6,7 @@ mod formatting;
 mod input;
 mod menu;
 mod view;
+mod view_blocks;
 pub use input::Input;
 pub(crate) use view::selector as view_selector;
 pub mod eicon;
@@ -15,7 +16,7 @@ use crate::icons::{toolbar_glyph_button, toolbar_icon_button, IconKind};
 use crate::theme::ThemePalette;
 use egui::{Context, Id, Key, Modifiers, RichText, Ui};
 use fchat_bbcode::BBCodeColor;
-use selection::wrap_selection_with_bbcode;
+use selection::{insert_bbcode, wrap_selection_with_bbcode};
 pub use selection::{intercept_bbcode_url_paste, is_pasteable_url};
 
 pub struct Toolbar {
@@ -35,6 +36,7 @@ impl Default for Toolbar {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Action {
     Wrap(&'static str, &'static str),
+    Insert(&'static str),
     Colors,
     Color(BBCodeColor),
     DefaultColor,
@@ -74,6 +76,22 @@ const TOOLS: &[(Key, Face, &str, Action)] = &[
     (Key::E, Icon(IconKind::Smile), "Eicon picker (Ctrl+E inserts tags)", Action::Eicon),
     (Key::K, Icon(IconKind::EyeSlash), "Spoiler (Ctrl+K)", Wrap("[spoiler]", "[/spoiler]")),
     (Key::N, Icon(IconKind::Ban), "NoParse (Ctrl+N)", Wrap("[noparse]", "[/noparse]")),
+];
+
+#[rustfmt::skip]
+const STANDARD_TOOLS: &[(Option<&str>, Face, &str, Action)] = &[
+    (Some("heading"), Glyph("H"), "Heading ([heading])", Wrap("[heading]", "[/heading]")),
+    (Some("big"), Glyph("A+"), "Big text ([big])", Wrap("[big]", "[/big]")),
+    (Some("small"), Glyph("A-"), "Small text ([small])", Wrap("[small]", "[/small]")),
+    (Some("left"), Icon(IconKind::AlignLeft), "Align left ([left])", Wrap("[left]", "[/left]")),
+    (Some("center"), Icon(IconKind::AlignCenter), "Center text ([center])", Wrap("[center]", "[/center]")),
+    (Some("right"), Icon(IconKind::AlignRight), "Align right ([right])", Wrap("[right]", "[/right]")),
+    (Some("justify"), Icon(IconKind::AlignJustify), "Justify text ([justify])", Wrap("[justify]", "[/justify]")),
+    (Some("indent"), Icon(IconKind::Indent), "Indent ([indent])", Wrap("[indent]", "[/indent]")),
+    (Some("quote"), Icon(IconKind::Quote), "Quote box ([quote])", Wrap("[quote]", "[/quote]")),
+    (None, Icon(IconKind::CollapseBox), "Collapsible section ([collapse=Title])", Wrap("[collapse=]", "[/collapse]")),
+    (None, Icon(IconKind::HorizontalRule), "Horizontal divider ([hr])", Action::Insert("[hr]")),
+    (None, Icon(IconKind::ImageUpload), "Profile inline image ([img=ID]alt[/img])", Wrap("[img=]", "[/img]")),
 ];
 
 impl Toolbar {
@@ -195,6 +213,87 @@ impl Toolbar {
         clicked
     }
 
+    pub fn standard_buttons(
+        &self,
+        ui: &mut Ui,
+        id: Id,
+        draft: &str,
+        palette: &ThemePalette,
+    ) -> Option<Action> {
+        let mut clicked = None;
+        let styles = formatting::active(ui.ctx(), id, draft);
+        let bg = palette.button_hover_bg();
+        let fg = palette.text_primary;
+        let rest = palette.text_muted;
+        for (idx, (tag, face, tooltip, action)) in STANDARD_TOOLS.iter().enumerate() {
+            if idx == 3 || idx == 8 {
+                ui.separator();
+            }
+            let active = match *tag {
+                Some("heading") => styles.heading,
+                Some("big") => styles.big,
+                Some("small") => styles.small,
+                Some("left") => styles.align == Some(view::AlignKind::Left),
+                Some("center") => styles.align == Some(view::AlignKind::Center),
+                Some("right") => styles.align == Some(view::AlignKind::Right),
+                Some("justify") => styles.align == Some(view::AlignKind::Justify),
+                Some("indent") => styles.indent,
+                Some("quote") => styles.quote,
+                _ => false,
+            };
+            let response = match face {
+                Icon(icon) => {
+                    toolbar_icon_button(ui, *icon, tooltip, active, rest, bg, palette.accent, fg)
+                }
+                Glyph(label) => {
+                    let text =
+                        RichText::new(*label).color(if active { egui::Color32::WHITE } else { fg });
+                    let glyph = match *tag {
+                        Some("heading") => text.family(crate::fonts::bold_font_family()).size(14.0),
+                        _ => text
+                            .size(12.5)
+                            .color(if active { egui::Color32::WHITE } else { rest }),
+                    };
+                    toolbar_glyph_button(ui, glyph, tooltip, bg, active.then_some(palette.accent))
+                }
+            };
+            if response.clicked() {
+                clicked = Some(*action);
+            }
+        }
+        ui.separator();
+        let shaky_active = styles.shaky;
+        if ui
+            .add(
+                egui::Button::new(
+                    RichText::new("Shaky")
+                        .small()
+                        .strong()
+                        .color(if shaky_active {
+                            egui::Color32::WHITE
+                        } else {
+                            palette.accent_hover
+                        }),
+                )
+                .fill(if shaky_active {
+                    palette.accent
+                } else {
+                    egui::Color32::TRANSPARENT
+                })
+                .frame(shaky_active)
+                .corner_radius(6.0)
+                .min_size(egui::Vec2::new(0., 26.)),
+            )
+            .on_hover_text(
+                "Shake text ([i=shaky] — Feather)\nOther F-Chat clients render this as ordinary italics.",
+            )
+            .clicked()
+        {
+            clicked = Some(Wrap("[i=shaky]", "[/i]"));
+        }
+        clicked
+    }
+
     pub fn apply(&mut self, ctx: &Context, id: Id, draft: &mut String, action: Action) -> Outcome {
         let mut out = Outcome::default();
         let was_picking = self.color_query.take().is_some();
@@ -206,6 +305,10 @@ impl Toolbar {
             Action::DefaultColor => {}
             Wrap(open, close) => {
                 wrap_selection_with_bbcode(ctx, id, draft, open, close);
+                out.changed = true;
+            }
+            Action::Insert(snippet) => {
+                insert_bbcode(ctx, id, draft, snippet);
                 out.changed = true;
             }
             Action::Color(c) => {
@@ -253,6 +356,55 @@ impl Toolbar {
             )
             .inner;
         let outcome = click
+            .or(shortcut)
+            .map(|a| self.apply(ui.ctx(), id, draft, a))
+            .unwrap_or_default();
+        intercept_bbcode_url_paste(ui.ctx(), id, draft);
+        outcome
+    }
+
+    /// Two-row formatting bar for Standard BBCode (profiles & guestbooks):
+    /// shared chat buttons + input view selector on row 1, profile/guestbook tags on row 2.
+    pub fn modal_standard(
+        &mut self,
+        ui: &mut Ui,
+        id: Id,
+        draft: &mut String,
+        palette: &ThemePalette,
+    ) -> Outcome {
+        // Ensure active-style checks and Rich Text toggles use the Standard parser even before
+        // `Input::Standard` lays out on the first frame.
+        ui.data_mut(|d| {
+            d.insert_temp(
+                id.with("bbcode_parser"),
+                fchat_bbcode::BBCodeParser::standard(),
+            )
+        });
+        let shortcut = self.begin(ui, id, palette, false);
+        let row1 = ui
+            .allocate_ui_with_layout(
+                egui::vec2(ui.available_width(), 26.),
+                egui::Layout::right_to_left(egui::Align::Min),
+                |ui| {
+                    view_selector(ui, id, palette);
+                    ui.spacing_mut().item_spacing.x = 2.;
+                    ui.with_layout(
+                        egui::Layout::left_to_right(egui::Align::Center).with_main_wrap(true),
+                        |ui| self.buttons(ui, id, draft, palette),
+                    )
+                    .inner
+                },
+            )
+            .inner;
+        ui.add_space(2.);
+        let row2 = ui
+            .horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.;
+                self.standard_buttons(ui, id, draft, palette)
+            })
+            .inner;
+        let outcome = row1
+            .or(row2)
             .or(shortcut)
             .map(|a| self.apply(ui.ctx(), id, draft, a))
             .unwrap_or_default();

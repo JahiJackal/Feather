@@ -57,9 +57,17 @@ pub(super) fn render_chat_message_group(
     } else {
         Stroke::NONE
     };
+    let compact_ui = general.is_compact_ui();
+    let compact_breaks = general.effective_compact_chat_line_breaks();
     let card_margin = if is_console {
-        egui::Margin::symmetric(10, 6)
-    } else if general.compact_chat_line_breaks {
+        if compact_ui {
+            egui::Margin::symmetric(6, 2)
+        } else {
+            egui::Margin::symmetric(10, 6)
+        }
+    } else if compact_ui {
+        egui::Margin::symmetric(5, 1)
+    } else if compact_breaks {
         egui::Margin::symmetric(8, 2)
     } else {
         egui::Margin::symmetric(8, 4)
@@ -121,10 +129,10 @@ pub(super) fn render_chat_message_group(
         .fill(bg)
         .stroke(card_stroke)
         .inner_margin(card_margin)
-        .corner_radius(5.0)
+        .corner_radius(if compact_ui { 3.5 } else { 5.0 })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
-            if !is_console && general.compact_chat_line_breaks {
+            if compact_ui || (!is_console && compact_breaks) {
                 ui.spacing_mut().item_spacing.y = 0.0;
             }
 
@@ -208,12 +216,20 @@ pub(super) fn render_chat_message_group(
                         });
                     } else {
                         ui.horizontal_top(|ui| {
+                            let avatar_sz = if compact_ui { 26.0 } else { 36.0 };
+                            let avatar_rad = if compact_ui { 4.0 } else { 5.0 };
                             if general.show_avatars && !first.sender.is_empty() {
                                 if let Some((tex, sz)) =
                                     images.get_or_load_avatar(ui.ctx(), &first.sender)
                                 {
-                                    let resp =
-                                        add_avatar_image(ui, &tex, sz, 36.0, 5.0, Sense::click());
+                                    let resp = add_avatar_image(
+                                        ui,
+                                        &tex,
+                                        sz,
+                                        avatar_sz,
+                                        avatar_rad,
+                                        Sense::click(),
+                                    );
                                     check_character_hover(ui, &resp, &first.sender);
                                     if resp.clicked() {
                                         actions
@@ -223,10 +239,11 @@ pub(super) fn render_chat_message_group(
                                             .push(ModalAction::OpenUserMenu(first.sender.clone()));
                                     }
                                 } else {
-                                    // Reserve exact 36x36 box while loading so short messages never change height
-                                    let (rect, resp) =
-                                        ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
-                                    ui.painter().rect_filled(rect, 5.0, palette.panel_bg);
+                                    // Reserve exact box while loading so short messages never change height
+                                    let (rect, resp) = ui
+                                        .allocate_exact_size(Vec2::splat(avatar_sz), Sense::click());
+                                    ui.painter()
+                                        .rect_filled(rect, avatar_rad, palette.panel_bg);
                                     check_character_hover(ui, &resp, &first.sender);
                                     if resp.clicked() {
                                         actions
@@ -288,7 +305,7 @@ pub(super) fn render_chat_message_group(
                                 // Every consecutive message from this sender fused into the same card
                                 for (idx, msg) in group.iter().enumerate() {
                                     if idx > 0 {
-                                        if !general.compact_chat_line_breaks {
+                                        if !compact_breaks {
                                             ui.add_space(2.0);
                                         }
                                         let prev_ts_secs = group[idx - 1].time.timestamp();
@@ -364,7 +381,7 @@ pub(super) fn render_chat_message_group(
             }
         });
     if is_console {
-        ui.add_space(3.0);
+        ui.add_space(if compact_ui { 1.0 } else { 3.0 });
     }
 }
 

@@ -27,7 +27,7 @@ For a regression test, open the same PM partner on two tabs, start an operation 
 
 - Use `SharedServerState` accessors for presence. Keep lock guards short and release them before blocking work. Only the last connected character leaving a host clears shared online presence. Offline records retain identity, gender, overrides and relationship flags used in history. Sign-out releases status text.
 - Check character-specific friend membership with `is_character_friend`. Use `friend_sources` for the names of characters whose friend lists include the person.
-- [ChannelAdRunner](../../crates/fchat-core/src/ads.rs) manages a channel campaign. [GlobalAdCoordinator](../../crates/fchat-core/src/lib.rs) coordinates posting across tabs with a minimum interval of 7.5 seconds.
+- [ChannelAdRunner](../../crates/fchat-core/src/ads.rs) runs automated ads per channel while [session/ads.rs](../../crates/fchat-core/src/session/ads.rs) tracks multiple concurrent campaigns, enforces channel exclusivity across running campaigns, and manages saved campaign presets in `character_settings.json`. [GlobalAdCoordinator](../../crates/fchat-core/src/lib.rs) coordinates posting across tabs with a minimum interval of 7.5 seconds.
 
 ## Persistence boundaries
 

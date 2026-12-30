@@ -72,8 +72,14 @@ pub(super) fn render_ad_center_tab(
         }
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if sess.has_active_ads() {
+            let active_count = sess.active_ad_campaign_count();
+            if active_count > 0 {
                 let green = Color32::from_rgb(72, 196, 120);
+                let label = if active_count == 1 {
+                    "● Campaign Active".to_string()
+                } else {
+                    format!("● {active_count} Campaigns Active")
+                };
                 egui::Frame::new()
                     .fill(Color32::from_rgba_unmultiplied(72, 196, 120, 32))
                     .stroke(Stroke::new(1.0_f32, green))
@@ -81,7 +87,7 @@ pub(super) fn render_ad_center_tab(
                     .inner_margin(egui::Margin::symmetric(8, 3))
                     .show(ui, |ui| {
                         ui.label(
-                            RichText::new("● Campaign Active")
+                            RichText::new(label)
                                 .small()
                                 .family(bold_font_family())
                                 .color(green),

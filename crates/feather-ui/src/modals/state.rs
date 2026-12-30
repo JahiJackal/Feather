@@ -54,6 +54,8 @@ pub struct ModalStates {
     pub existing_backups: Vec<BackupArchiveEntry>,
 
     pub update_checker: crate::updater::UpdateCheckerState,
+    pub eicon_maker: crate::eicon_maker::EiconMakerState,
+    pub bbcode_editor: crate::bbcode_editor::BbcodeEditorState,
 }
 
 impl std::ops::Deref for ModalStates {
@@ -143,11 +145,17 @@ pub struct CharacterDialogs {
     pub ad_edit_tags: String,
     pub ad_toolbar: crate::bbcode::editor::Toolbar,
     pub ad_edit_content: String,
+    pub launcher_campaign_id: Option<String>,
+    pub launcher_name: String,
+    pub launcher_use_specific_ads: bool,
+    pub launcher_ad_ids: HashSet<String>,
     pub launcher_tags: HashSet<String>,
     pub launcher_channels: HashSet<String>,
     pub launcher_random: bool,
     pub launcher_timeout_mins: u64,
     pub launcher_interval_mins: u64,
+    pub launcher_error: Option<String>,
+    pub launcher_notice: Option<String>,
 
     // Eicon picker
     pub eicon_focus_pending: bool,

@@ -260,6 +260,8 @@ impl FeatherApp {
             .count();
         match crate::updater::render_update_modal(
             ctx,
+            self.settings_store.data_dir(),
+            &mut self.images,
             &mut self.modals.update_checker,
             connected_chars_count,
             palette,

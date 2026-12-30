@@ -8,11 +8,16 @@ pub(super) fn render(
     palette: &ThemePalette,
     actions: &mut Vec<ModalAction>,
 ) -> bool {
+    let compact = crate::theme::is_compact(ui.ctx());
     ui.horizontal(|ui| {
         let done = ui.add(
             egui::Button::new(RichText::new("✓ Done").strong().color(Color32::WHITE))
                 .fill(palette.accent)
-                .min_size(Vec2::new(96., 28.)),
+                .min_size(if compact {
+                    Vec2::new(76., 22.)
+                } else {
+                    Vec2::new(96., 28.)
+                }),
         );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let checker = &modals.update_checker;

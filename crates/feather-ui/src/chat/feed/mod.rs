@@ -98,7 +98,9 @@ pub fn show(
             // Strictly lock inner feed width so BBCode/eicons never cause reflow jitter
             ui.set_min_width(feed_inner_w);
             ui.set_max_width(feed_inner_w);
-            if general.compact_chat_line_breaks {
+            if general.is_compact_ui() {
+                ui.spacing_mut().item_spacing.y = 0.0;
+            } else if general.compact_chat_line_breaks {
                 ui.spacing_mut().item_spacing.y = 1.0;
             }
 
@@ -274,7 +276,12 @@ pub enum HistoryAction {
 }
 
 fn sender_divider(ui: &mut egui::Ui, palette: &ThemePalette) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 6.), Sense::hover());
+    let h = if crate::theme::is_compact(ui.ctx()) {
+        3.
+    } else {
+        6.
+    };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), h), Sense::hover());
     let y = rect.center().y;
     let line = Color32::from_rgba_unmultiplied(
         palette.border.r(),

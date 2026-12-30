@@ -1,3 +1,4 @@
+mod ads;
 mod conversations;
 mod drafts;
 mod eicons;
@@ -12,7 +13,8 @@ mod ws;
 #[cfg(test)]
 mod tests;
 
-use crate::conversation::{channel_conv_key, Conversation, CONSOLE_KEY};
+use crate::ads::ActiveAdCampaign;
+use crate::conversation::{Conversation, CONSOLE_KEY};
 use crate::{GlobalAdCoordinator, NotificationEvent, SharedServerState};
 use fchat_protocol::{
     ApiClient, Channel, ChannelRank, Character, ClientCommand, FriendPair, OpenRoomInfo,
@@ -20,7 +22,7 @@ use fchat_protocol::{
 };
 use fchat_storage::{CharacterSettings, LogStore, SettingsStore};
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tokio::sync::mpsc;
 
 pub(super) const PIN_WATCHDOG_SECS: u64 = 90;
@@ -101,6 +103,7 @@ pub struct ChatSession {
     pub console: Conversation,
     pub private_convs: Vec<Conversation>,
     pub channel_convs: Vec<Conversation>,
+    pub active_campaigns: Vec<ActiveAdCampaign>,
     pub selected_key: String,
     pub nav_history: Vec<String>,
     pub nav_index: usize,
@@ -169,6 +172,7 @@ impl ChatSession {
             console: Conversation::console(),
             private_convs: Vec::new(),
             channel_convs: Vec::new(),
+            active_campaigns: Vec::new(),
             selected_key: CONSOLE_KEY.to_string(),
             nav_history: vec![CONSOLE_KEY.to_string()],
             nav_index: 0,
@@ -399,55 +403,6 @@ impl ChatSession {
             .get(&channel_id.to_lowercase())
             .map(|ch| ch.member_rank(character) > ChannelRank::Member)
             .unwrap_or(false)
-    }
-
-    /// Launch an ad campaign from Ad Center / Ad Launcher across target channels.
-    pub fn launch_ad_campaign(
-        &mut self,
-        selected_tags: &[String],
-        target_channel_ids: &[String],
-        random_order: bool,
-        timeout_mins: u64,
-        interval_mins: u64,
-    ) {
-        let tag_set: HashSet<String> = selected_tags.iter().map(|t| t.to_lowercase()).collect();
-        let matching_ads: Vec<String> = self
-            .char_settings
-            .ads
-            .iter()
-            .filter(|a| !a.disabled && !a.content.trim().is_empty())
-            .filter(|a| {
-                tag_set.is_empty()
-                    || a.tags
-                        .iter()
-                        .any(|t| tag_set.contains(&t.to_lowercase()))
-            })
-            .map(|a| a.content.clone())
-            .collect();
-
-        let lfrp_flood = self.vars.lfrp_flood.max(600.0) as u64;
-        for cid in target_channel_ids {
-            let key = channel_conv_key(cid);
-            if let Some(conv) = self.channel_convs.iter_mut().find(|c| c.key == key) {
-                conv.ad_runner.start(
-                    matching_ads.clone(),
-                    random_order,
-                    Duration::from_secs(timeout_mins * 60),
-                    interval_mins * 60,
-                    lfrp_flood,
-                );
-            }
-        }
-    }
-
-    pub fn stop_all_ads(&mut self) {
-        for conv in &mut self.channel_convs {
-            conv.ad_runner.stop();
-        }
-    }
-
-    pub fn has_active_ads(&self) -> bool {
-        self.channel_convs.iter().any(|c| c.ad_runner.active)
     }
 
     pub fn is_ignored(&self, name: &str) -> bool {

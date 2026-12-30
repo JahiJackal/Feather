@@ -91,7 +91,8 @@ pub fn show_settings(
                     enter_jump = true;
                 }
             });
-            ui.add_space(6.0);
+            let compact = general.is_compact_ui();
+            ui.add_space(if compact { 3.0 } else { 6.0 });
 
             let searching = !modals.settings_search.trim().is_empty();
             let search_results = if searching {
@@ -108,8 +109,8 @@ pub fn show_settings(
 
             let body_h = crate::modals::surface::body_height_before_actions(ui);
             let total_w = ui.available_width();
-            let sidebar_w = 195.0_f32;
-            let gap = 12.0_f32;
+            let sidebar_w = if compact { 170.0_f32 } else { 195.0_f32 };
+            let gap = if compact { 8.0_f32 } else { 12.0_f32 };
             let right_w = (total_w - sidebar_w - gap).max(340.0);
 
             // A wide setting must not push the shared footer outside the modal.
@@ -126,13 +127,19 @@ pub fn show_settings(
                         egui::Frame::new()
                             .fill(palette.sidebar_bg)
                             .stroke(Stroke::new(1.0_f32, palette.border))
-                            .corner_radius(8.0)
-                            .inner_margin(egui::Margin::same(8))
+                            .corner_radius(if compact { 5.0 } else { 8.0 })
+                            .inner_margin(egui::Margin::same(if compact { 4 } else { 8 }))
                             .show(ui, |ui| {
                                 ui.set_min_size(ui.available_size());
                                 ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 4.0;
-                                    let row_h = ((body_h - 42.) / SETTINGS_CATEGORIES.len() as f32 - 4.).clamp(23., 34.);
+                                    let row_gap = if compact { 2.0 } else { 4.0 };
+                                    ui.spacing_mut().item_spacing.y = row_gap;
+                                    let row_h = ((body_h - 42.) / SETTINGS_CATEGORIES.len() as f32
+                                        - row_gap)
+                                        .clamp(
+                                            if compact { 20. } else { 23. },
+                                            if compact { 26. } else { 34. },
+                                        );
                                     for &(idx, label) in SETTINGS_CATEGORIES {
                                         let match_count = if searching {
                                             settings_search::count_matches_for_tab(
@@ -292,15 +299,16 @@ pub fn show_settings(
                                     .color(palette.text_primary),
                             );
                         }
-                        ui.add_space(4.0);
+                        ui.add_space(if compact { 2.0 } else { 4.0 });
                         ui.separator();
-                        ui.add_space(4.0);
+                        ui.add_space(if compact { 2.0 } else { 4.0 });
 
                         let scroll_reserve = ui.spacing().scroll.bar_width
                             + ui.spacing().scroll.bar_inner_margin
                             + ui.spacing().scroll.bar_outer_margin
                             + 6.0;
                         let content_w = (right_w - scroll_reserve).max(300.0);
+                        let content_gap = if compact { 2.5 } else { 5.0 };
 
                         if searching {
                             let mut selected_entry = None;
@@ -308,7 +316,7 @@ pub fn show_settings(
                                 .id_salt("settings_search_results_scroll")
                                 .show(ui, |ui| {
                                     ui.set_width(content_w);
-                                    ui.spacing_mut().item_spacing.y = 5.0;
+                                    ui.spacing_mut().item_spacing.y = content_gap;
                                     selected_entry = settings_search::render_search_results(
                                         ui,
                                         &search_results,
@@ -324,7 +332,7 @@ pub fn show_settings(
                                 .id_salt(("settings_content_scroll", modals.settings_tab))
                                 .show(ui, |ui| {
                                     ui.set_width(content_w);
-                                    ui.spacing_mut().item_spacing.y = 5.0;
+                                    ui.spacing_mut().item_spacing.y = content_gap;
                                     settings_search::render_jump_banner(ui, modals, palette);
                                     match modals.settings_tab {
                                         0 => appearance::render(

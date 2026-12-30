@@ -14,18 +14,21 @@ impl ChatView<'_> {
         let images = &mut *self.images;
         let modals = &mut *self.modals;
         let actions = &mut self.actions;
+        let compact = general.is_compact_ui();
+        let own_av_sz = if compact { 34.0 } else { 52.0 };
+        let av_rad = if compact { 4.0 } else { 6.0 };
         // Own Character Header (`#sidebarUserInfo` — clean borderless Horizon style)
         ui.horizontal(|ui| {
             if general.show_avatars {
                 if let Some((tex, sz)) = images.get_or_load_avatar(ui.ctx(), &sess.own_character) {
-                    let resp = add_avatar_image(ui, &tex, sz, 52.0, 6.0, Sense::click())
+                    let resp = add_avatar_image(ui, &tex, sz, own_av_sz, av_rad, Sense::click())
                         .on_hover_text("View Own Profile");
                     if resp.clicked() {
                         actions.push(ModalAction::OpenProfile(sess.own_character.clone()));
                     }
                 } else {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(52.0), Sense::hover());
-                    ui.painter().rect_filled(rect, 6.0, palette.panel_bg);
+                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(own_av_sz), Sense::hover());
+                    ui.painter().rect_filled(rect, av_rad, palette.panel_bg);
                 }
             }
 
@@ -49,22 +52,26 @@ impl ChatView<'_> {
 
             let status_resp = egui::Frame::new()
                 .fill(card_fill)
-                .corner_radius(6.0)
-                .inner_margin(egui::Margin::symmetric(8, 6))
+                .corner_radius(if compact { 4.0 } else { 6.0 })
+                .inner_margin(if compact {
+                    egui::Margin::symmetric(5, 2)
+                } else {
+                    egui::Margin::symmetric(8, 6)
+                })
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.set_min_height(40.0);
+                    ui.set_min_height(if compact { 28.0 } else { 40.0 });
                     ui.vertical(|ui| {
                         ui.add(
                             egui::Label::new(
                                 RichText::new(format!("{}{}", sess.own_character, conn_suffix))
                                     .strong()
-                                    .size((general.font_size + 1.0).min(18.0))
+                                    .size((general.font_size + if compact { 0.0 } else { 1.0 }).min(18.0))
                                     .color(palette.text_primary),
                             )
                             .truncate(),
                         );
-                        ui.add_space(2.0);
+                        ui.add_space(if compact { 0.0 } else { 2.0 });
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             if general.use_status_symbols {
@@ -103,13 +110,19 @@ impl ChatView<'_> {
         });
 
         // Horizon-style borderless 4-quarter action bar with crisp Lucide-style vector icons
-        ui.add_space(4.0);
+        ui.add_space(if compact { 1.5 } else { 4.0 });
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let total_w = ui.available_width();
             let cell_w = (total_w / 4.0).max(24.0);
-            let cell_h = 34.0_f32;
-            let ads_active = sess.has_active_ads();
+            let cell_h = if compact { 24.0_f32 } else { 34.0_f32 };
+            let active_campaigns = sess.active_ad_campaign_count();
+            let ads_active = active_campaigns > 0;
+            let ads_tooltip = match active_campaigns {
+                0 => "Ad Launcher / Ad Center".to_string(),
+                1 => "Ad Launcher (1 Active Campaign)".to_string(),
+                n => format!("Ad Launcher ({n} Active Campaigns)"),
+            };
 
             let items: [(IconKind, &str, Color32, Color32); 4] = [
                 (
@@ -120,11 +133,7 @@ impl ChatView<'_> {
                 ),
                 (
                     IconKind::Megaphone,
-                    if ads_active {
-                        "Ad Launcher (Active)"
-                    } else {
-                        "Ad Launcher / Ad Center"
-                    },
+                    ads_tooltip.as_str(),
                     if ads_active {
                         palette.success
                     } else {
@@ -168,7 +177,13 @@ impl ChatView<'_> {
                 } else {
                     *rest_col
                 };
-                paint_icon(ui.painter(), rect.center(), 17.5, *icon, icon_col);
+                paint_icon(
+                    ui.painter(),
+                    rect.center(),
+                    if compact { 14.5 } else { 17.5 },
+                    *icon,
+                    icon_col,
+                );
                 // Small green dot indicator when automated ads are running
                 if idx == 1 && ads_active {
                     ui.painter().circle_filled(
@@ -190,12 +205,12 @@ impl ChatView<'_> {
         });
 
         // Horizon-style Notifications & Notes row directly below the 4 action buttons
-        ui.add_space(2.0);
+        ui.add_space(if compact { 1.0 } else { 2.0 });
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
             let total_w = ui.available_width();
             let cell_w = (total_w / 2.0).max(48.0);
-            let cell_h = 30.0_f32;
+            let cell_h = if compact { 22.0_f32 } else { 30.0_f32 };
 
             let notif_shines = general
                 .site_notifications_should_shine(&sess.account, sess.unread_notifications_count);
@@ -260,10 +275,18 @@ impl ChatView<'_> {
                         palette.text_muted
                     },
                 );
-                let icon_sz = 15.5_f32;
-                let gap = 6.0_f32;
-                let pill_w = (galley.size().x + 10.0).max(18.0);
-                let pill_h = (galley.size().y + 3.0).max(15.0);
+                let icon_sz = if compact { 13.0_f32 } else { 15.5_f32 };
+                let gap = if compact { 4.0_f32 } else { 6.0_f32 };
+                let pill_w = (galley.size().x + if compact { 7.0 } else { 10.0 }).max(if compact {
+                    15.0
+                } else {
+                    18.0
+                });
+                let pill_h = (galley.size().y + if compact { 2.0 } else { 3.0 }).max(if compact {
+                    13.0
+                } else {
+                    15.0
+                });
                 let group_w = icon_sz + gap + pill_w;
                 let start_x = rect.center().x - group_w * 0.5;
 
@@ -310,7 +333,7 @@ impl ChatView<'_> {
             }
         });
 
-        ui.add_space(4.0);
+        ui.add_space(if compact { 2.0 } else { 4.0 });
         ui.separator();
     }
 }

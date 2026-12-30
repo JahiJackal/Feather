@@ -35,7 +35,8 @@ For a bug, check nearby tests for the expected behavior before following calls i
 | Trace unread counts, character tabs, desktop alerts or sounds | [Notifications](features/notifications.md) |
 | Recover unsent chat or RP ad text | [Drafts](features/drafts.md) |
 | Change picker focus, search, pins or mosaics | [Eicons](features/eicons.md) |
-| Trace a tag, dropdown, alignment or copied selection | [BBCode](features/bbcode.md) |
+| Change the Tools dropdown or Eicon Studio export/presets | [Eicon Studio](features/eicon-maker.md) |
+| Trace a tag, dropdown, alignment, BBCode Editor or copied selection | [BBCode](features/bbcode.md) |
 | Change profile navigation, galleries or public friends | [Profiles](features/profiles.md) |
 | Investigate compatibility ratings or Compare Kinks | [Matching](features/matching.md) |
 | Edit profile metadata, gallery fields or generated tags | [Profile metadata](features/profile-metadata.md) |

@@ -43,19 +43,33 @@ pub fn render_pm_card(
     let mut event = PmRowEvent::None;
     let st = ch_opt.map(|c| c.status).unwrap_or(Status::Offline);
 
-    // Scale card height dynamically with the user's configured font size so status text never clips
-    let name_font_sz = (general.font_size * 0.94).max(11.5);
-    let sub_font_sz = (general.font_size * 0.80).max(10.5);
-    let text_block_h = ((name_font_sz + sub_font_sz) * 1.35 + 4.0).ceil();
-    let row_h = (text_block_h + 12.0).max(46.0).ceil();
+    let compact = general.is_compact_ui();
+    // Measure actual font row heights so status text descenders never clip at any font size.
+    let name_font_sz = (general.font_size * if compact { 0.90 } else { 0.94 }).max(11.0);
+    let sub_font_sz = (general.font_size * if compact { 0.76 } else { 0.80 }).max(10.0);
+    let line_gap = if compact { 0.0 } else { 2.0 };
+    let text_block_h = (ui.fonts(|f| {
+        f.row_height(&egui::FontId::new(
+            name_font_sz,
+            crate::fonts::bold_font_family(),
+        )) + f.row_height(&egui::FontId::proportional(sub_font_sz))
+    }) + line_gap)
+        .ceil();
+    let pad_v = if compact { 2.5 } else { 6.0 };
+    let row_h = (text_block_h + pad_v * 2.0)
+        .max(if compact { 34.0 } else { 46.0 })
+        .ceil();
     let total_w = ui.available_width();
     let (row_rect, row_resp) =
         ui.allocate_exact_size(Vec2::new(total_w, row_h), Sense::click_and_drag());
 
     // Dedicated Close button rect on the right edge, interacted AFTER row_resp so clicks always register
-    let close_sz = 24.0_f32;
+    let close_sz = if compact { 20.0_f32 } else { 24.0_f32 };
     let close_rect = Rect::from_center_size(
-        egui::pos2(row_rect.max.x - 16.0, row_rect.center().y),
+        egui::pos2(
+            row_rect.max.x - if compact { 12.0 } else { 16.0 },
+            row_rect.center().y,
+        ),
         Vec2::splat(close_sz),
     );
     let close_resp = ui
@@ -79,30 +93,35 @@ pub fn render_pm_card(
     style.paint(
         painter,
         row_rect,
-        6,
+        if compact { 4 } else { 6 },
         is_being_dragged.then_some(palette.accent),
     );
 
     // Left avatar with corner status dot badge (scales gently with larger card heights)
-    let pad_x = 7.0_f32;
+    let pad_x = if compact { 4.0_f32 } else { 7.0_f32 };
     let mut text_left = row_rect.min.x + pad_x;
     if general.show_avatars {
-        let av_sz = (row_h - 12.0).clamp(34.0, 44.0);
+        let av_sz = if compact {
+            (row_h - 6.0).clamp(24.0, 32.0)
+        } else {
+            (row_h - 12.0).clamp(34.0, 44.0)
+        };
+        let av_rad = if compact { 3.5 } else { 5.0 };
         let av_rect = Rect::from_center_size(
             egui::pos2(row_rect.min.x + pad_x + av_sz * 0.5, row_rect.center().y),
             Vec2::splat(av_sz),
         );
         if let Some((tex, sz)) = images.get_or_load_avatar(ui.ctx(), partner) {
             let mut av_ui = ui.new_child(egui::UiBuilder::new().max_rect(av_rect));
-            add_avatar_image(&mut av_ui, &tex, sz, av_sz, 5.0, Sense::hover());
+            add_avatar_image(&mut av_ui, &tex, sz, av_sz, av_rad, Sense::hover());
         } else {
-            ui.painter().rect_filled(av_rect, 5.0, palette.body_bg);
+            ui.painter().rect_filled(av_rect, av_rad, palette.body_bg);
         }
         let dot_center = egui::pos2(av_rect.max.x - 2.5, av_rect.max.y - 2.5);
         crate::status_icon::paint_status_indicator(
             ui.painter(),
             dot_center,
-            3.4,
+            if compact { 2.8 } else { 3.4 },
             st,
             palette.status_color(st),
             Some(style.fill),
@@ -112,12 +131,12 @@ pub fn render_pm_card(
             super::awaiting_reply::paint_awaiting_reply_badge(
                 ui.painter(),
                 egui::pos2(av_rect.min.x + 4.5, av_rect.min.y + 4.5),
-                AWAITING_BADGE_RADIUS,
+                if compact { 6.5 } else { AWAITING_BADGE_RADIUS },
                 palette.accent,
                 style.fill,
             );
         }
-        text_left = av_rect.max.x + 8.0;
+        text_left = av_rect.max.x + if compact { 5.0 } else { 8.0 };
     } else if awaiting_reply {
         // Without avatars, the badge takes a slot at the left edge of the card.
         super::awaiting_reply::paint_awaiting_reply_badge(
@@ -155,14 +174,11 @@ pub fn render_pm_card(
         palette.text_muted
     };
 
-    let text_right = (close_rect.min.x - 4.0).max(text_left + 12.0);
-    let text_top = (row_rect.center().y - text_block_h * 0.5).max(row_rect.min.y + 4.0);
+    let text_right = (close_rect.min.x - 3.0).max(text_left + 12.0);
+    let text_top = (row_rect.center().y - text_block_h * 0.5).max(row_rect.min.y + 1.0);
     let text_rect = Rect::from_min_max(
         egui::pos2(text_left, text_top),
-        egui::pos2(
-            text_right,
-            (text_top + text_block_h).min(row_rect.max.y - 3.0),
-        ),
+        egui::pos2(text_right, (text_top + text_block_h).min(row_rect.max.y - 1.0)),
     );
     let pin_mark = if is_pinned { "📌 " } else { "" };
     let unread_suffix = if unread_count > 0 {
@@ -188,7 +204,7 @@ pub fn render_pm_card(
             .layout(egui::Layout::top_down(egui::Align::LEFT)),
     );
     text_ui.set_clip_rect(ui.clip_rect().intersect(text_rect));
-    text_ui.spacing_mut().item_spacing.y = 2.0;
+    text_ui.spacing_mut().item_spacing.y = line_gap;
     crate::emoji::render::add_character_name_with_emojis(
         &mut text_ui,
         pin_mark,
@@ -297,6 +313,88 @@ pub fn render_pm_card(
         }
     });
 
-    ui.add_space(3.0);
+    ui.add_space(if compact { 1.0 } else { 3.0 });
     event
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fchat_storage::{ThemeKind, UiDensity};
+
+    #[test]
+    fn pm_card_status_text_never_clips_at_bottom_in_compact_or_basic() {
+        let ctx = egui::Context::default();
+        crate::fonts::apply_fonts(&ctx, None).unwrap();
+        let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut images =
+            ImageCache::new(reqwest::Client::new(), rt.handle().clone(), dir.path().into());
+        let mut ch = fchat_protocol::Character::new("Alice");
+        ch.status = Status::Looking;
+
+        for density in [UiDensity::Basic, UiDensity::Compact] {
+            for font_size in [11.0, 14.0, 16.0, 20.0] {
+                palette.apply_to_egui_with_density(&ctx, font_size, density);
+                let mut general = GeneralSettings::default();
+                general.ui_density = density;
+                general.font_size = font_size;
+
+                let out = ctx.run(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            Vec2::new(240., 200.),
+                        )),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            ui.set_width(210.0);
+                            let mut drag = SidebarDragTracker::begin(ctx);
+                            render_pm_card(
+                                ui,
+                                "pm:alice",
+                                "Alice",
+                                "Alice",
+                                Some(&ch),
+                                false,
+                                false,
+                                UnreadState::None,
+                                0,
+                                TypingStatus::Typing,
+                                false,
+                                &general,
+                                &palette,
+                                &mut images,
+                                &[],
+                                None,
+                                &mut drag,
+                            );
+                        });
+                    },
+                );
+
+                let (text_rect, clip) = out
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text().contains("Typing") => {
+                            Some((Rect::from_min_size(t.pos, t.galley.size()), s.clip_rect))
+                        }
+                        _ => None,
+                    })
+                    .expect("missing status text shape");
+                assert!(
+                    text_rect.bottom() <= clip.bottom() + 0.01,
+                    "{density:?} {font_size}pt status text bottom {} clipped by {}",
+                    text_rect.bottom(),
+                    clip.bottom()
+                );
+            }
+        }
+    }
 }

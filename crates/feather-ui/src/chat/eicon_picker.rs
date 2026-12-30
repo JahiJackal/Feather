@@ -52,7 +52,9 @@ fn render_eicon_grid(
     let width = ui.available_width() - scroll.allocated_width().max(scroll.bar_width + 2.0);
     let (cols, gap) = grid_columns(width);
     let rows = count.div_ceil(cols);
-    ui.spacing_mut().item_spacing = Vec2::new(gap, EICON_TILE_GAP);
+    let compact = crate::theme::is_compact(ui.ctx());
+    let row_gap = if compact { 3.0 } else { EICON_TILE_GAP };
+    ui.spacing_mut().item_spacing = Vec2::new(gap, row_gap);
     let mut area = ScrollArea::vertical().id_salt("eicon_picker_grid");
     if let Some(y) = offset {
         area = area.vertical_scroll_offset(y);

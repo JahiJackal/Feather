@@ -260,6 +260,7 @@ fn render_plain_styled_text_run(
     let mut spans: Vec<(usize, usize, StyleTags)> = Vec::with_capacity(run.len());
     let mut char_cursor = 0usize;
 
+    let compact_ui = crate::theme::is_compact(ui.ctx());
     let mut has_script = false;
     let mut section_is_sub: Vec<bool> = Vec::with_capacity(run.len());
     let mut section_is_sup: Vec<bool> = Vec::with_capacity(run.len());
@@ -271,7 +272,10 @@ fn render_plain_styled_text_run(
         has_script |= style.tags.sub || style.tags.sup;
         section_is_sub.push(style.tags.sub);
         section_is_sup.push(style.tags.sup);
-        let fmt = text_format_for_style(style, palette, base_font_size);
+        let mut fmt = text_format_for_style(style, palette, base_font_size);
+        if compact_ui && !style.tags.sub && !style.tags.sup {
+            fmt.line_height = Some((fmt.font_id.size * 1.12).max(10.0));
+        }
         job.append(text, 0.0, fmt);
         combined.push_str(text);
         let len_ch = text.chars().count();
@@ -281,7 +285,11 @@ fn render_plain_styled_text_run(
 
     let mut galley = ui.fonts(|f| f.layout_job(job));
     if has_script {
-        let base_row_h = ui.fonts(|f| f.row_height(&FontId::proportional(base_font_size)));
+        let base_row_h = if compact_ui {
+            (base_font_size * 1.12).max(10.0)
+        } else {
+            ui.fonts(|f| f.row_height(&FontId::proportional(base_font_size)))
+        };
         normalize_script_rows(&mut galley, base_row_h, &section_is_sub, &section_is_sup);
     }
     let sense = Sense::click();

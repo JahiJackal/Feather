@@ -6,8 +6,23 @@ use crate::icons::{toolbar_glyph_button, toolbar_icon_button, IconKind};
 use crate::modals::{ActiveModal, ModalAction};
 use crate::uploader::ImageUploadManager;
 use egui::{Color32, RichText, ScrollArea, Stroke, Vec2};
-use fchat_core::ConversationKind;
+use fchat_bbcode::{BBCodeNode, BBCodeParser};
+use fchat_core::{Conversation, ConversationKind};
 use fchat_protocol::ChannelMode;
+
+const AD_EICON_LIMIT: usize = 5;
+
+fn excess_ad_eicons(conv: &Conversation) -> Option<usize> {
+    if conv.kind != ConversationKind::Channel || !conv.is_sending_ads {
+        return None;
+    }
+    let count = BBCodeParser::chat()
+        .source_tags(conv.entered_text())
+        .into_iter()
+        .filter(|tag| matches!(tag.leaf, Some(BBCodeNode::EIcon(_))))
+        .count();
+    (count > AD_EICON_LIMIT).then_some(count)
+}
 
 impl ChatView<'_> {
     pub(super) fn composer(
@@ -61,7 +76,7 @@ impl ChatView<'_> {
         };
         let mut send_clicked = false;
 
-        // Formatting controls stay on the left. The view selector, Chat/Ad switch and Send share the right side.
+        // Formatting controls stay on the left. The view selector, Chat/Ad switch and optional Send share the right side.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             let rest = palette.text_muted;
@@ -151,37 +166,41 @@ impl ChatView<'_> {
                 }
             }
 
+            let compact = general.is_compact_ui();
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 6.0;
-                let can_send = !sess.active_conversation().entered_text().trim().is_empty();
-                let send_tip = send_button_tooltip(
-                    general.enter_send,
-                    conv_kind == ConversationKind::Console,
-                    is_sending_ads,
-                );
-                send_clicked = ui
-                    .add_enabled(
-                        can_send,
-                        egui::Button::new(
-                            RichText::new("Send")
-                                .small()
-                                .strong()
-                                .color(if can_send {
-                                    Color32::WHITE
-                                } else {
-                                    palette.text_muted
-                                }),
+                ui.spacing_mut().item_spacing.x = if compact { 4.0 } else { 6.0 };
+                let btn_h = if compact { 20.0 } else { 24.0 };
+                if general.show_send_button {
+                    let can_send = !sess.active_conversation().entered_text().trim().is_empty();
+                    let send_tip = send_button_tooltip(
+                        general.enter_send,
+                        conv_kind == ConversationKind::Console,
+                        is_sending_ads,
+                    );
+                    send_clicked = ui
+                        .add_enabled(
+                            can_send,
+                            egui::Button::new(
+                                RichText::new("Send")
+                                    .small()
+                                    .strong()
+                                    .color(if can_send {
+                                        Color32::WHITE
+                                    } else {
+                                        palette.text_muted
+                                    }),
+                            )
+                            .fill(if can_send {
+                                palette.accent
+                            } else {
+                                palette.panel_bg
+                            })
+                            .min_size(Vec2::new(if compact { 42.0 } else { 50.0 }, btn_h)),
                         )
-                        .fill(if can_send {
-                            palette.accent
-                        } else {
-                            palette.panel_bg
-                        })
-                        .min_size(Vec2::new(50.0, 24.0)),
-                    )
-                    .on_hover_text(send_tip)
-                    .on_disabled_hover_text(send_tip)
-                    .clicked();
+                        .on_hover_text(send_tip)
+                        .on_disabled_hover_text(send_tip)
+                        .clicked();
+                }
 
                 if *show_bbcode_toolbar {
                     view_selector(ui, text_edit_id, palette);
@@ -218,7 +237,7 @@ impl ChatView<'_> {
                             .add(
                                 egui::Button::new(RichText::new(lbl).small().strong())
                                     .fill(pill_fill)
-                                    .min_size(Vec2::new(46.0, 24.0)),
+                                    .min_size(Vec2::new(if compact { 38.0 } else { 46.0 }, btn_h)),
                             )
                             .on_hover_text("Toggle Chat vs RP Ad sending")
                             .clicked()
@@ -292,28 +311,38 @@ impl ChatView<'_> {
         } else {
             palette.input_bg
         };
+        let compact = general.is_compact_ui();
         let rem_h = ui.available_height().max(base_input_h);
+        let pad_v = if compact { 8.0 } else { 14.0 };
+        let min_inner_h = if compact { 42.0 } else { 56.0 };
 
         let mut menu_paste = false;
         let input_frame = egui::Frame::new()
             .fill(input_fill)
             .stroke(Stroke::new(1.0_f32, palette.border))
-            .corner_radius(7.0)
-            .inner_margin(egui::Margin::symmetric(8, 6))
+            .corner_radius(if compact { 4.5 } else { 7.0 })
+            .inner_margin(if compact {
+                egui::Margin::symmetric(5, 3)
+            } else {
+                egui::Margin::symmetric(8, 6)
+            })
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.set_min_height((rem_h - 14.0).max(56.0));
+                ui.set_min_height((rem_h - pad_v).max(min_inner_h));
                 // Lock inner text width before ScrollArea so scrollbar visibility never shifts
                 // wrap_width and causes sudden visual line breaks while typing.
                 let input_inner_w = (ui.available_width() - input_scroll_reserve).max(120.0);
                 ScrollArea::vertical()
                     .id_salt(format!("chat_input_scroll:{conv_key}"))
-                    .max_height((rem_h - 14.0).max(56.0))
+                    .max_height((rem_h - pad_v).max(min_inner_h))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         let buf = sess.active_conversation_mut().entered_text_mut();
                         let (mut output, paste_without_text) = Input::Chat {
-                            size: Vec2::new(input_inner_w, (rem_h - 16.0).max(54.0)),
+                            size: Vec2::new(
+                                input_inner_w,
+                                (rem_h - pad_v - 2.0).max(min_inner_h - 2.0),
+                            ),
                             console: conv_kind == ConversationKind::Console,
                             sending_ads: is_sending_ads,
                         }
@@ -322,7 +351,7 @@ impl ChatView<'_> {
                             if let Some(choice) = completion::show(
                                 &output,
                                 sess.active_conversation().entered_text(),
-                                sess,
+                                Some(sess),
                                 general,
                                 images,
                                 true,
@@ -373,6 +402,21 @@ impl ChatView<'_> {
         ui.painter().rect_filled(pill_rect, 4.0, pill_bg);
         ui.painter()
             .galley(pill_rect.min + pad, counter_galley, counter_color);
+
+        if let Some(count) = excess_ad_eicons(sess.active_conversation()) {
+            let warning = ui.painter().layout_no_wrap(
+                format!("{count} eicons · Max {AD_EICON_LIMIT}"),
+                egui::FontId::proportional(12.0),
+                Color32::BLACK,
+            );
+            let rect = egui::Rect::from_center_size(
+                pill_rect.left_center() - Vec2::new(6.0 + pad.x + warning.size().x / 2.0, 0.0),
+                warning.size() + pad * 2.0,
+            );
+            ui.painter()
+                .rect_filled(rect, 4.0, Color32::from_rgb(255, 220, 80));
+            ui.painter().galley(rect.min + pad, warning, Color32::BLACK);
+        }
 
         if input_changed && conv_kind == ConversationKind::Private {
             sess.notify_pm_input_changed(&conv_key);

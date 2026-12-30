@@ -79,8 +79,15 @@ pub fn render_dm_media_embeds(
                     egui::Frame::new()
                         .fill(palette.panel_bg)
                         .stroke(Stroke::new(1.0_f32, palette.border))
-                        .corner_radius(6.0)
-                        .inner_margin(egui::Margin::symmetric(8, 6))
+                        .corner_radius(if crate::theme::is_compact(ui.ctx()) {
+                            4.0
+                        } else {
+                            6.0
+                        })
+                        .inner_margin(crate::theme::density_margin(
+                            ui.ctx(),
+                            egui::Margin::symmetric(8, 6),
+                        ))
                         .show(ui, |ui| {
                             ui.horizontal(|ui| {
                                 ui.spinner();

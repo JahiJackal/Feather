@@ -8,6 +8,7 @@ mod app;
 mod audio;
 mod backup_modal;
 mod bbcode;
+mod bbcode_editor;
 mod syncing;
 use bbcode::render as bbcode_render;
 mod bbcode_select;
@@ -17,6 +18,7 @@ mod chat;
 mod chat_overlays;
 #[cfg(any(debug_assertions, feature = "dev-tools"))]
 mod dev_tools;
+mod eicon_maker;
 mod emoji;
 mod fonts;
 mod friend_modal;

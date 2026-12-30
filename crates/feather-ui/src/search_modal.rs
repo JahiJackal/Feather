@@ -125,7 +125,10 @@ fn render_search_filters_view(
             .fill(palette.sidebar_bg)
             .stroke(egui::Stroke::new(1.0_f32, palette.border))
             .corner_radius(6.0)
-            .inner_margin(egui::Margin::same(8))
+            .inner_margin(crate::theme::density_margin(
+                ui.ctx(),
+                egui::Margin::same(8),
+            ))
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.label(
@@ -320,7 +323,10 @@ fn render_search_filters_view(
         egui::Frame::new()
             .fill(palette.sidebar_bg)
             .corner_radius(5.0)
-            .inner_margin(egui::Margin::symmetric(8, 5))
+            .inner_margin(crate::theme::density_margin(
+                ui.ctx(),
+                egui::Margin::symmetric(8, 5),
+            ))
             .show(ui, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.spacing_mut().item_spacing = Vec2::new(5.0, 4.0);
@@ -567,7 +573,10 @@ fn render_search_results_view(
                             },
                         ))
                         .corner_radius(7.0)
-                        .inner_margin(egui::Margin::symmetric(10, 8))
+                        .inner_margin(crate::theme::density_margin(
+            ui.ctx(),
+            egui::Margin::symmetric(10, 8),
+        ))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal_top(|ui| {
@@ -997,7 +1006,10 @@ fn render_kink_filter_card(
         .fill(palette.panel_bg)
         .stroke(egui::Stroke::new(1.0_f32, palette.border))
         .corner_radius(6.0)
-        .inner_margin(egui::Margin::symmetric(10, 8))
+        .inner_margin(crate::theme::density_margin(
+            ui.ctx(),
+            egui::Margin::symmetric(10, 8),
+        ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let label_w = (ui.text_style_height(&egui::TextStyle::Body) * 10.5).clamp(150.0, 210.0);
@@ -1119,7 +1131,10 @@ fn render_filterable_select_card(
         .fill(palette.panel_bg)
         .stroke(egui::Stroke::new(1.0_f32, palette.border))
         .corner_radius(6.0)
-        .inner_margin(egui::Margin::symmetric(10, 8))
+        .inner_margin(crate::theme::density_margin(
+            ui.ctx(),
+            egui::Margin::symmetric(10, 8),
+        ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let label_w = (ui.text_style_height(&egui::TextStyle::Body) * 10.5).clamp(150.0, 210.0);

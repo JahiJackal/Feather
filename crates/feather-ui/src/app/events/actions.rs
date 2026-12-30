@@ -98,7 +98,6 @@ impl FeatherApp {
                 ModalAction::ConfirmLogout => self.confirm_logout(),
                 ModalAction::ConfirmCloseTab => self.confirm_close_tab(),
                 ModalAction::ConfirmQuit => self.shutdown(ctx, super::Shutdown::Quit),
-                #[cfg(windows)]
                 ModalAction::OpenPath(path) => {
                     let _ = open::that_detached(path);
                 }
@@ -150,6 +149,22 @@ impl FeatherApp {
                 }
                 ModalAction::PickImageToUpload(conv_key) => {
                     self.pick_image_to_upload(tab_id, conv_key)
+                }
+                ModalAction::PickEiconMakerInput => {
+                    let dialog = rfd::AsyncFileDialog::new()
+                        .set_title("Select GIF or Image for Eicon Studio")
+                        .add_filter("Supported media", &["gif", "png", "jpg", "jpeg", "webp"])
+                        .add_filter("GIF animations", &["gif"])
+                        .add_filter("Static images", &["png", "jpg", "jpeg", "webp"]);
+                    self.pick_path(dialog.pick_file(), BgResult::PickedEiconMakerInput);
+                }
+                ModalAction::PickEiconMakerOutputDir => {
+                    self.pick_path(
+                        rfd::AsyncFileDialog::new()
+                            .set_title("Choose Eicon Studio Output Folder")
+                            .pick_folder(),
+                        BgResult::PickedEiconMakerOutputDir,
+                    );
                 }
                 ModalAction::CheckForUpdates => {
                     self.spawn_update_check(true);

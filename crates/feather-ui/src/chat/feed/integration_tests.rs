@@ -560,3 +560,85 @@ fn classic_action_sender_is_clickable_and_aligned() {
     }
     assert!(matches!(actions.as_slice(), [ModalAction::OpenProfile(name)] if name == "Bob"));
 }
+
+#[test]
+fn compact_ui_density_tightens_multiline_chat_and_preserves_classic_alignment() {
+    let (ctx, _rt, _dir, mut images, sess) = make_feed_test_env();
+    let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
+    let msg = ChatMessage::new(
+        1,
+        LogMessageType::Message,
+        "Bob",
+        "Line one\nLine two\n\n[b]Paragraph two[/b] with enough words to wrap onto another line cleanly.",
+        false,
+    );
+
+    let mut measure = |density: fchat_storage::UiDensity, layout: ChatLayoutMode| -> (f32, egui::FullOutput) {
+        palette.apply_to_egui_with_density(&ctx, 14.0, density);
+        let settings = GeneralSettings {
+            ui_density: density,
+            layout_mode: layout,
+            font_size: 14.0,
+            ..Default::default()
+        };
+        let mut height = 0.0;
+        let out = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.set_width(340.0);
+                let top = ui.cursor().top();
+                group::render_chat_message_group(
+                    ui,
+                    &[&msg],
+                    Local::now().date_naive(),
+                    false,
+                    false,
+                    &mut Bodies::default(),
+                    &Default::default(),
+                    &sess,
+                    &settings,
+                    &palette,
+                    &mut images,
+                    &mut HashSet::new(),
+                    &mut HashSet::new(),
+                    &mut HashSet::new(),
+                    &mut vec![],
+                );
+                height = ui.cursor().top() - top;
+            });
+        });
+        (height, out)
+    };
+
+    let (basic_modern_h, _) = measure(fchat_storage::UiDensity::Basic, ChatLayoutMode::Modern);
+    let (compact_modern_h, _) = measure(fchat_storage::UiDensity::Compact, ChatLayoutMode::Modern);
+    assert!(
+        compact_modern_h + 10.0 < basic_modern_h,
+        "Compact Modern card ({compact_modern_h}) should be meaningfully shorter than Basic ({basic_modern_h})"
+    );
+
+    let (basic_classic_h, _) = measure(fchat_storage::UiDensity::Basic, ChatLayoutMode::Classic);
+    let (compact_classic_h, compact_out) =
+        measure(fchat_storage::UiDensity::Compact, ChatLayoutMode::Classic);
+    assert!(
+        compact_classic_h + 10.0 < basic_classic_h,
+        "Compact Classic card ({compact_classic_h}) should be meaningfully shorter than Basic ({basic_classic_h})"
+    );
+
+    // Classic sender baseline remains aligned with the first message line in Compact mode.
+    let baseline = |prefix: &str| {
+        compact_out
+            .shapes
+            .iter()
+            .find_map(|s| {
+                let egui::Shape::Text(t) = &s.shape else {
+                    return None;
+                };
+                t.galley
+                    .text()
+                    .starts_with(prefix)
+                    .then(|| t.pos.y + t.galley.rows[0].glyphs[0].pos.y)
+            })
+            .unwrap()
+    };
+    assert!((baseline("Bob:") - baseline("Line one")).abs() < 0.01);
+}

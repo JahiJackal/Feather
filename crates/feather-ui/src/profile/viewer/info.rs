@@ -103,11 +103,12 @@ impl ProfileView<'_> {
                                             s.with_character(&prof.name, |c| c.effective_gender())
                                         })
                                         .unwrap_or(Gender::None);
+                                    let compact = general.is_compact_ui();
                                     egui::Frame::new()
                                         .fill(palette.panel_bg)
                                         .stroke(egui::Stroke::new(1.0_f32, palette.border))
-                                        .corner_radius(6.0)
-                                        .inner_margin(egui::Margin::same(10))
+                                        .corner_radius(if compact { 4.0 } else { 6.0 })
+                                        .inner_margin(egui::Margin::same(if compact { 5 } else { 10 }))
                                         .show(ui, |ui| {
                                             ui.set_width(ui.available_width());
                                             ui.label(
@@ -117,7 +118,7 @@ impl ProfileView<'_> {
                                                     .color(palette.accent_hover),
                                             );
                                             ui.separator();
-                                            ui.add_space(2.0);
+                                            ui.add_space(if compact { 1.0 } else { 2.0 });
                                             for (item_idx, (label, val)) in items.iter().enumerate() {
                                                 ui.label(
                                                     RichText::new(label)
@@ -325,10 +326,10 @@ impl ProfileView<'_> {
                                                         }
                                                     }
                                                 }
-                                                ui.add_space(5.0);
+                                                ui.add_space(if compact { 2.0 } else { 5.0 });
                                             }
                                         });
-                                    ui.add_space(8.0);
+                                    ui.add_space(if compact { 4.0 } else { 8.0 });
                                 }
                             }
                         });

@@ -170,9 +170,13 @@ impl FeatherApp {
         });
 
         let palette = ThemePalette::for_settings(&self.general);
-        let theme_key = (palette, (self.general.font_size * 10.0) as u32);
+        let theme_key = (
+            palette,
+            (self.general.font_size * 10.0) as u32,
+            self.general.ui_density,
+        );
         if self.last_theme != Some(theme_key) {
-            palette.apply_to_egui(ctx, self.general.font_size);
+            palette.apply_to_egui_with_density(ctx, self.general.font_size, self.general.ui_density);
             self.last_theme = Some(theme_key);
         }
         if self.last_font_path.as_ref() != Some(&self.general.custom_font_path) {

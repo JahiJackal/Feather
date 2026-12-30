@@ -6,6 +6,21 @@ use egui::text::{CCursor, CCursorRange};
 use egui::{Context, Id, TextBuffer, TextEdit};
 use fchat_bbcode::SourceTag;
 use std::ops::Range;
+use view::AlignKind;
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct ActiveStyles {
+    pub tags: StyleTags,
+    pub align: Option<AlignKind>,
+    pub indent: bool,
+}
+
+impl std::ops::Deref for ActiveStyles {
+    type Target = StyleTags;
+    fn deref(&self) -> &Self::Target {
+        &self.tags
+    }
+}
 
 struct Run {
     bytes: Range<usize>,
@@ -16,13 +31,13 @@ struct Run {
 struct Document {
     tags: Vec<SourceTag>,
     runs: Vec<Run>,
-    active: StyleTags,
+    active: ActiveStyles,
 }
 
 fn text_only(tag: &SourceTag) -> bool {
     matches!(
         tag.name.as_str(),
-        "noparse" | "icon" | "eicon" | "user" | "url" | "channel" | "session"
+        "noparse" | "icon" | "eicon" | "user" | "url" | "channel" | "session" | "img"
     )
 }
 
@@ -34,7 +49,14 @@ impl Document {
         let tags = selection::parser(ctx, id).source_tags(draft);
         let mut events = Vec::new();
         for (i, tag) in tags.iter().enumerate() {
-            if tag.close.is_empty() {
+            if tag.is_unclosed() {
+                continue;
+            }
+            if tag.is_self_closing() {
+                if start < end && start < tag.open.end && end > tag.open.start {
+                    start = start.min(tag.open.start);
+                    end = end.max(tag.open.end);
+                }
                 continue;
             }
             // Treat a fully selected link, icon or literal block as a unit.
@@ -50,7 +72,7 @@ impl Document {
         events.sort_by_key(|e| e.0);
         let mut runs = Vec::new();
         let mut stack: Vec<usize> = Vec::new();
-        let mut active: Option<StyleTags> = None;
+        let mut active: Option<ActiveStyles> = None;
         let mut pos = 0;
         for (next, index, opening) in
             events
@@ -60,21 +82,34 @@ impl Document {
             // A caret exactly between adjacent tags has its own insertion style.
             let mut push = |bytes: Range<usize>, selected: bool| {
                 if selected {
-                    let style = stack
+                    let computed = stack
                         .iter()
-                        .fold(view::Style::default(), |s, &i| s.inside(&tags[i], draft))
-                        .text
-                        .tags;
+                        .fold(view::Style::default(), |s, &i| s.inside(&tags[i], draft));
+                    let style = computed.text.tags;
+                    let run_active = ActiveStyles {
+                        tags: style,
+                        align: computed.align_tag,
+                        indent: computed.indent_depth > 0,
+                    };
                     if let Some(common) = &mut active {
-                        common.bold &= style.bold;
-                        common.italic &= style.italic;
-                        common.underline &= style.underline;
-                        common.strikethrough &= style.strikethrough;
-                        if common.color != style.color {
-                            common.color = None;
+                        common.tags.bold &= run_active.tags.bold;
+                        common.tags.italic &= run_active.tags.italic;
+                        common.tags.shaky &= run_active.tags.shaky;
+                        common.tags.underline &= run_active.tags.underline;
+                        common.tags.strikethrough &= run_active.tags.strikethrough;
+                        common.tags.big &= run_active.tags.big;
+                        common.tags.small &= run_active.tags.small;
+                        common.tags.heading &= run_active.tags.heading;
+                        common.tags.quote &= run_active.tags.quote;
+                        if common.tags.color != run_active.tags.color {
+                            common.tags.color = None;
                         }
+                        if common.align != run_active.align {
+                            common.align = None;
+                        }
+                        common.indent &= run_active.indent;
                     } else {
-                        active = Some(style);
+                        active = Some(run_active);
                     }
                 }
                 runs.push(Run {
@@ -120,22 +155,43 @@ impl Document {
     }
 }
 
-pub(super) fn active(ctx: &Context, id: Id, draft: &str) -> StyleTags {
+pub(super) fn active(ctx: &Context, id: Id, draft: &str) -> ActiveStyles {
     if view::mode(ctx) != view::Mode::Wysiwyg || !draft.contains('[') {
-        return StyleTags::default();
+        return ActiveStyles::default();
     }
     Document::read(ctx, id, draft).active
+}
+
+fn is_align_tag(name: &str) -> bool {
+    matches!(name, "left" | "center" | "right" | "justify")
+}
+
+fn is_block_tag(name: &str) -> bool {
+    matches!(
+        name,
+        "left" | "center" | "right" | "justify" | "indent" | "quote" | "heading"
+    )
 }
 
 pub(super) fn apply(ctx: &Context, id: Id, draft: &mut String, action: Action) -> Option<bool> {
     if view::mode(ctx) != view::Mode::Wysiwyg {
         return None;
     }
+    let is_shaky = action == Action::Wrap("[i=shaky]", "[/i]");
     let name = match action {
         Action::Wrap("[b]", _) => "b",
-        Action::Wrap("[i]", _) => "i",
+        Action::Wrap("[i]", _) | Action::Wrap("[i=shaky]", _) => "i",
         Action::Wrap("[u]", _) => "u",
         Action::Wrap("[s]", _) => "s",
+        Action::Wrap("[big]", _) => "big",
+        Action::Wrap("[small]", _) => "small",
+        Action::Wrap("[heading]", _) => "heading",
+        Action::Wrap("[left]", _) => "left",
+        Action::Wrap("[center]", _) => "center",
+        Action::Wrap("[right]", _) => "right",
+        Action::Wrap("[justify]", _) => "justify",
+        Action::Wrap("[indent]", _) => "indent",
+        Action::Wrap("[quote]", _) => "quote",
         Action::Color(_) | Action::DefaultColor => "color",
         _ => return None,
     };
@@ -148,16 +204,28 @@ pub(super) fn apply(ctx: &Context, id: Id, draft: &mut String, action: Action) -
     }
     let remove = match name {
         "b" => doc.active.bold,
+        "i" if is_shaky => doc.active.shaky,
         "i" => doc.active.italic,
         "u" => doc.active.underline,
         "s" => doc.active.strikethrough,
+        "big" => doc.active.big,
+        "small" => doc.active.small,
+        "heading" => doc.active.heading,
+        "left" => doc.active.align == Some(AlignKind::Left),
+        "center" => doc.active.align == Some(AlignKind::Center),
+        "right" => doc.active.align == Some(AlignKind::Right),
+        "justify" => doc.active.align == Some(AlignKind::Justify),
+        "indent" => doc.active.indent,
+        "quote" => doc.active.quote,
         _ => action == Action::DefaultColor,
     };
     let open = match action {
         Action::Color(c) => format!("[color={}]", c.as_str()),
+        Action::Wrap("[i=shaky]", _) => "[i=shaky]".to_owned(),
         _ => format!("[{name}]"),
     };
     let close = format!("[/{name}]");
+    let replacing_align = is_align_tag(name);
     let new = doc.tags.len();
     let mut output = String::new();
     let mut previous: Vec<usize> = Vec::new();
@@ -187,18 +255,37 @@ pub(super) fn apply(ctx: &Context, id: Id, draft: &mut String, action: Action) -
             }
             run.stack.retain(|&i| {
                 let tag = &doc.tags[i];
+                if replacing_align && is_align_tag(&tag.name) {
+                    if tag.name == name {
+                        found = true;
+                    }
+                    return false;
+                }
                 if tag.name != name {
                     return true;
                 }
                 let style = view::Style::default().inside(tag, draft).text.tags;
-                if style.shaky || (name == "color" && style.color.is_none()) {
+                if name == "i" && style.shaky != is_shaky {
+                    return true;
+                }
+                if name == "color" && style.color.is_none() {
                     return true;
                 }
                 found = true;
                 !remove && name != "color"
             });
-            if !remove && (!found || name == "color") {
-                run.stack.push(new);
+            if !remove && (!found || name == "color" || replacing_align) {
+                if is_block_tag(name) {
+                    // Keep block tags outside inline/child-restricted tags like `[big]`/`[small]`/`[sub]`/`[sup]`.
+                    let pos = run
+                        .stack
+                        .iter()
+                        .position(|&i| !is_block_tag(&doc.tags[i].name))
+                        .unwrap_or(run.stack.len());
+                    run.stack.insert(pos, new);
+                } else {
+                    run.stack.push(new);
+                }
             }
         }
         let common = previous

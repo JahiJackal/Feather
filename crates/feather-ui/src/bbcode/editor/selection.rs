@@ -56,7 +56,10 @@ pub(super) fn format_range(
     let end = buf.byte_index_from_char_index(range.end);
     let mut boundaries = Vec::new();
     for pair in parser(ctx, id).source_tags(buf) {
-        if pair.close.is_empty() || (start <= pair.open.start && pair.close.end <= end) {
+        if pair.is_unclosed()
+            || pair.is_self_closing()
+            || (start <= pair.open.start && pair.close.end <= end)
+        {
             continue;
         }
         for span in [pair.open, pair.close] {
@@ -195,6 +198,16 @@ pub fn intercept_bbcode_url_paste(
     true
 }
 
+/// Insert a self-closing BBCode tag (e.g. `[hr]`) at the cursor, replacing any selection.
+pub fn insert_bbcode(
+    ctx: &egui::Context,
+    text_edit_id: egui::Id,
+    buf: &mut String,
+    snippet: &str,
+) {
+    replace(ctx, text_edit_id, buf, snippet, snippet.chars().count(), true);
+}
+
 /// Wrap the current selection (or insert at cursor) inside a BBCode `TextEdit`,
 /// placing the cursor cleanly between open/close tags if nothing was selected (or after close tag if wrapped).
 pub fn wrap_selection_with_bbcode(
@@ -209,6 +222,7 @@ pub fn wrap_selection_with_bbcode(
         // A second press at the end of a run exits formatting without
         // requiring the author to navigate through invisible brackets.
         if range.is_empty()
+            && !close_tag.is_empty()
             && buf
                 .char_range(range.end..range.end + close_tag.len())
                 .eq_ignore_ascii_case(close_tag)
@@ -234,11 +248,14 @@ pub fn wrap_selection_with_bbcode(
     } else {
         format!("{open_tag}{selected}{close_tag}")
     };
-    let caret = if open_tag == "[url=]" && !selected.is_empty() {
+    let caret = if open_tag.ends_with("=]") && !selected.is_empty() {
         replacement
-            .find("[url=]")
+            .find(open_tag)
             .map_or(0, |i| replacement[..i].chars().count())
-            + "[url=".len()
+            + open_tag.chars().count()
+            - 1
+    } else if open_tag.ends_with("=]") && open_tag != "[url=]" && selected.is_empty() {
+        open_tag.chars().count() - 1
     } else if selected.is_empty() {
         open_tag.chars().count()
     } else {

@@ -13,7 +13,17 @@
 
 The [settings modal](../../crates/feather-ui/src/settings_modal.rs) selects a section and dispatches to its renderer. Keep section identifiers aligned with the dispatch branches and the [settings search catalog](../../crates/feather-ui/src/settings/search/catalog.rs) when changing the sidebar or adding settings. Check Windows-only installation controls with both portable and regular builds.
 
-**Check for Updates Now** is in the bottom-right corner of Settings, including during search. The result appears in the footer. **Appearance** still controls automatic checks at startup.
+**Check for Updates Now** is in the bottom-right corner of Settings, including during search. The result appears in the footer. **Appearance** still controls automatic checks at startup and **UI Density** (`ui_density`: **Basic** or **Compact**). Compact mode trims egui widget padding, panel and card margins, row heights, and BBCode line breaks across the app, and automatically includes compact friends lists and compact chat line breaks without overwriting their saved Basic-mode toggles. When compact friends list is active, Character Friends stay as cards by default unless the secondary **Show character friends as plain names instead of cards** (`compact_friends_as_names`) toggle is enabled.
+
+## Updates and release notes
+
+The [update viewer](../../crates/feather-ui/src/updater/changelog.rs) shows each release since the running version, newest first. Click a screenshot to open the full image in your browser. If the tagged changelog is unavailable, the updater falls back to the GitHub release description.
+
+After an upgrade, [What's new?](../../crates/feather-ui/src/updater/whats_new.rs) opens when the first character connects, even with automatic checks disabled. The text ships with Feather. Screenshots load from the Feather repository as they scroll into view, with alternative text on failure.
+
+Feather records the version at successful login in `last_login_version` in the local data directory. All characters using that directory share this marker. On the first run without a marker, a matching in-app update receipt supplies the prior version. Otherwise Feather establishes a baseline silently, including for a first manual upgrade from a build that predates tracking.
+
+To verify, sign in with a test data directory on an older build that records the marker, skip a release, then sign in on the newer build. Check that both new sections appear and the old one is absent. Reconnect or restart and verify the screen stays closed.
 
 ## Uploader
 

@@ -12,12 +12,14 @@ impl ShakySections {
 
     pub(crate) fn layout(self, ctx: &Context, job: egui::text::LayoutJob) -> Arc<Galley> {
         let mut galley = ctx.fonts(|f| f.layout_job(job));
-        if !self.0.is_empty() {
-            animate(ctx, &mut galley, |index| {
-                self.0.binary_search(&index).is_ok()
-            });
-        }
+        self.animate_galley(ctx, &mut galley);
         galley
+    }
+
+    pub(crate) fn animate_galley(self, ctx: &Context, galley: &mut Arc<Galley>) {
+        if !self.0.is_empty() {
+            animate(ctx, galley, |index| self.0.binary_search(&index).is_ok());
+        }
     }
 }
 

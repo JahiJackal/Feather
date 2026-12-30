@@ -16,6 +16,27 @@ pub struct SettingEntry {
 pub const SETTINGS_INDEX: &[SettingEntry] = &[
     // ─── Appearance (0) ────────────────────────────────────────────────────
     SettingEntry {
+        id: "ui_density",
+        tab: 0,
+        category: "Appearance",
+        title: "UI Density (Basic / Compact)",
+        description: "Switch between Basic spacing and a tighter Compact layout with reduced padding and tighter line breaks across the app.",
+        keywords: &[
+            "density",
+            "basic",
+            "compact",
+            "padding",
+            "spacing",
+            "tight",
+            "linebreak",
+            "linebreaks",
+            "line",
+            "breaks",
+            "layout",
+            "dense",
+        ],
+    },
+    SettingEntry {
         id: "emoji_style",
         tab: 0,
         category: "Appearance",
@@ -144,9 +165,25 @@ pub const SETTINGS_INDEX: &[SettingEntry] = &[
         tab: 0,
         category: "Appearance",
         title: "Compact friends & member list",
-        description: "Show friends and members as compact names with tighter spacing.",
+        description: "Use tighter row spacing in the friends and channel member lists.",
         keywords: &[
             "compact", "friends", "member", "list", "sidebar", "spacing", "dense",
+        ],
+    },
+    SettingEntry {
+        id: "compact_friends_as_names",
+        tab: 0,
+        category: "Appearance",
+        title: "Show character friends as plain names instead of cards",
+        description: "Optional sub-setting for compact friends list to replace character friend cards with plain name rows.",
+        keywords: &[
+            "compact",
+            "friends",
+            "character",
+            "cards",
+            "names",
+            "plain",
+            "sidebar",
         ],
     },
     SettingEntry {
@@ -229,8 +266,16 @@ pub const SETTINGS_INDEX: &[SettingEntry] = &[
         tab: 1,
         category: "Chat & BBCode",
         title: "Press Enter to send",
-        description: "Send messages with Enter (Shift+Enter for newline). When off, use Shift+Enter, Ctrl+Enter, or the Send button.",
+        description: "Send messages with Enter (Shift+Enter for newline). When off, use Shift+Enter or Ctrl+Enter.",
         keywords: &["enter", "send", "newline", "shift", "ctrl", "keyboard", "submit", "input"],
+    },
+    SettingEntry {
+        id: "show_send_button",
+        tab: 1,
+        category: "Chat & BBCode",
+        title: "Show Send button in chat composer",
+        description: "Display a clickable Send button in the chat toolbar (hidden by default).",
+        keywords: &["send", "button", "composer", "toolbar", "mouse", "click", "submit", "chat"],
     },
     SettingEntry {
         id: "save_drafts",

@@ -80,6 +80,7 @@ fn format_unix_date(ts: i64) -> String {
 }
 
 fn render_sidebar_quick_info(ui: &mut egui::Ui, label: &str, value: &str, palette: &ThemePalette) {
+    let compact = crate::theme::is_compact(ui.ctx());
     ui.label(
         RichText::new(label)
             .small()
@@ -87,5 +88,5 @@ fn render_sidebar_quick_info(ui: &mut egui::Ui, label: &str, value: &str, palett
             .color(palette.text_muted),
     );
     ui.add(egui::Label::new(RichText::new(value).small().color(palette.text_primary)).wrap());
-    ui.add_space(4.0);
+    ui.add_space(if compact { 1.5 } else { 4.0 });
 }

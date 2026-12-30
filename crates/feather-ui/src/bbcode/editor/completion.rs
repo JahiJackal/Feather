@@ -50,13 +50,14 @@ fn body(text: &str, caret: usize) -> Option<Target> {
 
 fn matches<'a>(
     query: &str,
-    character: &'a CharacterSettings,
+    character: Option<&'a CharacterSettings>,
     general: &'a GeneralSettings,
 ) -> Vec<&'a str> {
     let query = query.trim().to_lowercase();
     let frequent = query
         .is_empty()
         .then_some(character)
+        .flatten()
         .into_iter()
         .flat_map(|ch| {
             ch.eicon_usage
@@ -65,7 +66,11 @@ fn matches<'a>(
                 .chain(&ch.recent_eicons)
         });
     let pins = frequent
-        .chain(&character.favorite_eicons)
+        .chain(
+            character
+                .into_iter()
+                .flat_map(|ch| ch.favorite_eicons.iter()),
+        )
         .chain(&general.pinned_eicons)
         .chain(general.eicon_categories.iter().flat_map(|c| &c.eicons));
     let mut result: Vec<&str> = Vec::new();
@@ -118,7 +123,7 @@ impl Choice {
 pub fn show(
     output: &TextEditOutput,
     text: &str,
-    session: &ChatSession,
+    session: Option<&ChatSession>,
     general: &GeneralSettings,
     images: &mut ImageCache,
     in_chat: bool,
@@ -148,9 +153,11 @@ pub fn show(
     let Target { range, close } = body(text, cursor.primary.index)?;
     let query = &text[range.clone()];
     let names = if close == CLOSE {
-        matches(query, &session.char_settings, general)
-    } else {
+        matches(query, session.map(|s| &s.char_settings), general)
+    } else if let Some(session) = session {
         people::matches(query, session, in_chat)
+    } else {
+        Vec::new()
     };
     let first = *names.first()?;
     // egui decides focus traversal at the start of the next frame.
@@ -277,14 +284,18 @@ mod tests {
             ..Default::default()
         });
         assert_eq!(
-            matches("", &character, &general),
+            matches("", Some(&character), &general),
             ["cat6", "cat5", "cat4", "cat3", "cat2"]
         );
         assert_eq!(
-            matches("CA", &character, &general),
+            matches("CA", Some(&character), &general),
             ["Cat", "catfish", "caterpillar"]
         );
-        assert!(matches("fox", &character, &general).is_empty());
+        assert!(matches("fox", Some(&character), &general).is_empty());
+        assert_eq!(
+            matches("ca", None, &general),
+            ["CAT", "catfish", "caterpillar"]
+        );
     }
 
     #[test]
@@ -321,7 +332,7 @@ mod tests {
                             egui::CentralPanel::default().show(ctx, |ui| {
                                 let mut output = TextEdit::multiline(&mut draft).id(id).show(ui);
                                 if let Some(choice) =
-                                    show(&output, &draft, &session, &general, &mut images, true)
+                                    show(&output, &draft, Some(&session), &general, &mut images, true)
                                 {
                                     choice.apply(&mut output.response, &mut draft);
                                     assert!(output.response.changed());

@@ -16,6 +16,8 @@ First launch uses a marker in the Feather data directory. The welcome prompt req
 - Check connected characters across every tab. Folder import checks all source characters. ZIP restore checks selected characters when logs are included. A matching character must log out before importing its history.
 - Preserve each binary log and its index together. [Log restore](../../crates/fchat-storage/src/backup/log_restore.rs) stages replacements and checks for concurrent changes. Keep rollback coverage when changing publication order.
 - Draft imports fill missing work. The ZIP workflow flushes session drafts before importing and reloads drafts afterward. Text entered while the operation runs must survive.
+- Select **Ads and saved campaigns** to restore saved ads and campaign presets from a Feather ZIP. Presets are stored in the native character settings and retain the IDs of the ads they reference. Older archives without presets leave local campaigns in place. Restoring a preset never starts it.
+- BBCode Editor Saved Works and Eicon Studio presets live in separate local files outside the ZIP backup.
 
 ## Automatic backups
 

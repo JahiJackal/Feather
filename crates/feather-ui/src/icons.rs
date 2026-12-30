@@ -36,6 +36,17 @@ pub enum IconKind {
     HelpCircle,
     ImageUpload,
     Ruler,
+    Wrench,
+    Grid,
+    AlignLeft,
+    AlignCenter,
+    AlignRight,
+    AlignJustify,
+    Indent,
+    Quote,
+    CollapseBox,
+    HorizontalRule,
+    CodeBrackets,
 }
 
 /// Paint a crisp, minimalist Lucide-style 24x24 vector icon centered exactly on `center`.
@@ -431,6 +442,103 @@ pub fn paint_icon(painter: &Painter, center: Pos2, size: f32, kind: IconKind, co
             painter.line_segment([pt(9.8, 9.8), pt(12.2, 12.2)], stroke);
             painter.line_segment([pt(6.9, 12.6), pt(8.8, 14.5)], stroke);
         }
+        IconKind::Wrench => {
+            // Clean diagonal wrench for the top-bar Tools dropdown
+            let head = vec![
+                pt(14.7, 6.3),
+                pt(16.3, 4.7),
+                pt(18.7, 5.3),
+                pt(16.4, 7.6),
+                pt(16.4, 9.6),
+                pt(18.4, 9.6),
+                pt(20.7, 7.3),
+                pt(21.0, 9.9),
+                pt(19.0, 12.0),
+                pt(15.5, 12.2),
+                pt(8.0, 19.7),
+                pt(5.5, 19.7),
+                pt(4.3, 18.5),
+                pt(4.3, 16.0),
+                pt(11.8, 8.5),
+                pt(12.0, 5.2),
+                pt(14.7, 6.3),
+            ];
+            painter.add(egui::Shape::line(head, stroke));
+        }
+        IconKind::Grid => {
+            // Crisp 2x2 eicon grid tiles
+            let r1 = Rect::from_min_max(pt(4.0, 4.0), pt(10.5, 10.5));
+            let r2 = Rect::from_min_max(pt(13.5, 4.0), pt(20.0, 10.5));
+            let r3 = Rect::from_min_max(pt(4.0, 13.5), pt(10.5, 20.0));
+            let r4 = Rect::from_min_max(pt(13.5, 13.5), pt(20.0, 20.0));
+            for rect in [r1, r2, r3, r4] {
+                painter.rect_stroke(rect, 1.8 * s, stroke, egui::StrokeKind::Middle);
+            }
+        }
+        IconKind::AlignLeft => {
+            painter.line_segment([pt(4.0, 6.0), pt(20.0, 6.0)], stroke);
+            painter.line_segment([pt(4.0, 10.0), pt(14.0, 10.0)], stroke);
+            painter.line_segment([pt(4.0, 14.0), pt(19.0, 14.0)], stroke);
+            painter.line_segment([pt(4.0, 18.0), pt(13.0, 18.0)], stroke);
+        }
+        IconKind::AlignCenter => {
+            painter.line_segment([pt(4.0, 6.0), pt(20.0, 6.0)], stroke);
+            painter.line_segment([pt(7.0, 10.0), pt(17.0, 10.0)], stroke);
+            painter.line_segment([pt(4.5, 14.0), pt(19.5, 14.0)], stroke);
+            painter.line_segment([pt(7.5, 18.0), pt(16.5, 18.0)], stroke);
+        }
+        IconKind::AlignRight => {
+            painter.line_segment([pt(4.0, 6.0), pt(20.0, 6.0)], stroke);
+            painter.line_segment([pt(10.0, 10.0), pt(20.0, 10.0)], stroke);
+            painter.line_segment([pt(5.0, 14.0), pt(20.0, 14.0)], stroke);
+            painter.line_segment([pt(11.0, 18.0), pt(20.0, 18.0)], stroke);
+        }
+        IconKind::AlignJustify => {
+            painter.line_segment([pt(4.0, 6.0), pt(20.0, 6.0)], stroke);
+            painter.line_segment([pt(4.0, 10.0), pt(20.0, 10.0)], stroke);
+            painter.line_segment([pt(4.0, 14.0), pt(20.0, 14.0)], stroke);
+            painter.line_segment([pt(4.0, 18.0), pt(20.0, 18.0)], stroke);
+        }
+        IconKind::Indent => {
+            // Right-pointing arrow on the left + indented text lines
+            let arrow = vec![pt(4.0, 8.5), pt(7.5, 12.0), pt(4.0, 15.5)];
+            painter.add(egui::Shape::line(arrow, stroke));
+            painter.line_segment([pt(10.5, 6.5), pt(20.0, 6.5)], stroke);
+            painter.line_segment([pt(10.5, 12.0), pt(20.0, 12.0)], stroke);
+            painter.line_segment([pt(10.5, 17.5), pt(18.0, 17.5)], stroke);
+        }
+        IconKind::Quote => {
+            // Vertical accent bar + two quoted lines
+            painter.line_segment([pt(5.0, 5.5), pt(5.0, 18.5)], stroke);
+            painter.line_segment([pt(9.5, 8.0), pt(19.5, 8.0)], stroke);
+            painter.line_segment([pt(9.5, 12.0), pt(19.5, 12.0)], stroke);
+            painter.line_segment([pt(9.5, 16.0), pt(15.5, 16.0)], stroke);
+        }
+        IconKind::CollapseBox => {
+            // Collapsible card header + body outline + small chevron
+            let rect = Rect::from_min_max(pt(4.0, 4.5), pt(20.0, 19.5));
+            painter.rect_stroke(rect, 2.5 * s, stroke, egui::StrokeKind::Middle);
+            painter.line_segment([pt(4.5, 10.5), pt(19.5, 10.5)], stroke);
+            let chev = vec![pt(7.2, 6.8), pt(9.0, 8.6), pt(10.8, 6.8)];
+            painter.add(egui::Shape::line(chev, stroke));
+            painter.line_segment([pt(13.0, 7.6), pt(17.2, 7.6)], stroke);
+            painter.line_segment([pt(7.5, 14.5), pt(16.5, 14.5)], stroke);
+        }
+        IconKind::HorizontalRule => {
+            // Bold horizontal divider rule between subtle top/bottom dashes
+            let faint = Stroke::new(stroke.width * 0.75, color.gamma_multiply(0.55));
+            painter.line_segment([pt(7.0, 6.5), pt(17.0, 6.5)], faint);
+            painter.line_segment([pt(3.5, 12.0), pt(20.5, 12.0)], stroke);
+            painter.line_segment([pt(7.0, 17.5), pt(17.0, 17.5)], faint);
+        }
+        IconKind::CodeBrackets => {
+            // Square BBCode brackets `[ / ]` for the Tools menu entry
+            let left = vec![pt(9.0, 5.0), pt(5.0, 5.0), pt(5.0, 19.0), pt(9.0, 19.0)];
+            let right = vec![pt(15.0, 5.0), pt(19.0, 5.0), pt(19.0, 19.0), pt(15.0, 19.0)];
+            painter.add(egui::Shape::line(left, stroke));
+            painter.add(egui::Shape::line(right, stroke));
+            painter.line_segment([pt(13.8, 7.0), pt(10.2, 17.0)], stroke);
+        }
     }
 }
 
@@ -479,7 +587,11 @@ pub fn toolbar_icon_button(
     active_bg: Color32,
     hover_col: Color32,
 ) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::click());
+    let compact = crate::theme::is_compact(ui.ctx());
+    let btn_sz = if compact { 21.0 } else { 26.0 };
+    let icon_sz = if compact { 13.0 } else { 15.0 };
+    let radius = if compact { 4.5 } else { 7.0 };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(btn_sz), egui::Sense::click());
     let resp = resp.on_hover_text(tooltip);
     let hover_t = ui.ctx().animate_bool_responsive(resp.id, resp.hovered());
     let bg = if active {
@@ -487,13 +599,13 @@ pub fn toolbar_icon_button(
     } else {
         lerp_color(Color32::TRANSPARENT, hover_bg, hover_t)
     };
-    let draw_rect = paint_animated_button_bg(ui.painter(), rect, 7.0, hover_t, bg, active);
+    let draw_rect = paint_animated_button_bg(ui.painter(), rect, radius, hover_t, bg, active);
     let col = if active {
         Color32::WHITE
     } else {
         lerp_color(rest_col, hover_col, hover_t)
     };
-    paint_icon(ui.painter(), draw_rect.center(), 15.0, icon, col);
+    paint_icon(ui.painter(), draw_rect.center(), icon_sz, icon, col);
     resp
 }
 
@@ -505,12 +617,15 @@ pub fn toolbar_glyph_button(
     hover_bg: Color32,
     active_bg: Option<Color32>,
 ) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(26.0), egui::Sense::click());
+    let compact = crate::theme::is_compact(ui.ctx());
+    let btn_sz = if compact { 21.0 } else { 26.0 };
+    let radius = if compact { 4.5 } else { 7.0 };
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(btn_sz), egui::Sense::click());
     let resp = resp.on_hover_text(tooltip);
     let hover_t = ui.ctx().animate_bool_responsive(resp.id, resp.hovered());
     let bg = active_bg.unwrap_or_else(|| lerp_color(Color32::TRANSPARENT, hover_bg, hover_t));
     let draw_rect =
-        paint_animated_button_bg(ui.painter(), rect, 7.0, hover_t, bg, active_bg.is_some());
+        paint_animated_button_bg(ui.painter(), rect, radius, hover_t, bg, active_bg.is_some());
     let mut child_ui = ui.new_child(egui::UiBuilder::new().max_rect(draw_rect).layout(
         egui::Layout::centered_and_justified(egui::Direction::TopDown),
     ));
@@ -527,32 +642,78 @@ pub fn icon_text_button(
     hover_bg: Color32,
     hover_col: Color32,
 ) -> egui::Response {
-    let font_id = egui::FontId::proportional(13.0);
+    icon_text_button_inner(ui, icon, label, false, false, rest_col, hover_bg, hover_col)
+}
+
+/// Render a top-bar icon + label button with a trailing dropdown chevron and open-state highlight.
+pub fn icon_text_dropdown_button(
+    ui: &mut egui::Ui,
+    icon: IconKind,
+    label: &str,
+    open: bool,
+    rest_col: Color32,
+    hover_bg: Color32,
+    hover_col: Color32,
+) -> egui::Response {
+    icon_text_button_inner(ui, icon, label, true, open, rest_col, hover_bg, hover_col)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn icon_text_button_inner(
+    ui: &mut egui::Ui,
+    icon: IconKind,
+    label: &str,
+    chevron: bool,
+    active: bool,
+    rest_col: Color32,
+    hover_bg: Color32,
+    hover_col: Color32,
+) -> egui::Response {
+    let compact = crate::theme::is_compact(ui.ctx());
+    let font_sz = if compact { 12.0 } else { 13.0 };
+    let font_id = egui::FontId::proportional(font_sz);
     let galley = ui
         .painter()
         .layout_no_wrap(label.to_string(), font_id, rest_col);
-    let pad_x = 9.0_f32;
-    let icon_sz = 14.0_f32;
-    let gap = 5.0_f32;
-    let total_w = pad_x * 2.0 + icon_sz + gap + galley.size().x;
-    let total_h = 24.0_f32;
+    let pad_x = if compact { 5.0_f32 } else { 9.0_f32 };
+    let icon_sz = if compact { 12.5_f32 } else { 14.0_f32 };
+    let gap = if compact { 3.5_f32 } else { 5.0_f32 };
+    let chev_sz = if compact { 10.0_f32 } else { 11.0_f32 };
+    let chev_extra = if chevron { 3.0 + chev_sz } else { 0.0 };
+    let total_w = pad_x * 2.0 + icon_sz + gap + galley.size().x + chev_extra;
+    let total_h = if compact { 20.0_f32 } else { 24.0_f32 };
+    let radius = if compact { 4.5_f32 } else { 7.0_f32 };
 
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(total_w, total_h), egui::Sense::click());
-    let hover_t = ui.ctx().animate_bool_responsive(resp.id, resp.hovered());
+    let hover_t = ui.ctx().animate_bool_responsive(resp.id, resp.hovered() || active);
     let bg = lerp_color(Color32::TRANSPARENT, hover_bg, hover_t);
-    let draw_rect = paint_animated_button_bg(ui.painter(), rect, 7.0, hover_t, bg, false);
+    let draw_rect = paint_animated_button_bg(ui.painter(), rect, radius, hover_t, bg, active);
     let col = lerp_color(rest_col, hover_col, hover_t);
     let icon_center = Pos2::new(draw_rect.min.x + pad_x + icon_sz * 0.5, draw_rect.center().y);
     paint_icon(ui.painter(), icon_center, icon_sz, icon, col);
 
-    let text_pos = Pos2::new(
-        draw_rect.min.x + pad_x + icon_sz + gap,
-        draw_rect.center().y - galley.size().y * 0.5,
-    );
+    let text_x = draw_rect.min.x + pad_x + icon_sz + gap;
+    let text_pos = Pos2::new(text_x, draw_rect.center().y - galley.size().y * 0.5);
+    let text_w = galley.size().x;
     let galley = ui
         .painter()
-        .layout_no_wrap(label.to_string(), egui::FontId::proportional(13.0), col);
+        .layout_no_wrap(label.to_string(), egui::FontId::proportional(font_sz), col);
     ui.painter().galley(text_pos, galley, col);
+
+    if chevron {
+        let chev_center = Pos2::new(text_x + text_w + 3.0 + chev_sz * 0.5, draw_rect.center().y);
+        paint_icon(
+            ui.painter(),
+            chev_center,
+            chev_sz,
+            if active {
+                IconKind::ChevronUp
+            } else {
+                IconKind::ChevronDown
+            },
+            col,
+        );
+    }
     resp
 }
 
@@ -570,18 +731,28 @@ pub fn header_icon_button(
     active_bg: Color32,
     tooltip: &str,
 ) -> egui::Response {
-    let icon_sz = 16.0_f32;
-    let h = 28.0_f32;
+    let compact = crate::theme::is_compact(ui.ctx());
+    let icon_sz = if compact { 14.0_f32 } else { 16.0_f32 };
+    let h = if compact { 22.0_f32 } else { 28.0_f32 };
+    let radius = if compact { 5.0_f32 } else { 8.0_f32 };
     let badge_galley = badge.map(|b| {
         ui.painter().layout_no_wrap(
             b.to_string(),
-            egui::FontId::proportional(10.5),
+            egui::FontId::proportional(if compact { 9.5 } else { 10.5 }),
             Color32::WHITE,
         )
     });
+    let pad_l = if compact { 5.0 } else { 8.0 };
+    let pad_r = if compact { 4.0 } else { 6.0 };
     let w = if let Some(g) = &badge_galley {
-        let pill_w = (g.size().x + 8.0).max(16.0);
-        8.0 + icon_sz + 4.0 + pill_w + 6.0
+        let pill_w = (g.size().x + if compact { 6.0 } else { 8.0 }).max(if compact {
+            13.0
+        } else {
+            16.0
+        });
+        pad_l + icon_sz + 3.0 + pill_w + pad_r
+    } else if compact {
+        24.0_f32
     } else {
         30.0_f32
     };
@@ -596,7 +767,8 @@ pub fn header_icon_button(
     } else {
         lerp_color(Color32::TRANSPARENT, hover_bg, hover_t)
     };
-    let draw_rect = paint_animated_button_bg(ui.painter(), rect, 8.0, hover_t, bg, pressed_or_active);
+    let draw_rect =
+        paint_animated_button_bg(ui.painter(), rect, radius, hover_t, bg, pressed_or_active);
 
     let col = if pressed_or_active {
         Color32::WHITE
@@ -605,13 +777,24 @@ pub fn header_icon_button(
     };
 
     if let Some(g) = badge_galley {
-        let icon_center = Pos2::new(draw_rect.min.x + 8.0 + icon_sz * 0.5, draw_rect.center().y);
+        let icon_center = Pos2::new(draw_rect.min.x + pad_l + icon_sz * 0.5, draw_rect.center().y);
         paint_icon(ui.painter(), icon_center, icon_sz, icon, col);
 
-        let pill_w = (g.size().x + 8.0).max(16.0);
-        let pill_h = (g.size().y + 3.0).max(14.0);
+        let pill_w = (g.size().x + if compact { 6.0 } else { 8.0 }).max(if compact {
+            13.0
+        } else {
+            16.0
+        });
+        let pill_h = (g.size().y + if compact { 2.0 } else { 3.0 }).max(if compact {
+            12.0
+        } else {
+            14.0
+        });
         let pill_rect = Rect::from_center_size(
-            Pos2::new(icon_center.x + icon_sz * 0.5 + 4.0 + pill_w * 0.5, draw_rect.center().y),
+            Pos2::new(
+                icon_center.x + icon_sz * 0.5 + 3.0 + pill_w * 0.5,
+                draw_rect.center().y,
+            ),
             Vec2::new(pill_w, pill_h),
         );
         let pill_fill = if pressed_or_active {

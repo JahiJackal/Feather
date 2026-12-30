@@ -40,7 +40,10 @@ pub(super) fn render_export_tab(
         egui::Frame::new()
             .fill(palette.panel_bg)
             .stroke(Stroke::new(1.0_f32, palette.success))
-            .inner_margin(egui::Margin::same(10))
+            .inner_margin(crate::theme::density_margin(
+                ui.ctx(),
+                egui::Margin::same(10),
+            ))
             .corner_radius(6.0)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -85,7 +88,10 @@ pub(super) fn render_export_tab(
         .fill(palette.sidebar_bg)
         .stroke(Stroke::new(1.0_f32, palette.border))
         .corner_radius(6.0)
-        .inner_margin(egui::Margin::symmetric(10, 8))
+        .inner_margin(crate::theme::density_margin(
+            ui.ctx(),
+            egui::Margin::symmetric(10, 8),
+        ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(

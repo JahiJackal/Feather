@@ -191,8 +191,10 @@ pub(crate) fn show(
                     modals.profile_memo_draft = prof.memo.clone().unwrap_or_default();
                 }
 
+                let compact = general.is_compact_ui();
                 let total_body_h = ui.available_height().max(160.0);
-                let sidebar_w = 248.0_f32.min((inner_size.x * 0.30).max(200.0));
+                let sidebar_w = (if compact { 215.0_f32 } else { 248.0_f32 })
+                    .min((inner_size.x * 0.30).max(185.0));
 
                 let mut view = ProfileView {
                     profiles,
@@ -211,7 +213,7 @@ pub(crate) fn show(
                     actions,
                 };
                 ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 12.;
+                    ui.spacing_mut().item_spacing.x = if compact { 6. } else { 12. };
                     view.sidebar(ui, sidebar_w, total_body_h);
                     hovered_gallery = view.tabs(ui, total_body_h);
                 });

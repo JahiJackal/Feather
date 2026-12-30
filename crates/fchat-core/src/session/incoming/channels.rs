@@ -128,6 +128,7 @@ impl ChatSession {
             self.channels.remove(&chan_lower);
             self.flush_drafts();
             self.channel_convs.retain(|c| c.key != conv_key);
+            self.prune_finished_campaigns();
             if self.selected_key == conv_key {
                 self.selected_key = CONSOLE_KEY.to_string();
             }

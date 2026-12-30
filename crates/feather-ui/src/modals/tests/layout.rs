@@ -4,6 +4,15 @@ use fchat_core::{Conversation, GlobalAdCoordinator, SharedServerState};
 use fchat_storage::{AdEntry, SettingsStore};
 
 fn render(modal: ActiveModal, channel: bool, font_size: f32) -> egui::FullOutput {
+    render_with_density(modal, channel, font_size, fchat_storage::UiDensity::Basic)
+}
+
+fn render_with_density(
+    modal: ActiveModal,
+    channel: bool,
+    font_size: f32,
+    ui_density: fchat_storage::UiDensity,
+) -> egui::FullOutput {
     let ctx = egui::Context::default();
     let size = if font_size >= 20. {
         egui::vec2(760., 520.)
@@ -12,7 +21,7 @@ fn render(modal: ActiveModal, channel: bool, font_size: f32) -> egui::FullOutput
     };
     crate::fonts::apply_fonts(&ctx, None).unwrap();
     let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
-    palette.apply_to_egui(&ctx, font_size);
+    palette.apply_to_egui_with_density(&ctx, font_size, ui_density);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
@@ -66,6 +75,7 @@ fn render(modal: ActiveModal, channel: bool, font_size: f32) -> egui::FullOutput
     let memos = HashMap::from([("robin".into(), (1, "Long memo\n".repeat(30)))]);
     let mut general = Preferences::new(Default::default());
     general.font_size = font_size;
+    general.ui_density = ui_density;
     let mut frame = || {
         ctx.run(
             egui::RawInput {
@@ -126,34 +136,44 @@ fn control(output: &egui::FullOutput, label: &str) -> (Rect, Rect) {
 #[test]
 fn action_rows_and_restore_controls_fit_inside_the_modal() {
     use ActiveModal::*;
-    for size in [14., 16., 20.] {
-        for (modal, channel, labels) in [
-            (UserMemo, false, &["💾 Save Memo", "Clear", "Cancel"][..]),
-            (
-                ConversationSettings,
-                false,
-                &["✓ Done", "Reset to Defaults"],
-            ),
-            (ConversationSettings, true, &["✓ Done", "Reset to Defaults"]),
-            (ReportDialog, false, &["Submit Report"]),
-            (Settings, false, &["✓ Done", "Check for Updates Now"]),
-            (ImportBackup, false, &["📂 Browse...", "Inspect"]),
-        ] {
-            let output = render(modal, channel, size);
-            for label in labels {
-                let (rect, clip) = control(&output, label);
-                assert!(
-                    clip.contains_rect(rect.expand(1.)),
-                    "{modal:?} {size}pt {label} {rect:?} outside {clip:?}"
-                );
-                if modal != ImportBackup {
+    for density in [
+        fchat_storage::UiDensity::Basic,
+        fchat_storage::UiDensity::Compact,
+    ] {
+        for size in [14., 16., 20.] {
+            for (modal, channel, labels) in [
+                (UserMemo, false, &["💾 Save Memo", "Clear", "Cancel"][..]),
+                (
+                    ConversationSettings,
+                    false,
+                    &["✓ Done", "Reset to Defaults"],
+                ),
+                (ConversationSettings, true, &["✓ Done", "Reset to Defaults"]),
+                (ReportDialog, false, &["Submit Report"]),
+                (Settings, false, &["✓ Done", "Check for Updates Now"]),
+                (ImportBackup, false, &["📂 Browse...", "Inspect"]),
+                (
+                    AdLauncher,
+                    false,
+                    &["💾 Save Campaign", "▶ Start Campaign", "Close"],
+                ),
+            ] {
+                let output = render_with_density(modal, channel, size, density);
+                for label in labels {
+                    let (rect, clip) = control(&output, label);
                     assert!(
-                        clip.bottom() - rect.bottom() < 16.,
-                        "{modal:?} {label} should stay at the bottom"
+                        clip.contains_rect(rect.expand(1.)),
+                        "{density:?} {modal:?} {size}pt {label} {rect:?} outside {clip:?}"
                     );
-                }
-                if *label == "Check for Updates Now" {
-                    assert!(clip.right() - rect.right() < 5.);
+                    if modal != ImportBackup {
+                        assert!(
+                            clip.bottom() - rect.bottom() < 16.,
+                            "{density:?} {modal:?} {label} should stay at the bottom"
+                        );
+                    }
+                    if *label == "Check for Updates Now" {
+                        assert!(clip.right() - rect.right() < 5.);
+                    }
                 }
             }
         }
@@ -195,6 +215,119 @@ fn ad_editor_frame_keeps_its_right_border() {
         assert!(
             (1.0..=3.).contains(&(clip.right() - editor.right())),
             "{editor:?} vs {clip:?}"
+        );
+    }
+}
+
+#[test]
+fn ad_launcher_with_active_campaigns_and_error_fits_inside_modal() {
+    let ctx = egui::Context::default();
+    crate::fonts::apply_fonts(&ctx, None).unwrap();
+    let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
+    palette.apply_to_egui(&ctx, 16.);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let logs = LogStore::new(dir.path());
+    let mut images = ImageCache::new(
+        reqwest::Client::new(),
+        runtime.handle().clone(),
+        dir.path().into(),
+    );
+    let mut sess = ChatSession::new(
+        String::new(),
+        String::new(),
+        "Reader".into(),
+        String::new(),
+        LogStore::new(dir.path()),
+        SettingsStore::new(dir.path()),
+        GlobalAdCoordinator::new(),
+        SharedServerState::new(),
+    );
+    sess.channel_convs.push(Conversation::channel(
+        "room1",
+        "Frontpage",
+        fchat_protocol::ChannelMode::Both,
+    ));
+    sess.channel_convs.push(Conversation::channel(
+        "room2",
+        "RP Lounge",
+        fchat_protocol::ChannelMode::Ads,
+    ));
+    sess.char_settings.ads.push(AdEntry {
+        id: "ad1".into(),
+        disabled: false,
+        tags: vec!["fantasy".into()],
+        content: "[b]Fantasy Ad[/b]".into(),
+    });
+    let saved_id = sess.save_ad_campaign(fchat_storage::SavedAdCampaign {
+        id: String::new(),
+        name: "Evening Fantasy".into(),
+        use_specific_ads: false,
+        tags: vec!["fantasy".into()],
+        ad_ids: vec![],
+        channels: vec!["room1".into()],
+        random_order: false,
+        timeout_mins: 180,
+        interval_mins: 10,
+    });
+    sess.launch_saved_ad_campaign(&saved_id).unwrap();
+
+    let mut modals = ModalStates::default();
+    modals.active = ActiveModal::AdLauncher;
+    modals.launcher_campaign_id = Some(saved_id);
+    modals.launcher_name = "Evening Fantasy".into();
+    modals.launcher_channels.insert("room1".into());
+    modals.launcher_error = Some(
+        "Cannot start campaign: ads are already running in Frontpage (Evening Fantasy).".into(),
+    );
+
+    let mut general = Preferences::new(Default::default());
+    general.font_size = 16.;
+    let mut run = || {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280., 850.),
+                )),
+                predicted_dt: 0.5,
+                ..Default::default()
+            },
+            |ctx| {
+                render_modals(
+                    ctx,
+                    &mut modals,
+                    Some(&mut sess),
+                    &mut general,
+                    &palette,
+                    &mut images,
+                    &Default::default(),
+                    &HashSet::new(),
+                    &HashMap::new(),
+                    &HashSet::new(),
+                    None,
+                    &Default::default(),
+                    false,
+                    &logs,
+                    &mut HashSet::new(),
+                );
+            },
+        )
+    };
+    run();
+    let output = run();
+
+    for label in ["💾 Update Campaign", "Save as New", "▶ Start Campaign", "Close"] {
+        let (rect, clip) = control(&output, label);
+        assert!(
+            clip.contains_rect(rect.expand(1.)),
+            "AdLauncher active+error {label} {rect:?} outside {clip:?}"
+        );
+        assert!(
+            clip.bottom() - rect.bottom() < 16.,
+            "AdLauncher active+error {label} should stay at the bottom"
         );
     }
 }

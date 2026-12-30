@@ -1,9 +1,12 @@
 use egui::{Color32, Stroke, Visuals};
 use fchat_protocol::{CharacterColor, Gender, Status};
-use fchat_storage::ColorblindMode;
+use fchat_storage::{ColorblindMode, UiDensity};
 
 pub(crate) mod custom;
+pub(crate) mod density;
 mod presets;
+
+pub use density::{density_margin, is_compact};
 
 /// Symbol prepended to vanished users' names so they are immediately recognizable.
 pub const VANISHED_SYMBOL: &str = "◌ ";
@@ -53,7 +56,17 @@ pub struct ThemePalette {
 }
 
 impl ThemePalette {
+    #[cfg(test)]
     pub fn apply_to_egui(&self, ctx: &egui::Context, font_size: f32) {
+        self.apply_to_egui_with_density(ctx, font_size, UiDensity::Basic);
+    }
+
+    pub fn apply_to_egui_with_density(
+        &self,
+        ctx: &egui::Context,
+        font_size: f32,
+        ui_density: UiDensity,
+    ) {
         let mut visuals = if self.dark {
             Visuals::dark()
         } else {
@@ -144,29 +157,10 @@ impl ThemePalette {
         } else {
             egui::ThemePreference::Light
         });
-        let sz = font_size.clamp(11.0, 22.0);
+        density::install_density(ctx, ui_density);
         ctx.all_styles_mut(|style| {
             style.visuals = visuals.clone();
-            // Smooth hover/active animation & plush button padding
-            style.animation_time = 0.14;
-            style.spacing.button_padding = egui::Vec2::new(10.0, 4.5);
-            // Widen the sidebar resize grab area so panel dividers are easy to discover
-            style.interaction.resize_grab_radius_side = 7.0;
-            style
-                .text_styles
-                .insert(egui::TextStyle::Body, egui::FontId::proportional(sz));
-            style.text_styles.insert(
-                egui::TextStyle::Button,
-                egui::FontId::proportional(sz * 0.95),
-            );
-            style.text_styles.insert(
-                egui::TextStyle::Small,
-                egui::FontId::proportional((sz * 0.82).max(10.0)),
-            );
-            style.text_styles.insert(
-                egui::TextStyle::Heading,
-                egui::FontId::proportional(sz * 1.25),
-            );
+            density::apply_density_to_style(style, font_size, ui_density);
         });
     }
 

@@ -238,9 +238,10 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
         align: egui::Align,
         mut prefix: Prefix<'_>,
     ) -> egui::Rect {
-        let compact_breaks = ui.spacing().item_spacing.y <= 0.5;
+        let compact_ui = crate::theme::is_compact(ui.ctx());
+        let compact_breaks = compact_ui || ui.spacing().item_spacing.y <= 0.5;
         ui.vertical(|ui| {
-            // Adjacent mosaic rows (and compact chat line breaks) must touch.
+            // Adjacent mosaic rows (and compact line breaks) must touch.
             if doc.has_eicon || compact_breaks {
                 ui.spacing_mut().item_spacing.y = 0.;
             }
@@ -250,7 +251,9 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
                     self.atoms.push(SelectableAtom::Newline);
                 }
                 if line.items.is_empty() && prefix.is_none() {
-                    let blank_h = if compact_breaks {
+                    let blank_h = if compact_ui {
+                        (self.ctx.base_font_size * 0.22).max(3.)
+                    } else if compact_breaks {
                         (self.ctx.base_font_size * 0.30).max(4.)
                     } else {
                         (self.ctx.base_font_size * 0.65).max(8.)

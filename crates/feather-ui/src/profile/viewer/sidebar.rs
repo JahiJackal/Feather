@@ -18,16 +18,19 @@ impl ProfileView<'_> {
         let images = &mut *self.images;
         let mappings = self.mappings;
         let actions = &mut *self.actions;
+        let compact = general.is_compact_ui();
+        let pad = if compact { 5i8 } else { 10i8 };
+        let pad_both = (pad as f32) * 2.0;
         // ─── LEFT CHARACTER SIDEBAR (Horizon style) ─────────────────
         ui.allocate_ui_with_layout(
             Vec2::new(sidebar_w, total_body_h),
             egui::Layout::top_down(egui::Align::LEFT),
             |ui| {
                 crate::modals::surface::inset_frame(palette)
-                    .inner_margin(egui::Margin::same(10))
+                    .inner_margin(egui::Margin::same(pad))
                     .show(ui, |ui| {
-                        let sb_inner_w = (sidebar_w - 20.0).max(160.0);
-                        let sb_inner_h = (total_body_h - 20.0).max(120.0);
+                        let sb_inner_w = (sidebar_w - pad_both).max(150.0);
+                        let sb_inner_h = (total_body_h - pad_both).max(120.0);
                         ui.set_min_size(Vec2::new(sb_inner_w, sb_inner_h));
                         ui.set_max_size(Vec2::new(sb_inner_w, sb_inner_h));
 
@@ -48,7 +51,11 @@ impl ProfileView<'_> {
 
                                 // Centered large profile avatar (fills sidebar width cleanly, proportional height for tall portraits)
                                 ui.vertical_centered(|ui| {
-                                    let av_w = (ui.available_width() - 8.0).clamp(136.0, 184.0);
+                                    let av_w = (ui.available_width() - if compact { 4.0 } else { 8.0 })
+                                        .clamp(
+                                            if compact { 110.0 } else { 136.0 },
+                                            if compact { 148.0 } else { 184.0 },
+                                        );
                                     let av_loaded = images.get_or_load_avatar(ui.ctx(), &prof.name);
                                     let av_dims = av_loaded
                                         .as_ref()
@@ -121,13 +128,14 @@ impl ProfileView<'_> {
                                     }
                                 });
 
-                                ui.add_space(8.0);
+                                ui.add_space(if compact { 4.0 } else { 8.0 });
 
                                 // PM action button below avatar
+                                let btn_h = if compact { 20.0 } else { 26.0 };
                                 if ui
                                     .add(
                                         egui::Button::new("💬 PM")
-                                            .min_size(Vec2::new(ui.available_width(), 26.0)),
+                                            .min_size(Vec2::new(ui.available_width(), btn_h)),
                                     )
                                     .clicked()
                                 {
@@ -193,10 +201,10 @@ impl ProfileView<'_> {
                                                 Color32::from_rgba_unmultiplied(147, 197, 253, 140),
                                             ))
                                             .corner_radius(5.0)
-                                            .min_size(Vec2::new(ui.available_width(), 26.0))
+                                            .min_size(Vec2::new(ui.available_width(), btn_h))
                                         } else {
                                             egui::Button::new("📏 Compare")
-                                                .min_size(Vec2::new(ui.available_width(), 26.0))
+                                                .min_size(Vec2::new(ui.available_width(), btn_h))
                                         };
                                         let resp = ui.add(compare_btn).on_hover_text(hover_text);
                                         if ext.has_fpm_custom {
@@ -227,15 +235,15 @@ impl ProfileView<'_> {
                                     }
                                 }
 
-                                ui.add_space(6.0);
+                                ui.add_space(if compact { 3.0 } else { 6.0 });
                                 ui.separator();
-                                ui.add_space(4.0);
+                                ui.add_space(if compact { 2.0 } else { 4.0 });
 
                                 super::quick_info::show(ui, prof, mappings, palette);
                                 // Inline Memo editor
-                                ui.add_space(6.0);
+                                ui.add_space(if compact { 3.0 } else { 6.0 });
                                 ui.separator();
-                                ui.add_space(4.0);
+                                ui.add_space(if compact { 2.0 } else { 4.0 });
                                 ui.label(
                                     RichText::new("Memo")
                                         .small()

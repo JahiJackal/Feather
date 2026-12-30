@@ -14,17 +14,31 @@ pub(super) fn render_console_card(
     general: &GeneralSettings,
     palette: &ThemePalette,
 ) -> egui::Response {
-    let font_sz = (general.font_size * 0.96).max(12.0);
-    let row_h = (font_sz * 1.65 + 12.0).max(34.0).ceil();
+    let compact = general.is_compact_ui();
+    let font_sz = (general.font_size * if compact { 0.92 } else { 0.96 }).max(11.5);
+    let row_h = if compact {
+        (font_sz * 1.35 + 6.0).max(23.0).ceil()
+    } else {
+        (font_sz * 1.65 + 12.0).max(34.0).ceil()
+    };
     let total_w = ui.available_width();
     let (row_rect, resp) = ui.allocate_exact_size(Vec2::new(total_w, row_h), Sense::click());
     let style = RowStyle::conversation(palette, selected, unread, resp.hovered());
     let painter = ui.painter();
-    style.paint(painter, row_rect, 6, None);
+    style.paint(painter, row_rect, if compact { 4 } else { 6 }, None);
     let fg = style.text;
 
-    let icon_center = egui::pos2(row_rect.min.x + 17.0, row_rect.center().y);
-    paint_icon(painter, icon_center, 15.5, IconKind::Home, fg);
+    let icon_center = egui::pos2(
+        row_rect.min.x + if compact { 13.0 } else { 17.0 },
+        row_rect.center().y,
+    );
+    paint_icon(
+        painter,
+        icon_center,
+        if compact { 13.5 } else { 15.5 },
+        IconKind::Home,
+        fg,
+    );
 
     let galley = painter.layout_no_wrap(
         "Console".to_string(),
@@ -32,7 +46,7 @@ pub(super) fn render_console_card(
         fg,
     );
     let text_pos = egui::pos2(
-        row_rect.min.x + 31.0,
+        row_rect.min.x + if compact { 24.0 } else { 31.0 },
         row_rect.center().y - galley.size().y * 0.5,
     );
     painter.galley(text_pos, galley, fg);

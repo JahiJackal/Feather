@@ -136,7 +136,10 @@ pub fn render_search_results(
             .fill(palette.sidebar_bg)
             .stroke(Stroke::new(1.0_f32, palette.border))
             .corner_radius(7.0)
-            .inner_margin(egui::Margin::symmetric(10, 8))
+            .inner_margin(crate::theme::density_margin(
+                ui.ctx(),
+                egui::Margin::symmetric(10, 8),
+            ))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
@@ -203,7 +206,10 @@ pub fn render_jump_banner(ui: &mut Ui, modals: &mut ModalStates, palette: &Theme
         .fill(palette.sidebar_bg)
         .stroke(Stroke::new(1.0_f32, palette.accent))
         .corner_radius(6.0)
-        .inner_margin(egui::Margin::symmetric(10, 5))
+        .inner_margin(crate::theme::density_margin(
+            ui.ctx(),
+            egui::Margin::symmetric(10, 5),
+        ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -273,6 +279,10 @@ mod tests {
 
         let backup = search_settings("horizon zip");
         assert_eq!(backup.first().map(|e| e.id), Some("import_export_backups"));
+
+        let density = search_settings("ui density");
+        assert_eq!(density.first().map(|e| e.id), Some("ui_density"));
+        assert!(search_settings("compact").iter().any(|e| e.id == "ui_density"));
     }
 
     #[test]

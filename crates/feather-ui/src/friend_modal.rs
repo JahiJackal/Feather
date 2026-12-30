@@ -150,7 +150,7 @@ pub fn render_friend_modal(
                 .fill(palette.body_bg)
                 .stroke(Stroke::new(1.5_f32, palette.border))
                 .corner_radius(10.0)
-                .inner_margin(egui::Margin::same(14))
+                .inner_margin(crate::theme::density_margin(ctx, egui::Margin::same(14)))
                 .shadow(egui::epaint::Shadow {
                     offset: [0, 8],
                     blur: 24,
@@ -212,7 +212,10 @@ pub fn render_friend_modal(
                             .fill(Color32::from_rgba_unmultiplied(col.r(), col.g(), col.b(), 28))
                             .stroke(Stroke::new(1.0_f32, col))
                             .corner_radius(6.0)
-                            .inner_margin(egui::Margin::symmetric(10, 6))
+                            .inner_margin(crate::theme::density_margin(
+            ui.ctx(),
+            egui::Margin::symmetric(10, 6),
+        ))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.label(RichText::new(msg).small().color(col));
@@ -553,7 +556,10 @@ fn render_char_action_card(
         .fill(palette.panel_bg)
         .stroke(Stroke::new(1.0_f32, palette.border))
         .corner_radius(7.0)
-        .inner_margin(egui::Margin::symmetric(10, 6))
+        .inner_margin(crate::theme::density_margin(
+            ui.ctx(),
+            egui::Margin::symmetric(10, 6),
+        ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {

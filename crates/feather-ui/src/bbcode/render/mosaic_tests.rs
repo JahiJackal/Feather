@@ -216,7 +216,7 @@ fn save_selected_draft_then_click_mosaics_tab_and_append_preview() {
                             &mut dialogs.status_msg_draft,
                             &mut general,
                             &palette,
-                            &session,
+                            Some(&session),
                             &mut images,
                         );
                     });

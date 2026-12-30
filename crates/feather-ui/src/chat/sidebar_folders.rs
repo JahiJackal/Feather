@@ -97,8 +97,13 @@ pub fn render_sidebar_folder_header(
         }
     }
 
-    let font_size = (ui.style().text_styles[&egui::TextStyle::Body].size * 0.88).max(11.5);
-    let row_h = (font_size * 1.55 + 6.0).max(24.0).ceil();
+    let compact = crate::theme::is_compact(ui.ctx());
+    let font_size = (ui.style().text_styles[&egui::TextStyle::Body].size * 0.88).max(11.0);
+    let row_h = if compact {
+        (font_size * 1.25 + 2.0).max(18.0).ceil()
+    } else {
+        (font_size * 1.55 + 6.0).max(24.0).ceil()
+    };
     let total_w = ui.available_width();
     let (row_rect, row_resp) =
         ui.allocate_exact_size(Vec2::new(total_w, row_h), Sense::click_and_drag());
@@ -245,7 +250,7 @@ pub fn render_sidebar_folder_header(
         }
     });
 
-    ui.add_space(2.0);
+    ui.add_space(if compact { 1.0 } else { 2.0 });
     event
 }
 

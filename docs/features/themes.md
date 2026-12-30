@@ -4,7 +4,7 @@
 
 ## How a theme reaches a widget
 
-[ThemePalette](../../crates/feather-ui/src/theme.rs) resolves the selected built-in base and custom field overrides. The [frame loop](../../crates/feather-ui/src/app/frame.rs) applies changed palettes and font sizes to egui. For a color that stays unchanged, check whether the widget reads the resolved palette or uses a fixed color.
+[ThemePalette](../../crates/feather-ui/src/theme.rs) resolves the selected built-in base and custom field overrides. The [frame loop](../../crates/feather-ui/src/app/frame.rs) applies changed palettes, font sizes and [UI density](../../crates/feather-ui/src/theme/density.rs) (**Basic** or **Compact**) to egui. For a color that stays unchanged, check whether the widget reads the resolved palette or uses a fixed color.
 
 The [settings UI](../../crates/feather-ui/src/settings/) uses `theme.rs` for editing. The first change to a built-in creates a custom copy. The library belongs to general settings and is shared across characters. A slider can change on every repaint. Saving waits for the color drag to end.
 

@@ -81,13 +81,21 @@ pub fn render_log_row(
         eicon_categories: &general.eicon_categories,
         char_pinned_eicons: char_pinned,
     };
+    let compact = general.is_compact_ui();
     egui::Frame::new()
         .fill(bg)
         .stroke(Stroke::NONE)
-        .inner_margin(egui::Margin::symmetric(8, 4))
-        .corner_radius(5.0)
+        .inner_margin(if compact {
+            egui::Margin::symmetric(5, 1)
+        } else {
+            egui::Margin::symmetric(8, 4)
+        })
+        .corner_radius(if compact { 3.5 } else { 5.0 })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
+            if compact {
+                ui.spacing_mut().item_spacing.y = 0.0;
+            }
             if rec.msg_type == LogMessageType::Event {
                 ui.horizontal_wrapped(|ui| {
                     ui.label(
@@ -101,19 +109,22 @@ pub fn render_log_row(
                 });
             } else {
                 ui.horizontal_top(|ui| {
+                    let av_sz = if compact { 24.0 } else { 32.0 };
+                    let av_rad = if compact { 3.5 } else { 5.0 };
                     if general.show_avatars && !rec.sender.is_empty() {
                         if let Some((tex, sz)) =
                             rctx.images.get_or_load_avatar(ui.ctx(), &rec.sender)
                         {
-                            let resp = add_avatar_image(ui, &tex, sz, 32.0, 5.0, Sense::click());
+                            let resp =
+                                add_avatar_image(ui, &tex, sz, av_sz, av_rad, Sense::click());
                             check_character_hover(ui, &resp, &rec.sender);
                             if resp.clicked() {
                                 actions.push(ModalAction::OpenProfile(rec.sender.clone()));
                             }
                         } else {
                             let (rect, _) =
-                                ui.allocate_exact_size(Vec2::splat(32.0), Sense::hover());
-                            ui.painter().rect_filled(rect, 5.0, palette.panel_bg);
+                                ui.allocate_exact_size(Vec2::splat(av_sz), Sense::hover());
+                            ui.painter().rect_filled(rect, av_rad, palette.panel_bg);
                         }
                     }
                     ui.vertical(|ui| {

@@ -4,22 +4,71 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.15.0] - 2026-12-30
 
-### BBCode editing in chat, statuses and ads
+### Three ways to edit BBCode
 
-Use the **eye** button on the formatting toolbar to switch views without losing your draft or undo history. In chat, click **Aa** to open the toolbar. Your choice applies to all three editors until you close Feather.
+In chat, open **Aa** and click the **eye** on the formatting toolbar. The same control appears in the status editor, Ad Center and the new BBCode Editor. Switch views without losing your draft, undo history or byte count. Feather remembers your choice across editors until you quit.
 
-- **Pure BBCode** is the default and shows the original text and tags.
-- **Live BBCode** keeps the tags visible while showing formatting as you type.
-- **Rich Text** hides paired tags so you can edit the formatted text directly. Unfinished tags stay visible. Icon and eicon names turn into images when you move the caret away.
+![The same message in Pure BBCode, Live BBCode and Rich Text. Live BBCode dims the tags and Rich Text hides them.](https://raw.githubusercontent.com/JahiJackal/Feather/v0.15.0/assets/changelog/v0.15.0/bbcode-views.png)
 
-In **Rich Text**, the toolbar shows which styles apply at the caret or across your selection. Toggle bold, italics, underline or strikethrough without reselecting the text. Choose **Default** to clear the text color. Paste a URL over selected text to make it a link, or paste with no selection to display the address.
+- **Pure BBCode** is the default. It shows the original text and tags.
+- **Live BBCode** keeps the tags visible and shows formatting as you type.
+- **Rich Text** hides paired inline tags. Unfinished tags stay visible, and icon and eicon names turn into images when you move the caret away.
 
-### Added
+In **Rich Text**, the toolbar shows the styles at the caret or across your selection. Toggle bold, italics, underline or strikethrough without reselecting text. Choose **Default** to clear the text color. Paste a URL over selected text to turn it into a link, or paste with no selection to display the address.
 
-- **Custom order within eicon categories** — Clear the search box and drag eicons or mosaic cards into place. Each category keeps its own order, independent of **All** and other categories. Local network sync carries that order across computers.
+### Profile and guestbook drafts
+
+Open **Tools → BBCode Editor** to draft a profile description or guestbook post alongside a live preview, even before signing in. The new **Tools** menu also houses **Eicon Studio** and the **Visualiser**.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.15.0/assets/changelog/v0.15.0/bbcode-editor.png" width="760" alt="The Lantern Keeper profile draft beside its preview, with a centered heading, colored text and a collapsible Story hooks section">
+
+- Switch between **Profile** and **Guestbook** previews. The extra toolbar row adds headings, alignment, quotes, collapsible sections, inline images and more. Live BBCode and Rich Text show sizes, alignment and quote bars as you type. Rich Text hides the layout tags. You can edit collapsible titles directly and move the caret into an image badge to edit its ID.
+- When signed in, use **Load My Profile** to start from your current description. The profile counter tracks the 50,000-character limit.
+- Name drafts and save them locally. **Save as New** keeps a separate version, and **Saved Works** lets you search, reopen or delete drafts. Use **Copy BBCode** to paste the finished markup into F-List.
+
+### Eicon Studio
+
+Drop a GIF, PNG, JPEG or WebP into **Tools → Eicon Studio** to make a single eicon or a mosaic. Feather suggests a grid that minimizes cropping. Choose any layout from **1×1** to **3×3** and check the numbered tiles in the live preview.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.15.0/assets/changelog/v0.15.0/eicon-studio.png" width="740" alt="Eicon Studio dividing the Feather logo into four numbered tiles, with crop, border, overlay and preset controls">
+
+- Drag to reposition the crop, zoom in, or click **Fit** to zoom out with transparent padding. Very wide or tall images may still be cropped at the minimum zoom of 0.25×. **Exact ratio** checks that the image matches the grid.
+- Add a border or color overlay, choose a circular frame for square grids, and save your settings as a preset.
+- Export numbered **100×100** PNGs or animated GIFs. For GIFs, Feather tries smaller palettes and fewer frames to fit each tile within **499 KB**. Follow progress in the log or cancel during GIF processing.
+- **Use an empty output folder.** Export replaces existing numbered files without asking. Keep your original image outside that folder. Use **Open Output Folder** to find the finished tiles.
+
+### Run multiple ad campaigns
+
+The **Ad Launcher** can run separate campaigns at the same time in different channels. Pick ads by tag or select individual saved ads, then set the rotation order, duration and minimum posting interval. Save a named campaign to reuse it on this computer or a paired computer through local network sync.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.15.0/assets/changelog/v0.15.0/ad-launcher.png" width="740" alt="Two running campaigns in Ad Launcher, with their channels marked in green while a third campaign targets Northwind Harbor">
+
+- See which campaign is using each channel in the launcher and the channel’s auto-ad banner. If a launch overlaps a busy channel, Feather explains the conflict and leaves running campaigns alone. No part of the new campaign starts.
+- Reset a campaign’s remaining time to three hours, stop it independently, or use **Stop All**. You can also stop ads in just one channel from its banner. Hover over the sidebar megaphone to see how many campaigns are running.
+- In **AD** mode, a yellow count beside the byte counter warns when a draft contains more than five eicons. Repeats count separately. The warning still lets you send.
+
+### Compact UI mode & friends list dividers
+
+Switch **UI Density** between **Basic** and **Compact** under **Settings → Appearance** to tighten spacing, padding, and line breaks across the entire app. Both sidebars can also be resized narrower in Compact mode.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.15.0/assets/changelog/v0.15.0/compact-mode.png" width="760" alt="Side-by-side comparison of Feather in Basic mode and Compact mode, showing tighter BBCode line breaks, trimmed padding on sidebars, headers, chat cards, and composer, and more visible messages and channels in the same window">
+
+- **Tighter line breaks everywhere** — Compact mode removes extra vertical spacing between BBCode lines, trims blank-line height and wrapped leading across chat, profiles, channel descriptions, status cards, previews, and the Log Viewer, and trims padding on panels, buttons, headers, cards, tabs, modals, login, and character select.
+- **Preserves your Basic toggles** — Compact mode automatically enables compact friends list and compact chat line break spacing while keeping your saved Basic-mode checkboxes intact if you switch back.
+- **Clearer friends list dividers** — **Character Friends**, **Friends**, **Bookmarks**, and **Members** now use larger, centered dividers with flanking horizontal rules instead of small left-aligned labels, making section boundaries easy to spot at a glance.
+- **Keep Character Friends as cards in compact mode** — Compact friends list now keeps online Character Friends as compact avatar cards by default. Enable the secondary **Show character friends as plain names instead of cards** option underneath it (available in both Basic and Compact modes) whenever you prefer plain name rows.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.15.0/assets/changelog/v0.15.0/friends-list-compact.png" width="680" alt="Three-column comparison of the right-sidebar friends list in Basic, Compact with Character Friend cards kept on, and Compact with plain names enabled, showing the new centered horizontal dividers for Character Friends, Friends, and Bookmarks">
+
+### Other additions
+
+- **What's new?** — Preview screenshots and release notes in the updater. When Feather knows your previous version, your first connection after an update shows what changed, including releases you skipped. A first manual upgrade from an older version without tracking may open directly in chat. Click a screenshot to open it at full size in your browser.
+- **Eicon categories** — Clear the search box and drag eicons or mosaic cards into place. Each category keeps its own order, independent of **All** and other categories. Local network sync carries that order across computers.
+- **Send button** — Enable **Show Send button in chat composer** under **Settings → Chat & BBCode**. Hidden by default, it works with either Enter setting and stays available when the toolbar is collapsed. Clicking it returns focus to the message box.
 - **Windows Alt codes** — With Num Lock on, hold left Alt, type a code on the numeric keypad and release Alt to insert the character in a text field. Windows interprets the code, including any leading zero.
+- **Feather website** — The new site suggests a download for your operating system and covers installation, features, local network sync and moving from Horizon.
 
 ### Changed
 
@@ -28,8 +77,10 @@ In **Rich Text**, the toolbar shows which styles apply at the caret or across yo
 
 ### Fixed
 
-- **Sending messages when Enter-to-send is disabled** — With **Press Enter to send** off, **Enter** inserts a newline and **Shift+Enter** or **Ctrl+Enter** sends. The new **Send** button works with either setting.
-  Thanks to **Flights of Fantasy** for spotting this bug!
+- **Campaign backups** — Restoring **Ads and saved campaigns** from a Feather ZIP brings back campaign presets together with their ads.
+- **Saved Works** — Feather protects unreadable libraries from being overwritten and keeps unsaved edits after a failed save. **Restore** brings back the draft’s title, Profile or Guestbook mode and original saved work along with its text.
+- **Private conversations** — Sidebar cards leave room for status and typing text at different font sizes in Basic and Compact modes.
+- **Keyboard sending** — With **Press Enter to send** off, **Enter** inserts a newline and **Shift+Enter** or **Ctrl+Enter** sends. With it on, **Enter** sends and **Shift+Enter** inserts a newline. **Ctrl+Enter** and, on macOS, **Cmd+Enter** send with either setting. The warning for spaces before a command now follows your setting. Thanks to **Flights of Fantasy** for reporting the sending bug!
 - **Bookmarks** — Profiles hide the bookmark button for your own character and characters who block bookmarks. The user menu respects the same restrictions when profile data is available. You can still remove existing bookmarks. If adding or removing one fails, Feather shows the error in the originating tab’s console.
 - **Guestbooks** — Feather now recognizes enabled guestbooks when F-List sends the setting as text such as `"1"` or `"true"`.
 - **Dialog layout** — Settings, conversation settings, memos and reports keep their action buttons visible at larger text sizes. The backup import path leaves room for **Browse** and **Inspect**, and the Ad Center editor scrolls within its frame.

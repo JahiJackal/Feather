@@ -6,10 +6,20 @@ use std::ops::Range;
 pub struct SourceTag {
     pub name: String,
     pub open: Range<usize>,
-    /// Empty at end of input for an unfinished pair.
+    /// Empty at end of input for an unfinished pair, or empty right after `open` for self-closing tags like `[hr]`.
     pub close: Range<usize>,
-    /// Parsed value for text-only tags, including validated image names and link domains.
+    /// Parsed value for text-only and self-closing tags, including validated image names and link domains.
     pub leaf: Option<BBCodeNode>,
+}
+
+impl SourceTag {
+    pub fn is_self_closing(&self) -> bool {
+        matches!(self.leaf, Some(BBCodeNode::Hr))
+    }
+
+    pub fn is_unclosed(&self) -> bool {
+        self.close.is_empty() && !self.is_self_closing()
+    }
 }
 
 impl BBCodeParser {
@@ -154,7 +164,16 @@ impl BBCodeParser {
 
             // Self-closing tag `[hr]`
             if Self::is_self_closing(&tag_name) {
-                nodes.push(BBCodeNode::Hr);
+                if let Some(tags) = tags.as_mut() {
+                    tags.push(SourceTag {
+                        name: tag_name,
+                        open: open_idx..close_idx + 1,
+                        close: close_idx + 1..close_idx + 1,
+                        leaf: Some(BBCodeNode::Hr),
+                    });
+                } else {
+                    nodes.push(BBCodeNode::Hr);
+                }
                 pos = close_idx + 1;
                 continue;
             }

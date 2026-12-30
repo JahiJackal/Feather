@@ -1,12 +1,14 @@
 //! GitHub Releases update checker, changelog viewer, and in-app self-update modal.
 
+mod changelog;
 pub mod install;
+mod whats_new;
 mod windows_zip;
 
 use crate::fonts::bold_font_family;
 use crate::modals::show_centered_modal;
 use crate::theme::ThemePalette;
-use egui::{Color32, RichText, ScrollArea, Stroke, Vec2};
+use egui::{Color32, RichText, Stroke, Vec2};
 use fchat_protocol::CLIENT_VERSION;
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -29,7 +31,7 @@ pub struct ReleaseAsset {
 pub struct ReleaseInfo {
     pub tag_name: String,
     pub title: String,
-    pub changelog: String,
+    pub changelog: std::sync::Arc<str>,
     pub html_url: String,
     pub published_date: Option<String>,
     pub assets: Vec<ReleaseAsset>,
@@ -64,6 +66,7 @@ impl UpdateInstallPhase {
 
 #[derive(Debug, Default)]
 pub struct UpdateCheckerState {
+    whats_new: whats_new::WhatsNew,
     pub checking: bool,
     pub available: Option<ReleaseInfo>,
     pub modal_open: bool,
@@ -114,32 +117,6 @@ pub fn is_newer_version(current_version: &str, latest_tag: &str) -> bool {
     }
 }
 
-/// Extract the matching `## [x.y.z]` section from a Keep-a-Changelog `CHANGELOG.md`.
-pub fn extract_changelog_section(changelog_md: &str, tag_name: &str) -> Option<String> {
-    let ver = tag_name.trim().trim_start_matches(|c| c == 'v' || c == 'V');
-    let needle = format!("## [{ver}]");
-    let mut collecting = false;
-    let mut lines = Vec::new();
-    for line in changelog_md.lines() {
-        let trimmed = line.trim();
-        if !collecting {
-            if trimmed.starts_with(&needle) {
-                collecting = true;
-            }
-        } else if trimmed.starts_with("## [") || trimmed == "---" {
-            break;
-        } else {
-            lines.push(line);
-        }
-    }
-    let body = lines.join("\n").trim().to_string();
-    if body.is_empty() {
-        None
-    } else {
-        Some(body)
-    }
-}
-
 /// Query GitHub Releases for the latest release of `JahiJackal/Feather`.
 /// When `ignore_version` is `true`, returns the latest release even if it matches or is older than
 /// the currently running version (used by Dev Tools to test in-app self-updates end-to-end).
@@ -182,7 +159,7 @@ pub async fn check_latest_github_release_with_options(
             .text()
             .await
             .ok()
-            .and_then(|md| extract_changelog_section(&md, &gh.tag_name)),
+            .and_then(|md| changelog::between(&md, CLIENT_VERSION, &gh.tag_name)),
         _ => None,
     };
 
@@ -223,7 +200,7 @@ pub async fn check_latest_github_release_with_options(
     Ok(Some(ReleaseInfo {
         tag_name: gh.tag_name,
         title,
-        changelog,
+        changelog: changelog.into(),
         html_url: gh.html_url,
         published_date,
         assets,
@@ -246,11 +223,16 @@ pub enum UpdateModalAction {
 /// Render the centered "Update Available & Changelog" modal with optional one-click self-update.
 pub fn render_update_modal(
     ctx: &egui::Context,
+    data_dir: &std::path::Path,
+    images: &mut crate::media::ImageCache,
     state: &mut UpdateCheckerState,
     connected_chars_count: usize,
     palette: &ThemePalette,
 ) -> UpdateModalAction {
-    if !state.modal_open {
+    if connected_chars_count > 0 {
+        state.whats_new.on_login(data_dir, CLIENT_VERSION);
+    }
+    if state.whats_new.show(ctx, images, palette) || !state.modal_open {
         return UpdateModalAction::None;
     }
     let Some(rel) = state.available.clone() else {
@@ -263,8 +245,8 @@ pub fn render_update_modal(
     let mut open = true;
     let mut close_clicked = false;
     let screen = ctx.screen_rect();
-    let modal_w = (screen.width() * 0.72).clamp(520.0, 680.0);
-    let modal_h = (screen.height() * 0.78).clamp(440.0, 600.0);
+    let modal_w = (screen.width() * 0.82).clamp(640.0, 860.0);
+    let modal_h = (screen.height() * 0.86).clamp(440.0, 820.0);
 
     show_centered_modal(
         ctx,
@@ -305,36 +287,12 @@ pub fn render_update_modal(
                 });
 
             ui.add_space(10.0);
-            ui.label(
-                RichText::new("What's New (Changelog)")
-                    .family(bold_font_family())
-                    .color(palette.text_primary),
-            );
-            ui.add_space(4.0);
-
-            let has_status_banner = !matches!(state.install_phase, UpdateInstallPhase::Idle);
-            let footer_reserve = if has_status_banner { 112.0 } else { 52.0 };
-            let scroll_h = (ui.available_height() - footer_reserve).max(140.0);
-            let scroll_reserve = ui.spacing().scroll.bar_width
-                + ui.spacing().scroll.bar_inner_margin
-                + ui.spacing().scroll.bar_outer_margin
-                + 8.0;
-            let body_w = (ui.available_width() - scroll_reserve).max(260.0);
-
-            egui::Frame::new()
-                .fill(palette.sidebar_bg)
-                .stroke(Stroke::new(1.0_f32, palette.border))
-                .corner_radius(7.0)
-                .inner_margin(egui::Margin::same(10))
-                .show(ui, |ui| {
-                    ScrollArea::vertical()
-                        .id_salt("update_changelog_scroll")
-                        .max_height(scroll_h)
-                        .show(ui, |ui| {
-                            ui.set_width(body_w);
-                            render_markdown_changelog(ui, &rel.changelog, palette);
-                        });
-                });
+            let footer = if matches!(state.install_phase, UpdateInstallPhase::Idle) {
+                52.0
+            } else {
+                112.0
+            };
+            changelog::show(ui, images, &rel.changelog, &rel.tag_name, footer, palette);
 
             // Live download / verify / install progress or restart banner
             match &state.install_phase {
@@ -481,7 +439,10 @@ pub fn render_update_modal(
                     }
                 }
 
-                if ui.add_enabled(!is_busy, egui::Button::new("Remind Me Later")).clicked() {
+                if ui
+                    .add_enabled(!is_busy, egui::Button::new("Remind Me Later"))
+                    .clicked()
+                {
                     close_clicked = true;
                 }
 
@@ -514,89 +475,6 @@ pub fn render_update_modal(
     action
 }
 
-/// Clean lightweight markdown renderer for GitHub / Keep-a-Changelog release notes.
-fn render_markdown_changelog(ui: &mut egui::Ui, md: &str, palette: &ThemePalette) {
-    ui.spacing_mut().item_spacing.y = 4.0;
-    for raw_line in md.lines() {
-        let trimmed = raw_line.trim();
-        if trimmed.is_empty() {
-            ui.add_space(3.0);
-            continue;
-        }
-        if let Some(h) = trimmed.strip_prefix("### ") {
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(h)
-                    .family(bold_font_family())
-                    .size(13.5)
-                    .color(palette.accent_hover),
-            );
-        } else if let Some(h) = trimmed.strip_prefix("## ") {
-            ui.add_space(4.0);
-            ui.label(
-                RichText::new(h)
-                    .family(bold_font_family())
-                    .size(14.5)
-                    .color(palette.text_primary),
-            );
-        } else if let Some(item) = trimmed
-            .strip_prefix("- ")
-            .or_else(|| trimmed.strip_prefix("* "))
-        {
-            let indent = if raw_line.starts_with("  ") { 16.0 } else { 4.0 };
-            ui.horizontal_top(|ui| {
-                ui.add_space(indent);
-                ui.label(RichText::new("•").color(palette.accent_hover));
-                render_inline_bold_text(ui, item, palette);
-            });
-        } else {
-            render_inline_bold_text(ui, trimmed, palette);
-        }
-    }
-}
-
-fn render_inline_bold_text(ui: &mut egui::Ui, line: &str, palette: &ThemePalette) {
-    let mut job = egui::text::LayoutJob::default();
-    let normal_fmt = egui::TextFormat {
-        font_id: egui::FontId::proportional(13.0),
-        color: palette.text_primary,
-        ..Default::default()
-    };
-    let bold_fmt = egui::TextFormat {
-        font_id: egui::FontId::new(13.0, bold_font_family()),
-        color: palette.text_primary,
-        ..Default::default()
-    };
-    let code_fmt = egui::TextFormat {
-        font_id: egui::FontId::monospace(12.0),
-        color: palette.accent_hover,
-        ..Default::default()
-    };
-
-    let mut bold = false;
-    for part in line.split("**") {
-        if bold {
-            job.append(part, 0.0, bold_fmt.clone());
-        } else {
-            let mut in_code = false;
-            for cpart in part.split('`') {
-                job.append(
-                    cpart,
-                    0.0,
-                    if in_code {
-                        code_fmt.clone()
-                    } else {
-                        normal_fmt.clone()
-                    },
-                );
-                in_code = !in_code;
-            }
-        }
-        bold = !bold;
-    }
-    ui.add(egui::Label::new(job).wrap());
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -608,13 +486,5 @@ mod tests {
         assert!(is_newer_version("0.6.0", "1.0.0"));
         assert!(!is_newer_version("0.6.0", "v0.6.0"));
         assert!(!is_newer_version("0.6.0", "v0.5.9"));
-    }
-
-    #[test]
-    fn test_extract_changelog_section() {
-        let md = "# Changelog\n\n## [0.7.0] - 2026-12-18\n\n### Added\n- Cool feature\n\n---\n\n## [0.6.0] - 2026-12-17\n- Old\n";
-        let sec = extract_changelog_section(md, "v0.7.0").unwrap();
-        assert!(sec.contains("Cool feature"));
-        assert!(!sec.contains("Old"));
     }
 }

@@ -156,7 +156,10 @@ pub fn render_guestbook_tab(
             .fill(palette.panel_bg)
             .stroke(Stroke::new(1.0_f32, palette.danger))
             .corner_radius(6.0)
-            .inner_margin(egui::Margin::same(10))
+            .inner_margin(crate::theme::density_margin(
+                ui.ctx(),
+                egui::Margin::same(10),
+            ))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(err).color(palette.danger));
@@ -173,7 +176,10 @@ pub fn render_guestbook_tab(
             .fill(palette.panel_bg)
             .stroke(Stroke::new(1.0_f32, palette.border))
             .corner_radius(6.0)
-            .inner_margin(egui::Margin::same(14))
+            .inner_margin(crate::theme::density_margin(
+                ui.ctx(),
+                egui::Margin::same(14),
+            ))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(
@@ -214,7 +220,10 @@ pub fn render_guestbook_tab(
             .fill(palette.panel_bg)
             .stroke(Stroke::new(1.0_f32, palette.border))
             .corner_radius(7.0)
-            .inner_margin(egui::Margin::same(12))
+            .inner_margin(crate::theme::density_margin(
+                ui.ctx(),
+                egui::Margin::same(12),
+            ))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
 
@@ -329,7 +338,10 @@ pub fn render_guestbook_tab(
                         .fill(palette.sidebar_bg)
                         .stroke(Stroke::new(1.0_f32, palette.accent))
                         .corner_radius(6.0)
-                        .inner_margin(egui::Margin::symmetric(12, 8))
+                        .inner_margin(crate::theme::density_margin(
+                            ui.ctx(),
+                            egui::Margin::symmetric(12, 8),
+                        ))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {

@@ -70,6 +70,7 @@ pub(crate) fn show_centered_modal_tabs(
         palette,
         open,
         |ui, header_rect| {
+            let compact = crate::theme::is_compact(ui.ctx());
             let mut tab_idx = initial_tab;
             let mut tab_changed = false;
             // Symmetrically centered opposite the ✕ close button on the right.
@@ -79,22 +80,25 @@ pub(crate) fn show_centered_modal_tabs(
                 header_rect.center(),
                 Vec2::new(tabs_w, header_rect.height()),
             );
+            let pad = if compact { 2i8 } else { 3i8 };
+            let seg_h = if compact { 19.0 } else { 24.0 };
             let mut tab_ui = ui.new_child(egui::UiBuilder::new().max_rect(tabs_rect));
             egui::Frame::new()
                 .fill(palette.sidebar_bg)
-                .corner_radius(6.0)
-                .inner_margin(egui::Margin::same(3))
+                .corner_radius(if compact { 4.5 } else { 6.0 })
+                .inner_margin(egui::Margin::same(pad))
                 .stroke(egui::Stroke::new(1.0_f32, palette.border))
                 .show(&mut tab_ui, |ui| {
-                    ui.set_width((tabs_w - 6.0).max(160.0));
+                    ui.set_width((tabs_w - (pad as f32) * 2.0).max(160.0));
                     ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = 3.0;
+                        let gap = if compact { 2.0 } else { 3.0 };
+                        ui.spacing_mut().item_spacing.x = gap;
                         let n = tabs.len().max(1) as f32;
-                        let seg_w = ((ui.available_width() - 3.0 * (n - 1.0)) / n).max(72.0);
+                        let seg_w = ((ui.available_width() - gap * (n - 1.0)) / n).max(72.0);
                         for (idx, lbl) in tabs.iter().enumerate() {
                             let active = tab_idx == idx;
                             let (rect, resp) = ui
-                                .allocate_exact_size(Vec2::new(seg_w, 24.0), egui::Sense::click());
+                                .allocate_exact_size(Vec2::new(seg_w, seg_h), egui::Sense::click());
                             let fill = if active {
                                 palette.panel_bg
                             } else if resp.hovered() {
@@ -186,7 +190,8 @@ fn show_centered_modal_shell<R>(
         if outside {
             *open = false;
         }
-        let header_h = 30.0;
+        let compact = crate::theme::is_compact(ctx);
+        let header_h = if compact { 24.0 } else { 30.0 };
         let (header_rect, _) = ui.allocate_exact_size(
             Vec2::new(inner_rect.width().max(200.0), header_h),
             egui::Sense::hover(),
@@ -243,13 +248,14 @@ pub(crate) fn right_to_left_row(ui: &mut egui::Ui, contents: impl FnOnce(&mut eg
 
 /// Leave space for a separator and one themed button row below a scrollable body.
 pub(crate) fn body_height_before_actions(ui: &egui::Ui) -> f32 {
+    let compact = crate::theme::is_compact(ui.ctx());
     let text = ui
         .text_style_height(&egui::TextStyle::Body)
         .max(ui.text_style_height(&egui::TextStyle::Button));
     let row = (text + 2. * ui.spacing().button_padding.y)
         .ceil()
         .max(ui.spacing().interact_size.y)
-        .max(28.);
+        .max(if compact { 22. } else { 28. });
     (ui.available_height() - row - 2. * ui.spacing().item_spacing.y - 6.).max(0.)
 }
 
@@ -308,15 +314,16 @@ pub(crate) fn show_surface(
                 10.0,
                 Color32::from_black_alpha(if palette.dark { 120 } else { 45 }),
             );
+            let compact = crate::theme::is_compact(ctx);
             ui.painter().rect(
                 modal_rect,
-                8.0,
+                if compact { 6.0 } else { 8.0 },
                 palette.body_bg,
                 egui::Stroke::new(1.5_f32, palette.border),
                 egui::StrokeKind::Inside,
             );
 
-            let inner_rect = modal_rect.shrink(14.0);
+            let inner_rect = modal_rect.shrink(if compact { 8.0 } else { 14.0 });
             let mut content_ui = ui.new_child(egui::UiBuilder::new().max_rect(inner_rect));
             content_ui.set_clip_rect(inner_rect.expand(2.0));
 

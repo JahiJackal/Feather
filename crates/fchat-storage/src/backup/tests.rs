@@ -438,3 +438,52 @@ fn zip_restore_never_publishes_a_partial_log_or_index() {
         assert_eq!(std::fs::read(&idx).unwrap(), original_index);
     }
 }
+
+#[test]
+fn native_campaign_restore_follows_ads_selection_and_preserves_legacy_data() {
+    let tmp = tempfile::tempdir().unwrap();
+    let src = SettingsStore::new(tmp.path().join("source"));
+    let dst = SettingsStore::new(tmp.path().join("destination"));
+    let logs = LogStore::new(tmp.path());
+    let mut general = GeneralSettings::default();
+    let mut cs = crate::CharacterSettings::default();
+    cs.ads.push(crate::AdEntry {
+        id: "ad1".into(),
+        content: "Example".into(),
+        ..Default::default()
+    });
+    cs.ad_campaigns.push(crate::SavedAdCampaign {
+        id: "campaign1".into(),
+        name: "Weekend".into(),
+        channels: vec!["Frontpage".into()],
+        use_specific_ads: true,
+        ad_ids: vec!["ad1".into()],
+        interval_mins: 20,
+        ..Default::default()
+    });
+    let zip = tmp.path().join("campaigns.zip");
+    src.save_character("Nova", &cs);
+    let opts = BackupExportOptions::all_from_inventory(&inspect_local_backup_data(&src, &logs));
+    export_backup(&zip, &opts, &logs, &src, &general).unwrap();
+    let mut restore =
+        BackupImportOptions::all_from_inspection(&inspect_horizon_backup(&zip).unwrap());
+    assert!(restore.include_ads);
+    restore.include_ads = false;
+    import_horizon_backup(&zip, &restore, &logs, &dst, &mut general).unwrap();
+    assert!(dst.load_character("Nova").ad_campaigns.is_empty());
+    restore.include_ads = true;
+    restore.include_character_settings = false;
+    for _ in 0..2 {
+        import_horizon_backup(&zip, &restore, &logs, &dst, &mut general).unwrap();
+        let loaded = dst.try_load_character("Nova").unwrap();
+        assert_eq!(loaded.ads, cs.ads);
+        assert_eq!(loaded.ad_campaigns, cs.ad_campaigns);
+    }
+    // Simulate an older backup whose native settings have no campaign field.
+    let expected = std::mem::take(&mut cs.ad_campaigns);
+    src.save_character("Nova", &cs);
+    let legacy = tmp.path().join("legacy.zip");
+    export_backup(&legacy, &opts, &logs, &src, &general).unwrap();
+    import_horizon_backup(&legacy, &restore, &logs, &dst, &mut general).unwrap();
+    assert_eq!(dst.load_character("Nova").ad_campaigns, expected);
+}

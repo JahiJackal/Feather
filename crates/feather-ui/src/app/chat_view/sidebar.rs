@@ -12,15 +12,16 @@ impl ChatView<'_> {
     pub(super) fn left(&mut self) {
         let ctx = self.ctx;
         let palette = self.palette;
+        let compact = self.general.is_compact_ui();
         // ─── LEFT SIDEBAR ───────────────────────────────────────────────
         egui::SidePanel::left("feather_left_sidebar")
             .resizable(true)
-            .default_width(230.0)
-            .width_range(190.0..=360.0)
+            .default_width(if compact { 205.0 } else { 230.0 })
+            .width_range(if compact { 165.0..=360.0 } else { 190.0..=360.0 })
             .frame(
                 egui::Frame::new()
                     .fill(palette.sidebar_bg)
-                    .inner_margin(egui::Margin::same(8))
+                    .inner_margin(egui::Margin::same(if compact { 4 } else { 8 }))
                     .stroke(Stroke::new(1.0_f32, palette.border)),
             )
             .show(ctx, |ui| {
@@ -59,15 +60,16 @@ impl ChatView<'_> {
             sess.select_conversation(CONSOLE_KEY);
         }
 
-        ui.add_space(4.0);
+        let compact = general.is_compact_ui();
+        ui.add_space(if compact { 1.5 } else { 4.0 });
         // Centered, evenly spaced global sidebar actions (below Console, above Private Messages)
         let bar_w = ui.available_width();
         ui.allocate_ui_with_layout(
-            Vec2::new(bar_w, 26.0),
+            Vec2::new(bar_w, if compact { 21.0 } else { 26.0 }),
             egui::Layout::left_to_right(egui::Align::Center),
             |ui| {
-                let btn_w = 24.0_f32;
-                let gap = 16.0_f32;
+                let btn_w = if compact { 24.0_f32 } else { 30.0_f32 };
+                let gap = if compact { 10.0_f32 } else { 16.0_f32 };
                 let group_w = btn_w * 3.0 + gap * 2.0;
                 let left_pad = ((bar_w - group_w) * 0.5).max(0.0);
                 ui.spacing_mut().item_spacing.x = 0.0;
@@ -130,7 +132,7 @@ impl ChatView<'_> {
             },
         );
 
-        ui.add_space(4.0);
+        ui.add_space(if compact { 1.5 } else { 4.0 });
     }
 }
 

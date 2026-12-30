@@ -8,14 +8,16 @@ Feather joins pinned and grouped channels one at a time because F-Chat error #26
 
 ## Composer controls
 
-Open **Aa** and click the eye beside **Send** to switch [BBCode input views](bbcode.md#input-views). The selected view keeps the original draft and keyboard shortcuts. The **Send** button stays available when the toolbar is collapsed and returns focus to the editor after use. Empty and whitespace-only drafts disable it.
+In AD mode, a yellow warning beside the byte counter shows the eicon count when it exceeds five. Repeated eicons count individually. The warning disappears at five or fewer and never blocks sending.
+
+Open **Aa** and click the eye on the right of the toolbar to switch [BBCode input views](bbcode.md#input-views). The selected view keeps the original draft and keyboard shortcuts. **Settings → Chat & BBCode → Show Send button in chat composer** (`show_send_button`, hidden by default) adds a clickable **Send** button that stays available when the toolbar is collapsed and returns focus to the editor after use. Empty and whitespace-only drafts disable it.
 
 | Press Enter to send | Send | Insert a newline |
 | --- | --- | --- |
-| On | Enter, Ctrl+Enter or **Send** | Shift+Enter |
-| Off | Shift+Enter, Ctrl+Enter or **Send** | Enter |
+| On | Enter, Ctrl+Enter or **Send** (when enabled) | Shift+Enter |
+| Off | Shift+Enter, Ctrl+Enter or **Send** (when enabled) | Enter |
 
-Cmd+Enter also submits on macOS. The [composer tests](../../crates/feather-ui/src/app/chat_view/composer/tests.rs) cover both settings and switching views.
+Cmd+Enter also submits on macOS. The [composer tests](../../crates/feather-ui/src/app/chat_view/composer/tests.rs) cover both settings, the optional **Send** button and switching views.
 
 ## Trace a message
 

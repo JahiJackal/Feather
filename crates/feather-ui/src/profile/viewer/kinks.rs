@@ -189,12 +189,13 @@ impl ProfileView<'_> {
                         .collect();
                     stocks.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
 
+                    let compact = crate::theme::is_compact(ui.ctx());
                     let count = customs.len() + stocks.len();
                     egui::Frame::new()
                         .fill(palette.sidebar_bg)
                         .stroke(egui::Stroke::new(1.0_f32, palette.border))
-                        .corner_radius(6.0)
-                        .inner_margin(egui::Margin::same(8))
+                        .corner_radius(if compact { 4.0 } else { 6.0 })
+                        .inner_margin(egui::Margin::same(if compact { 4 } else { 8 }))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.label(
@@ -307,11 +308,16 @@ fn render_kink_card(
         (palette.border, palette.text_primary, palette.panel_bg)
     };
 
+    let compact = crate::theme::is_compact(ui.ctx());
     let resp = egui::Frame::new()
         .fill(fill)
         .stroke(egui::Stroke::new(1.0_f32, border_col))
-        .corner_radius(5.0)
-        .inner_margin(egui::Margin::symmetric(8, 5))
+        .corner_radius(if compact { 3.5 } else { 5.0 })
+        .inner_margin(if compact {
+            egui::Margin::symmetric(5, 2)
+        } else {
+            egui::Margin::symmetric(8, 5)
+        })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             let arrow = if !expandable {
@@ -408,5 +414,5 @@ fn render_kink_card(
             toggled_set.insert(key.to_string());
         }
     }
-    ui.add_space(4.0);
+    ui.add_space(if compact { 1.5 } else { 4.0 });
 }

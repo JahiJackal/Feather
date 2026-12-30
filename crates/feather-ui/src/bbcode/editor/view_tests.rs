@@ -1,5 +1,6 @@
 use super::super::{editing::Buffer, Action, Input, Toolbar};
 use super::*;
+use egui::text::CCursor;
 use egui::{Event, TextBuffer, TextEdit};
 use fchat_storage::ThemeKind;
 

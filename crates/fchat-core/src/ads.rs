@@ -1,6 +1,7 @@
 use rand::seq::SliceRandom;
 use rand::Rng;
 use regex::Regex;
+use std::fmt;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
@@ -9,6 +10,76 @@ pub const DEFAULT_CAMPAIGN_DURATION: Duration = Duration::from_secs(3 * 3600);
 pub const START_VARIANCE_SECS: u64 = 180; // 3m
 pub const POST_VARIANCE_SECS: u64 = 480; // 8m
 pub const MIN_POST_DELAY_SECS: u64 = 90; // 1.5m
+
+/// Configuration used to launch a new ad campaign.
+#[derive(Debug, Clone)]
+pub struct AdCampaignLaunch {
+    pub name: String,
+    pub preset_id: Option<String>,
+    pub use_specific_ads: bool,
+    pub selected_tags: Vec<String>,
+    pub selected_ad_ids: Vec<String>,
+    pub target_channel_ids: Vec<String>,
+    pub random_order: bool,
+    pub timeout_mins: u64,
+    pub interval_mins: u64,
+}
+
+/// Runtime metadata for a currently running ad campaign.
+#[derive(Debug, Clone)]
+pub struct ActiveAdCampaign {
+    pub id: String,
+    pub preset_id: Option<String>,
+    pub name: String,
+    pub ad_count: usize,
+    pub channel_ids: Vec<String>,
+    pub random_order: bool,
+    pub timeout_mins: u64,
+    pub interval_mins: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelConflict {
+    pub channel_id: String,
+    pub channel_name: String,
+    pub campaign_name: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LaunchCampaignError {
+    SavedCampaignNotFound,
+    NoMatchingAds,
+    NoTargetChannels,
+    ChannelConflicts(Vec<ChannelConflict>),
+}
+
+impl fmt::Display for LaunchCampaignError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::SavedCampaignNotFound => write!(f, "Saved campaign was not found."),
+            Self::NoMatchingAds => write!(f, "No enabled ads match this campaign's selection."),
+            Self::NoTargetChannels => {
+                write!(f, "Select at least one joined channel that allows RP ads.")
+            }
+            Self::ChannelConflicts(conflicts) => {
+                write!(f, "Cannot start campaign: ads are already running in ")?;
+                for (i, c) in conflicts.iter().enumerate() {
+                    if i > 0 {
+                        write!(f, ", ")?;
+                    }
+                    if let Some(name) = c.campaign_name.as_deref().filter(|n| !n.is_empty()) {
+                        write!(f, "{} ({name})", c.channel_name)?;
+                    } else {
+                        write!(f, "{}", c.channel_name)?;
+                    }
+                }
+                write!(f, ".")
+            }
+        }
+    }
+}
+
+impl std::error::Error for LaunchCampaignError {}
 
 /// Parse channel description overrides like `[ads: 30m]` or `[ads: 1h]` (Horizon's `determineNextAdDelayMs`).
 pub fn parse_description_ad_delay(description: &str) -> Duration {
@@ -37,6 +108,8 @@ pub fn parse_description_ad_delay(description: &str) -> Duration {
 #[derive(Debug, Clone)]
 pub struct ChannelAdRunner {
     pub active: bool,
+    pub campaign_id: Option<String>,
+    pub campaign_name: Option<String>,
     pub ads: Vec<String>,
     pub random_order: bool,
     pub index: usize,
@@ -50,6 +123,8 @@ impl Default for ChannelAdRunner {
     fn default() -> Self {
         Self {
             active: false,
+            campaign_id: None,
+            campaign_name: None,
             ads: Vec::new(),
             random_order: false,
             index: 0,
@@ -62,8 +137,11 @@ impl Default for ChannelAdRunner {
 }
 
 impl ChannelAdRunner {
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         &mut self,
+        campaign_id: Option<String>,
+        campaign_name: Option<String>,
         mut ads: Vec<String>,
         random_order: bool,
         timeout: Duration,
@@ -87,6 +165,8 @@ impl ChannelAdRunner {
             .max(now + Duration::from_secs(start_jitter));
 
         self.active = true;
+        self.campaign_id = campaign_id;
+        self.campaign_name = campaign_name;
         self.ads = ads;
         self.random_order = random_order;
         self.index = 0;
@@ -97,6 +177,8 @@ impl ChannelAdRunner {
 
     pub fn stop(&mut self) {
         self.active = false;
+        self.campaign_id = None;
+        self.campaign_name = None;
         self.next_post_due = None;
         self.expire_due = None;
     }

@@ -34,16 +34,19 @@ pub fn show_ads_modal(
     let modal_h = (screen.height() * 0.86)
         .clamp(560.0, 780.0)
         .min(screen.height() - 32.0);
-    let launcher_label = if sess.has_active_ads() {
-        "Ad Launcher ●"
+    let active_campaigns = sess.active_ad_campaign_count();
+    let launcher_label = if active_campaigns > 1 {
+        format!("Ad Launcher ● ({active_campaigns})")
+    } else if active_campaigns == 1 {
+        "Ad Launcher ●".to_string()
     } else {
-        "Ad Launcher"
+        "Ad Launcher".to_string()
     };
 
     show_centered_modal_tabs(
         ctx,
         "ad_center",
-        &[launcher_label, "Ad Center"],
+        &[launcher_label.as_str(), "Ad Center"],
         &mut active_tab,
         [modal_w, modal_h],
         palette,

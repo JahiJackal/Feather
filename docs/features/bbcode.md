@@ -4,7 +4,7 @@
 
 ## Input views
 
-Expand **Aa** in chat or use the toolbar in the status or ad editor. Click the eye at the right end of the toolbar to choose a view. The menu opens below the eye and extends to the left. Hover over the eye to see the current mode. Hover over each option for an explanation and an example of how it displays `[b]bold[/b]`. The choice applies to all three editors until Feather closes. Press **Ctrl+Shift+P** to toggle the separate preview.
+Expand **Aa** in chat or use the toolbar in the status, ad, or standalone BBCode editor. Click the eye at the right end of the toolbar to choose a view. The menu opens below the eye and extends to the left. Hover over the eye to see the current mode. Hover over each option for an explanation and an example of how it displays `[b]bold[/b]`. The choice applies across all BBCode editors until Feather closes. Press **Ctrl+Shift+P** to toggle the separate preview.
 
 | View | What you edit |
 | --- | --- |
@@ -16,7 +16,18 @@ In Rich Text, **B**, **I**, underline and strikethrough light up at the caret. T
 
 Pasting a URL uses the selected text as its label or shows the address if nothing is selected. Icon names stay editable during completion and turn into images when the caret leaves. Spoilers stay readable with a highlighted background. Use Pure BBCode or Live BBCode to edit hidden parameters, and the separate preview to check interactive widgets, character colors and spoiler concealment.
 
-The [input layout](../../crates/feather-ui/src/bbcode/editor/view.rs) uses the chat parser's source ranges and keeps a character position for every hidden character. The [editing buffer](../../crates/feather-ui/src/bbcode/editor/editing.rs) skips delimiters during navigation and deletion. Switching views leaves the original draft, undo history and byte count intact. Run `cargo test -p feather-ui editor::view` for [input tests](../../crates/feather-ui/src/bbcode/editor/view_tests.rs).
+The [input layout](../../crates/feather-ui/src/bbcode/editor/view.rs) and [block decorations](../../crates/feather-ui/src/bbcode/editor/view_blocks.rs) use the editor's parser source ranges (`BBCodeParser::chat()` in chat/status/ads, `BBCodeParser::standard()` in the BBCode Editor) and keep a character position for every hidden character. Both **Live BBCode** and **Rich Text** render profile-only tags directly in the editor: `[heading]`/`[big]`/`[small]` scale text, `[center]`/`[right]`/`[indent]` shift rows while preserving caret and selection hit-testing, `[quote]` and `[collapse=Title]` paint left accent bars (with `[collapse=Title]` keeping its title directly editable), `[hr]` paints a horizontal rule and deletes atomically in Rich Text, and `[img=ID]` displays a badge until the caret enters it. In Rich Text, the alignment, size, heading, indent, quote, and shaky buttons highlight and toggle at the caret or selection. The [editing buffer](../../crates/feather-ui/src/bbcode/editor/editing.rs) skips hidden delimiters during navigation and deletion. Switching views leaves the original draft, undo history and byte count intact. Run `cargo test -p feather-ui editor::view` for [input tests](../../crates/feather-ui/src/bbcode/editor/view_tests.rs).
+
+## Profile and guestbook BBCode editor
+
+Open **Tools → BBCode Editor** (`ActiveModal::BbcodeEditor`) to draft and preview F-List profile descriptions or guestbook posts in Feather, even before signing in.
+
+- **Reused & extended BBCode input**: [The modal UI](../../crates/feather-ui/src/bbcode_editor/ui.rs) reuses the shared `Toolbar` and `Input::Standard` (`BBCodeParser::standard()`), adding a second toolbar row for profile and guestbook tags: `[heading]`, `[big]`, `[small]`, `[left]`, `[center]`, `[right]`, `[justify]`, `[indent]`, `[quote]`, `[collapse=Title]`, `[hr]`, `[img=ID]`, and `[i=shaky]`.
+- **Live Standard preview**: Switch between **Profile** (50,000-character counter, profile card preview, and signed-in character inline image lookup) and **Guestbook** (guestbook post card preview). **Load My Profile** loads the active character's F-List description into the editor, and **Copy BBCode** copies the raw markup to the clipboard.
+- **Saved works**: Name and save works locally to `bbcode_works.json` in Feather's data directory via [storage](../../crates/feather-ui/src/bbcode_editor/storage.rs). Use **Save** (updates the active work in place or creates a new entry), **Save as New** (forks a separate copy), **New** (starts a blank draft), and **Saved Works** ([works_ui.rs](../../crates/feather-ui/src/bbcode_editor/works_ui.rs)) to filter, load, or delete previous profile and guestbook drafts.
+- **Restore** brings back the previous text, title, Profile or Guestbook mode and saved work after clearing, starting a new draft or loading another work. A deleted work returns as an unsaved draft.
+- **Library errors**: A missing file starts an empty library. If Feather cannot read the library, repair the file and click **Retry**. Saving and deleting check for external changes and replace the file atomically. Failed writes leave the saved list and current edits intact.
+- **State & verification**: [Editor state](../../crates/feather-ui/src/bbcode_editor/state.rs) lives on `ModalStates` so drafts survive character tab switches and caches `PreparedText` until the draft changes. Run `cargo test -p feather-ui bbcode_editor` for [BBCode Editor tests](../../crates/feather-ui/src/bbcode_editor/tests.rs).
 
 ## Character autocomplete
 

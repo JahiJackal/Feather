@@ -27,11 +27,12 @@ impl ChatView<'_> {
             show_new_group_input,
             ..
         } = &mut *self.chat_ui;
-        ui.add_space(8.0);
+        let compact = self.general.is_compact_ui();
+        ui.add_space(if compact { 3.0 } else { 8.0 });
         // Channels Header (fixed single-row height; reserves buttons first so label never touches them)
         let ch_hdr_w = ui.available_width();
         ui.allocate_ui_with_layout(
-            Vec2::new(ch_hdr_w, 22.0),
+            Vec2::new(ch_hdr_w, if compact { 18.0 } else { 22.0 }),
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -160,7 +161,7 @@ impl ChatView<'_> {
 
             if !grp.collapsed {
                 ui.scope(|ui| {
-                    ui.spacing_mut().indent = 8.0;
+                    ui.spacing_mut().indent = if compact { 5.0 } else { 8.0 };
                     ui.indent(format!("ch_grp_body:{}", grp.id), |ui| {
                         for ch in &sess.channel_convs {
                             let cid = ch.channel_id.as_deref().unwrap_or("");

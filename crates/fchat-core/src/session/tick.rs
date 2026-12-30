@@ -80,14 +80,18 @@ impl ChatSession {
         // 4. Automated channel ad posting campaigns
         if self.status == ConnectionStatus::Connected {
             let mut due_idx = None;
+            let mut any_expired = false;
             for (idx, conv) in self.channel_convs.iter_mut().enumerate() {
                 if conv.ad_runner.check_expired() {
                     changed = true;
+                    any_expired = true;
                 }
-                if conv.ad_runner.is_due() {
+                if due_idx.is_none() && conv.ad_runner.is_due() {
                     due_idx = Some(idx);
-                    break;
                 }
+            }
+            if any_expired {
+                self.prune_finished_campaigns();
             }
             if let Some(idx) = due_idx {
                 let post_ready = self

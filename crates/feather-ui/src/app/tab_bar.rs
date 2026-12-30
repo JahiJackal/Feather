@@ -1,3 +1,4 @@
+use crate::app::tools_menu::{render_tools_dropdown, ToolChoice};
 use crate::app::{FeatherApp, MAX_TABS};
 use crate::fonts::bold_font_family;
 use crate::icons::{icon_text_button, paint_icon, IconKind};
@@ -15,20 +16,28 @@ impl FeatherApp {
         let mut open_settings_req = false;
         let mut open_logs_req = false;
         let mut open_import_req = false;
-        let mut open_visualiser_req = false;
+        let mut tool_choice: Option<ToolChoice> = None;
         let mut add_tab_req = false;
 
+        let compact = self.general.is_compact_ui();
+        let bar_h = if compact { 28.0 } else { 38.0 };
+        let tab_h = if compact { 20.0_f32 } else { 26.0_f32 };
+        let tab_radius = if compact { 4.5_f32 } else { 7.0_f32 };
         let tab_bar_bottom = egui::TopBottomPanel::top("feather_tab_bar")
-            .exact_height(38.0)
+            .exact_height(bar_h)
             .frame(
                 egui::Frame::new()
                     .fill(palette.sidebar_bg)
-                    .inner_margin(egui::Margin::symmetric(10, 5))
+                    .inner_margin(if compact {
+                        egui::Margin::symmetric(6, 2)
+                    } else {
+                        egui::Margin::symmetric(10, 5)
+                    })
                     .stroke(Stroke::new(1.0_f32, palette.border)),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.spacing_mut().item_spacing.x = if compact { 4.0 } else { 6.0 };
                     ui.label(
                         RichText::new("Feather")
                             .family(bold_font_family())
@@ -36,7 +45,6 @@ impl FeatherApp {
                     );
                     ui.separator();
 
-                    let tab_h = 26.0_f32;
                     let mut tab_drag = crate::chat::tab_drag::TopTabDragTracker::begin(ctx);
                     for (idx, tab) in self.tabs.iter().enumerate() {
                         let is_active = idx == self.active_tab_idx;
@@ -71,8 +79,8 @@ impl FeatherApp {
                         let mut close_rect = egui::Rect::NOTHING;
                         let frame_resp = egui::Frame::new()
                             .fill(style.fill)
-                            .corner_radius(7.0)
-                            .inner_margin(egui::Margin::symmetric(8, 0))
+                            .corner_radius(tab_radius)
+                            .inner_margin(egui::Margin::symmetric(if compact { 5 } else { 8 }, 0))
                             .stroke(if is_being_dragged {
                                 Stroke::new(1.5_f32, palette.accent)
                             } else {
@@ -81,7 +89,7 @@ impl FeatherApp {
                             .show(ui, |ui| {
                                 ui.set_height(tab_h);
                                 ui.horizontal_centered(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 6.0;
+                                    ui.spacing_mut().item_spacing.x = if compact { 4.0 } else { 6.0 };
                                     if let Some(ch_name) = tab.connected_character() {
                                         if let Some((tex, sz)) =
                                             self.images.get_or_load_avatar(ui.ctx(), ch_name)
@@ -90,8 +98,8 @@ impl FeatherApp {
                                                 ui,
                                                 &tex,
                                                 sz,
-                                                18.0,
-                                                4.0,
+                                                if compact { 14.0 } else { 18.0 },
+                                                if compact { 3.0 } else { 4.0 },
                                                 Sense::empty(),
                                             );
                                         }
@@ -105,13 +113,15 @@ impl FeatherApp {
                                         egui::Label::new(
                                             RichText::new(title)
                                                 .family(bold_font_family())
-                                                .size(12.5)
+                                                .size(if compact { 11.5 } else { 12.5 })
                                                 .color(text_col),
                                         )
                                         .selectable(false),
                                     );
-                                    let (cr, _) =
-                                        ui.allocate_exact_size(Vec2::splat(16.0), Sense::empty());
+                                    let (cr, _) = ui.allocate_exact_size(
+                                        Vec2::splat(if compact { 13.0 } else { 16.0 }),
+                                        Sense::empty(),
+                                    );
                                     close_rect = cr;
                                 });
                             })
@@ -198,7 +208,7 @@ impl FeatherApp {
                         };
                         ui.painter().rect(
                             plus_rect,
-                            7.0,
+                            tab_radius,
                             plus_fill,
                             Stroke::new(
                                 1.0_f32,
@@ -213,7 +223,7 @@ impl FeatherApp {
                         paint_icon(
                             ui.painter(),
                             plus_rect.center(),
-                            13.0,
+                            if compact { 11.0 } else { 13.0 },
                             IconKind::Plus,
                             if plus_resp.hovered() {
                                 palette.text_primary
@@ -306,18 +316,8 @@ impl FeatherApp {
                         {
                             open_import_req = true;
                         }
-                        if icon_text_button(
-                            ui,
-                            IconKind::Ruler,
-                            "Visualiser",
-                            palette.text_muted,
-                            palette.button_hover_bg(),
-                            palette.text_primary,
-                        )
-                        .on_hover_text("Open Measurement Visualiser")
-                        .clicked()
-                        {
-                            open_visualiser_req = true;
+                        if let Some(choice) = render_tools_dropdown(ui, palette) {
+                            tool_choice = Some(choice);
                         }
                     });
                 });
@@ -362,8 +362,19 @@ impl FeatherApp {
             self.modals.backup_inventory_loaded = false;
             self.modals.active = ActiveModal::ImportBackup;
         }
-        if open_visualiser_req {
-            self.open_general_visualiser();
+        match tool_choice {
+            Some(ToolChoice::Visualiser) => self.open_general_visualiser(),
+            Some(ToolChoice::EiconMaker) => {
+                self.modals.eicon_maker.ensure_loaded();
+                self.modals.return_to_modal = None;
+                self.modals.active = ActiveModal::EiconMaker;
+            }
+            Some(ToolChoice::BbcodeEditor) => {
+                self.modals.bbcode_editor.ensure_loaded();
+                self.modals.return_to_modal = None;
+                self.modals.active = ActiveModal::BbcodeEditor;
+            }
+            None => {}
         }
 
         tab_bar_bottom

@@ -177,6 +177,17 @@ fn merges_extended_global_and_character_state_symmetrically() {
                 tags: vec!["rp".into()],
                 content: "Left ad".into(),
             }],
+            ad_campaigns: vec![SavedAdCampaign {
+                id: "camp1".into(),
+                name: "Fantasy".into(),
+                use_specific_ads: false,
+                tags: vec!["rp".into()],
+                ad_ids: vec![],
+                channels: vec!["Frontpage".into()],
+                random_order: true,
+                timeout_mins: 180,
+                interval_mins: 15,
+            }],
             hidden_users: vec!["HiddenA".into()],
             highlight_words: vec!["magic".into()],
             highlight_users: vec!["PartnerA".into()],
@@ -257,6 +268,17 @@ fn merges_extended_global_and_character_state_symmetrically() {
                 tags: vec!["casual".into()],
                 content: "Right ad".into(),
             }],
+            ad_campaigns: vec![SavedAdCampaign {
+                id: "camp2".into(),
+                name: "Casual".into(),
+                use_specific_ads: true,
+                tags: vec![],
+                ad_ids: vec!["ad2".into()],
+                channels: vec!["Lounge".into()],
+                random_order: false,
+                timeout_mins: 120,
+                interval_mins: 10,
+            }],
             hidden_users: vec!["HiddenB".into()],
             highlight_words: vec!["quest".into()],
             highlight_users: vec!["PartnerB".into()],
@@ -309,6 +331,7 @@ fn merges_extended_global_and_character_state_symmetrically() {
     assert_eq!(alice.status_pins, ["Looking for RP", "Open for PMs"]);
     assert_eq!(alice.status_history, ["In scene", "Busy"]);
     assert_eq!(alice.ads.len(), 2);
+    assert_eq!(alice.ad_campaigns.len(), 2);
     assert_eq!(alice.hidden_users, ["HiddenA", "HiddenB"]);
     assert_eq!(alice.highlight_words, ["magic", "quest"]);
     assert_eq!(alice.highlight_users, ["PartnerA", "PartnerB"]);

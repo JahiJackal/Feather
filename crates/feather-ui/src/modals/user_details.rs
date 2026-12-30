@@ -60,7 +60,10 @@ pub(super) fn show_user_ads(
                             .fill(palette.ad_bg)
                             .stroke(egui::Stroke::new(1.0_f32, palette.border))
                             .corner_radius(5.0)
-                            .inner_margin(egui::Margin::same(8))
+                            .inner_margin(crate::theme::density_margin(
+                                ui.ctx(),
+                                egui::Margin::same(8),
+                            ))
                             .show(ui, |ui| {
                                 ui.set_width(ui.available_width());
                                 ui.horizontal_wrapped(|ui| {

@@ -51,21 +51,23 @@ pub(super) fn show_user_menu(
         .order(egui::Order::Foreground)
         .fixed_pos(clamped_pos)
         .show(ctx, |ui| {
+            let compact = general.is_compact_ui();
             egui::Frame::popup(ui.style())
                 .fill(palette.panel_bg)
                 .stroke(egui::Stroke::new(1.0_f32, palette.border))
-                .corner_radius(6.0)
-                .inner_margin(egui::Margin::same(8))
+                .corner_radius(if compact { 4.0 } else { 6.0 })
+                .inner_margin(crate::theme::density_margin(ctx, egui::Margin::same(8)))
                 .show(ui, |ui| {
                     ui.set_width(menu_w);
                     ui.horizontal(|ui| {
+                        let av_sz = if compact { 30.0 } else { 40.0 };
                         if let Some((tex, sz)) = images.get_or_load_avatar(ui.ctx(), &target) {
                             let av = add_avatar_image(
                                 ui,
                                 &tex,
                                 sz,
-                                40.0,
-                                5.0,
+                                av_sz,
+                                if compact { 4.0 } else { 5.0 },
                                 egui::Sense::click(),
                             )
                             .on_hover_text("Click to view profile");

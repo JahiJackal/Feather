@@ -29,9 +29,10 @@ impl ChatView<'_> {
             ..
         } = &mut *self.chat_ui;
         // PMs Header (fixed single-row height; reserves buttons first so label never touches them)
+        let compact = general.is_compact_ui();
         let pm_hdr_w = ui.available_width();
         ui.allocate_ui_with_layout(
-            Vec2::new(pm_hdr_w, 22.0),
+            Vec2::new(pm_hdr_w, if compact { 18.0 } else { 22.0 }),
             egui::Layout::right_to_left(egui::Align::Center),
             |ui| {
                 ui.spacing_mut().item_spacing.x = 2.0;
@@ -165,7 +166,7 @@ impl ChatView<'_> {
 
             if !grp.collapsed {
                 ui.scope(|ui| {
-                    ui.spacing_mut().indent = 8.0;
+                    ui.spacing_mut().indent = if compact { 5.0 } else { 8.0 };
                     ui.indent(format!("pm_grp_body:{}", grp.id), |ui| {
                         for pm in &sess.private_convs {
                             let partner = pm.partner.as_deref().unwrap_or(&pm.name);

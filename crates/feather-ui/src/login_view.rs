@@ -21,11 +21,12 @@ pub(crate) fn render_login_view(
     form: &mut LoginForm,
     palette: &ThemePalette,
 ) -> bool {
+    let compact = crate::theme::is_compact(ui.ctx());
     let mut submit = false;
     let avail = ui.available_size();
-    let card_inner_w = 350.0_f32.min((avail.x - 72.0).max(240.0));
-    let estimated_card_h = 350.0_f32;
-    let top_pad = ((avail.y - estimated_card_h) * 0.44).max(28.0);
+    let card_inner_w = (if compact { 310.0_f32 } else { 350.0_f32 }).min((avail.x - 48.0).max(240.0));
+    let estimated_card_h = if compact { 270.0_f32 } else { 350.0_f32 };
+    let top_pad = ((avail.y - estimated_card_h) * 0.44).max(if compact { 14.0 } else { 28.0 });
 
     ui.vertical_centered(|ui| {
         ui.add_space(top_pad);
@@ -33,8 +34,8 @@ pub(crate) fn render_login_view(
         egui::Frame::new()
             .fill(palette.panel_bg)
             .stroke(Stroke::new(1.0_f32, palette.border))
-            .corner_radius(12.0)
-            .inner_margin(egui::Margin::same(28))
+            .corner_radius(if compact { 8.0 } else { 12.0 })
+            .inner_margin(egui::Margin::same(if compact { 14 } else { 28 }))
             .shadow(egui::epaint::Shadow {
                 offset: [0, 8],
                 blur: 24,
@@ -60,8 +61,13 @@ pub(crate) fn render_login_view(
                         );
                     });
 
-                    ui.add_space(20.0);
+                    ui.add_space(if compact { 10.0 } else { 20.0 });
 
+                    let input_margin = if compact {
+                        egui::Margin::symmetric(6, 4)
+                    } else {
+                        egui::Margin::symmetric(10, 8)
+                    };
                     // Account field
                     ui.label(
                         RichText::new("Account")
@@ -69,19 +75,19 @@ pub(crate) fn render_login_view(
                             .strong()
                             .color(palette.text_muted),
                     );
-                    ui.add_space(3.0);
+                    ui.add_space(if compact { 1.0 } else { 3.0 });
                     let acc_resp = ui.add_enabled(
                         !form.logging_in,
                         egui::TextEdit::singleline(&mut form.account)
                             .hint_text("F-List username")
-                            .margin(egui::Margin::symmetric(10, 8))
+                            .margin(input_margin)
                             .desired_width(f32::INFINITY),
                     );
                     if acc_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         submit = true;
                     }
 
-                    ui.add_space(12.0);
+                    ui.add_space(if compact { 6.0 } else { 12.0 });
 
                     // Password field
                     ui.label(
@@ -90,20 +96,20 @@ pub(crate) fn render_login_view(
                             .strong()
                             .color(palette.text_muted),
                     );
-                    ui.add_space(3.0);
+                    ui.add_space(if compact { 1.0 } else { 3.0 });
                     let pw_resp = ui.add_enabled(
                         !form.logging_in,
                         egui::TextEdit::singleline(&mut form.password)
                             .password(true)
                             .hint_text("Password")
-                            .margin(egui::Margin::symmetric(10, 8))
+                            .margin(input_margin)
                             .desired_width(f32::INFINITY),
                     );
                     if pw_resp.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
                         submit = true;
                     }
 
-                    ui.add_space(12.0);
+                    ui.add_space(if compact { 6.0 } else { 12.0 });
 
                     // Remember / Auto-login options
                     ui.horizontal(|ui| {
@@ -136,7 +142,7 @@ pub(crate) fn render_login_view(
                             });
                     }
 
-                    ui.add_space(18.0);
+                    ui.add_space(if compact { 10.0 } else { 18.0 });
 
                     // Full-width primary Sign In button
                     if form.logging_in {
@@ -156,8 +162,8 @@ pub(crate) fn render_login_view(
                         )
                         .fill(palette.accent)
                         .stroke(Stroke::new(1.0_f32, palette.accent_hover))
-                        .corner_radius(8.0)
-                        .min_size(Vec2::new(card_inner_w, 36.0));
+                        .corner_radius(if compact { 5.0 } else { 8.0 })
+                        .min_size(Vec2::new(card_inner_w, if compact { 28.0 } else { 36.0 }));
                         if ui.add(sign_in_btn).clicked() {
                             submit = true;
                         }

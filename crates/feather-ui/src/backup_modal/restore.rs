@@ -68,7 +68,10 @@ pub(super) fn render_import_tab(
         egui::Frame::new()
             .fill(palette.panel_bg)
             .stroke(Stroke::new(1.0_f32, color))
-            .inner_margin(egui::Margin::same(10))
+            .inner_margin(crate::theme::density_margin(
+                ui.ctx(),
+                egui::Margin::same(10),
+            ))
             .corner_radius(6.0)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -120,7 +123,10 @@ pub(super) fn render_import_tab(
             .fill(palette.sidebar_bg)
             .stroke(Stroke::new(1.0_f32, palette.border))
             .corner_radius(6.0)
-            .inner_margin(egui::Margin::symmetric(10, 8))
+            .inner_margin(crate::theme::density_margin(
+                ui.ctx(),
+                egui::Margin::symmetric(10, 8),
+            ))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 let summary = if let Some(m) = &insp.manifest {
@@ -169,7 +175,7 @@ pub(super) fn render_import_tab(
                 ui.checkbox(&mut opts.include_pinned, "Pinned Channels & PMs");
             }
             if insp.characters.iter().any(|c| c.has_ads) {
-                ui.checkbox(&mut opts.include_ads, "Ad Center Ads");
+                ui.checkbox(&mut opts.include_ads, "Ads and saved campaigns");
             }
             if insp.characters.iter().any(|c| c.has_eicons) {
                 ui.checkbox(&mut opts.include_eicons, "Favorite EIcons");

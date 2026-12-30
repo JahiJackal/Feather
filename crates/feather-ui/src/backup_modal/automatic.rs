@@ -18,7 +18,10 @@ pub(super) fn render_auto_backup_tab(
         .fill(palette.sidebar_bg)
         .stroke(Stroke::new(1.0_f32, palette.border))
         .corner_radius(6.0)
-        .inner_margin(egui::Margin::same(10))
+        .inner_margin(crate::theme::density_margin(
+            ui.ctx(),
+            egui::Margin::same(10),
+        ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(
@@ -101,7 +104,10 @@ pub(super) fn render_auto_backup_tab(
         .fill(palette.panel_bg)
         .stroke(Stroke::new(1.0_f32, palette.border))
         .corner_radius(6.0)
-        .inner_margin(egui::Margin::symmetric(10, 8))
+        .inner_margin(crate::theme::density_margin(
+            ui.ctx(),
+            egui::Margin::symmetric(10, 8),
+        ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
@@ -202,7 +208,10 @@ pub(super) fn render_auto_backup_tab(
                     .fill(palette.sidebar_bg)
                     .stroke(Stroke::new(1.0_f32, palette.border))
                     .corner_radius(5.0)
-                    .inner_margin(egui::Margin::symmetric(8, 5))
+                    .inner_margin(crate::theme::density_margin(
+                        ui.ctx(),
+                        egui::Margin::symmetric(8, 5),
+                    ))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.horizontal(|ui| {

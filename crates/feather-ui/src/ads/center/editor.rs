@@ -83,7 +83,7 @@ pub(super) fn render(
         &mut modals.ad_edit_content,
         general,
         palette,
-        sess,
+        Some(sess),
         images,
     );
 

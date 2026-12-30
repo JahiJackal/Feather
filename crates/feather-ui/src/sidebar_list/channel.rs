@@ -30,14 +30,19 @@ pub fn render_channel_row(
     drag: &mut SidebarDragTracker,
 ) -> ChannelRowEvent {
     let mut event = ChannelRowEvent::None;
-    let font_size = ui.style().text_styles[&egui::TextStyle::Body].size * 0.94;
-    let row_h = (font_size * 1.65 + 10.0).max(30.0).ceil();
+    let compact = crate::theme::is_compact(ui.ctx());
+    let font_size = ui.style().text_styles[&egui::TextStyle::Body].size * if compact { 0.90 } else { 0.94 };
+    let row_h = if compact {
+        (font_size * 1.30 + 4.0).max(21.0).ceil()
+    } else {
+        (font_size * 1.65 + 10.0).max(30.0).ceil()
+    };
     let total_w = ui.available_width();
     let (row_rect, row_resp) =
         ui.allocate_exact_size(Vec2::new(total_w, row_h), Sense::click_and_drag());
 
-    // Sub-rects: [26px Pin] [Flexible Name] [26px Close]
-    let btn_w = 26.0_f32;
+    // Sub-rects: [Pin] [Flexible Name] [Close]
+    let btn_w = if compact { 21.0_f32 } else { 26.0_f32 };
     let pin_rect = Rect::from_min_size(row_rect.min, Vec2::new(btn_w, row_h));
     let close_rect = Rect::from_min_size(
         egui::pos2(row_rect.max.x - btn_w, row_rect.min.y),
@@ -101,7 +106,13 @@ pub fn render_channel_row(
     } else {
         palette.text_muted
     };
-    paint_icon(painter, pin_rect.center(), 13.0, IconKind::Pin, pin_col);
+    paint_icon(
+        painter,
+        pin_rect.center(),
+        if compact { 11.0 } else { 13.0 },
+        IconKind::Pin,
+        pin_col,
+    );
 
     // Right Close button
     if close_resp.hovered() && !drag.is_dragging() {
@@ -123,7 +134,7 @@ pub fn render_channel_row(
     paint_icon(
         painter,
         close_rect.center(),
-        12.0,
+        if compact { 10.5 } else { 12.0 },
         IconKind::Close,
         close_col,
     );
@@ -210,6 +221,6 @@ pub fn render_channel_row(
         }
     });
 
-    ui.add_space(3.0);
+    ui.add_space(if compact { 1.0 } else { 3.0 });
     event
 }

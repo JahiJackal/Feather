@@ -105,6 +105,26 @@ pub enum ChatLayoutMode {
     Modern,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum UiDensity {
+    #[default]
+    Basic,
+    Compact,
+}
+
+impl UiDensity {
+    pub fn is_compact(self) -> bool {
+        matches!(self, Self::Compact)
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Basic => "Basic",
+            Self::Compact => "Compact",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum MediaEmbedPolicy {
     /// Embed media automatically in DMs with friends and bookmarks (default).
@@ -375,6 +395,7 @@ pub struct GeneralSettings {
     pub active_custom_theme: Option<usize>,
     pub emoji_style: EmojiStyle,
     pub colorblind_mode: ColorblindMode,
+    pub ui_density: UiDensity,
     pub layout_mode: ChatLayoutMode,
     pub message_grouping: bool,
     pub show_user_message_dividers: bool,
@@ -389,6 +410,7 @@ pub struct GeneralSettings {
     pub use_12_hour_time: bool,
     pub show_seconds: bool,
     pub enter_send: bool,
+    pub show_send_button: bool,
     pub save_drafts: bool,
     pub play_sound: bool,
     pub sound_volume: f32,
@@ -410,6 +432,7 @@ pub struct GeneralSettings {
     /// Mark PM sidebar cards whose latest chat line came from the partner.
     pub mark_awaiting_reply: bool,
     pub compact_friends_list: bool,
+    pub compact_friends_as_names: bool,
     pub compact_chat_line_breaks: bool,
     pub idle_timer_minutes: u32,
     pub font_size: f32,
@@ -465,6 +488,7 @@ impl Default for GeneralSettings {
             active_custom_theme: None,
             emoji_style: EmojiStyle::default(),
             colorblind_mode: ColorblindMode::None,
+            ui_density: UiDensity::Basic,
             layout_mode: ChatLayoutMode::Modern,
             message_grouping: true,
             show_user_message_dividers: false,
@@ -477,6 +501,7 @@ impl Default for GeneralSettings {
             use_12_hour_time: false,
             show_seconds: false,
             enter_send: true,
+            show_send_button: false,
             save_drafts: true,
             play_sound: true,
             sound_volume: 0.7,
@@ -497,6 +522,7 @@ impl Default for GeneralSettings {
             use_status_symbols: false,
             mark_awaiting_reply: false,
             compact_friends_list: false,
+            compact_friends_as_names: false,
             compact_chat_line_breaks: false,
             idle_timer_minutes: 0,
             font_size: 14.0,
@@ -545,6 +571,39 @@ pub struct AdEntry {
     pub content: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedAdCampaign {
+    pub id: String,
+    pub name: String,
+    /// When true, rotate only through `ad_ids` (enabled, non-empty ads).
+    /// When false, rotate through enabled ads matching `tags` (or all enabled ads when empty).
+    pub use_specific_ads: bool,
+    pub tags: Vec<String>,
+    pub ad_ids: Vec<String>,
+    /// Target channel IDs (e.g. `"Frontpage"`, `"ADH-..."`).
+    pub channels: Vec<String>,
+    pub random_order: bool,
+    pub timeout_mins: u64,
+    pub interval_mins: u64,
+}
+
+impl Default for SavedAdCampaign {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            use_specific_ads: false,
+            tags: Vec::new(),
+            ad_ids: Vec::new(),
+            channels: Vec::new(),
+            random_order: false,
+            timeout_mins: 180,
+            interval_mins: 10,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct ChannelAdSettings {
@@ -554,6 +613,22 @@ pub struct ChannelAdSettings {
 }
 
 impl GeneralSettings {
+    pub fn is_compact_ui(&self) -> bool {
+        self.ui_density.is_compact()
+    }
+
+    pub fn effective_compact_friends_list(&self) -> bool {
+        self.compact_friends_list || self.ui_density.is_compact()
+    }
+
+    pub fn effective_compact_friends_as_names(&self) -> bool {
+        self.effective_compact_friends_list() && self.compact_friends_as_names
+    }
+
+    pub fn effective_compact_chat_line_breaks(&self) -> bool {
+        self.compact_chat_line_breaks || self.ui_density.is_compact()
+    }
+
     pub fn is_vanished(&self, name: &str) -> bool {
         self.vanished_users
             .iter()
@@ -754,6 +829,8 @@ pub struct CharacterSettings {
     pub recent_channels: Vec<(String, String)>,
     pub hidden_users: Vec<String>,
     pub ads: Vec<AdEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ad_campaigns: Vec<SavedAdCampaign>,
     pub status_history: Vec<String>,
     pub status_pins: Vec<String>,
     pub favorite_eicons: Vec<String>,
@@ -960,5 +1037,66 @@ mod tests {
         assert!(!loaded.site_notifications_should_shine("AliceAcct", 5));
         assert!(!loaded.site_notes_should_shine("AliceAcct", 2));
         assert!(loaded.site_notifications_should_shine("AliceAcct", 6));
+    }
+
+    #[test]
+    fn test_show_send_button_defaults_hidden_and_roundtrips() {
+        assert!(!GeneralSettings::default().show_send_button);
+
+        // Older settings files without `show_send_button` stay hidden by default.
+        let legacy: GeneralSettings = serde_json::from_str(r#"{"enter_send":false}"#).unwrap();
+        assert!(!legacy.enter_send);
+        assert!(!legacy.show_send_button);
+
+        let mut enabled = GeneralSettings::default();
+        enabled.show_send_button = true;
+        let json = serde_json::to_string(&enabled).unwrap();
+        let loaded: GeneralSettings = serde_json::from_str(&json).unwrap();
+        assert!(loaded.show_send_button);
+    }
+
+    #[test]
+    fn test_ui_density_defaults_basic_and_roundtrips() {
+        let def = GeneralSettings::default();
+        assert_eq!(def.ui_density, UiDensity::Basic);
+        assert!(!def.is_compact_ui());
+        assert!(!def.effective_compact_friends_list());
+        assert!(!def.effective_compact_friends_as_names());
+        assert!(!def.effective_compact_chat_line_breaks());
+
+        // Older settings files without `ui_density` or `compact_friends_as_names` default cleanly.
+        let legacy: GeneralSettings = serde_json::from_str(
+            r#"{"compact_chat_line_breaks":true,"compact_friends_list":true}"#,
+        )
+        .unwrap();
+        assert_eq!(legacy.ui_density, UiDensity::Basic);
+        assert!(!legacy.is_compact_ui());
+        assert!(legacy.effective_compact_chat_line_breaks());
+        assert!(legacy.effective_compact_friends_list());
+        assert!(!legacy.effective_compact_friends_as_names());
+
+        // Secondary toggle only hides Character Friend cards when compact friends list is active.
+        let mut names_only_pref = GeneralSettings::default();
+        names_only_pref.compact_friends_as_names = true;
+        assert!(!names_only_pref.effective_compact_friends_as_names());
+        names_only_pref.compact_friends_list = true;
+        assert!(names_only_pref.effective_compact_friends_as_names());
+
+        // Compact density enables compact friends & compact chat line breaks automatically,
+        // while keeping Character Friend cards on unless `compact_friends_as_names` is enabled.
+        let mut compact = GeneralSettings::default();
+        compact.ui_density = UiDensity::Compact;
+        assert!(compact.is_compact_ui());
+        assert!(compact.effective_compact_friends_list());
+        assert!(!compact.effective_compact_friends_as_names());
+        assert!(compact.effective_compact_chat_line_breaks());
+
+        compact.compact_friends_as_names = true;
+        assert!(compact.effective_compact_friends_as_names());
+
+        let json = serde_json::to_string(&compact).unwrap();
+        let loaded: GeneralSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(loaded.ui_density, UiDensity::Compact);
+        assert!(loaded.compact_friends_as_names);
     }
 }

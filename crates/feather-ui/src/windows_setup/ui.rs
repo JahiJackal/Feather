@@ -44,7 +44,11 @@ impl Setup {
     pub fn begin(self, ctx: &Context) -> Box<dyn eframe::App> {
         let _ = crate::fonts::apply_fonts(ctx, None);
         let general = fchat_storage::GeneralSettings::default();
-        ThemePalette::for_theme(general.theme).apply_to_egui(ctx, general.font_size);
+        ThemePalette::for_theme(general.theme).apply_to_egui_with_density(
+            ctx,
+            general.font_size,
+            general.ui_density,
+        );
         Box::new(self)
     }
 

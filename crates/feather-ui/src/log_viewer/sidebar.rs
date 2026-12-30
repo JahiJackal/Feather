@@ -34,7 +34,8 @@ pub fn show_sidebar(
         egui::StrokeKind::Inside,
     );
 
-    let inner_rect = outer_rect.shrink(8.0);
+    let compact = general.is_compact_ui();
+    let inner_rect = outer_rect.shrink(if compact { 4.0 } else { 8.0 });
     let inner_w = inner_rect.width().max(120.0);
     let inner_h = inner_rect.height().max(120.0);
 
@@ -50,7 +51,7 @@ pub fn show_sidebar(
 
     // 1. Focused Character Header / Searchable Switcher
     show_character_card(ui, state, general, palette, images, inner_w);
-    ui.add_space(8.0);
+    ui.add_space(if compact { 4.0 } else { 8.0 });
 
     // 2. Conversation Filter Input (unified box with inline clear `✕`)
     let input_h = search_input_height(ui);
@@ -62,14 +63,14 @@ pub fn show_sidebar(
         "Filter conversations...",
         palette,
     );
-    ui.add_space(6.0);
+    ui.add_space(if compact { 3.0 } else { 6.0 });
 
     // 3. Kind Filter Pills (All / DMs / Channels)
     show_kind_filter_pills(ui, state, palette, inner_w);
-    ui.add_space(6.0);
+    ui.add_space(if compact { 3.0 } else { 6.0 });
 
     // 4. Scrollable Conversation List (bounded strictly inside `inner_h` above footer)
-    let footer_h = 38.0_f32;
+    let footer_h = if compact { 30.0_f32 } else { 38.0_f32 };
     let used_h = (ui.cursor().min.y - inner_rect.top()).max(0.0);
     let list_h = (inner_h - used_h - footer_h).max(60.0);
     show_conversation_list(ui, state, general, palette, images, inner_w, list_h);
@@ -187,8 +188,9 @@ fn show_conversation_list(
     sidebar_inner_w: f32,
     list_h: f32,
 ) {
+    let compact = general.is_compact_ui();
     state.refresh_conversation_filter();
-    let row_h = 28.0;
+    let row_h = if compact { 22.0 } else { 28.0 };
     let shown = state.conversation_matches.len();
     let mut picked_conv: Option<String> = None;
 

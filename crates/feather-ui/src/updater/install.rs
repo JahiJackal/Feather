@@ -35,7 +35,6 @@ pub fn save_update_receipt(data_dir: &Path, receipt: &UpdateReceipt) {
     }
 }
 
-#[cfg(any(debug_assertions, feature = "dev-tools"))]
 pub fn load_update_receipt(data_dir: &Path) -> Option<UpdateReceipt> {
     let text = fs::read_to_string(update_receipt_path(data_dir)).ok()?;
     serde_json::from_str(&text).ok()

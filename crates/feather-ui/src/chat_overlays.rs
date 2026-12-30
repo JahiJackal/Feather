@@ -160,15 +160,20 @@ pub fn render_date_divider(
     today: NaiveDate,
     palette: &ThemePalette,
 ) {
+    let compact = crate::theme::is_compact(ui.ctx());
     let label = format_date_divider_label(date, today);
     let avail_w = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(avail_w, 26.0), Sense::empty());
+    let (rect, _) = ui.allocate_exact_size(
+        Vec2::new(avail_w, if compact { 18.0 } else { 26.0 }),
+        Sense::empty(),
+    );
     let painter = ui.painter();
 
-    let font = egui::FontId::proportional(11.5);
+    let font = egui::FontId::proportional(if compact { 10.5 } else { 11.5 });
     let galley = painter.layout_no_wrap(label, font, palette.text_muted);
-    let pill_w = galley.size().x + 20.0;
-    let pill_h = (galley.size().y + 6.0).max(20.0);
+    let pill_w = galley.size().x + if compact { 12.0 } else { 20.0 };
+    let pill_h = (galley.size().y + if compact { 3.0 } else { 6.0 })
+        .max(if compact { 15.0 } else { 20.0 });
     let pill_rect = Rect::from_center_size(rect.center(), Vec2::new(pill_w, pill_h));
 
     let line_y = rect.center().y;

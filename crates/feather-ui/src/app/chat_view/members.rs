@@ -5,7 +5,7 @@ use crate::app::MemberSortMode;
 use crate::modals::ModalAction;
 use crate::user_list::{
     render_all_friends_tab, render_featured_friend_card, render_online_friends_tab,
-    render_user_list_row,
+    render_user_list_row, render_user_list_section_header,
 };
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
 use fchat_core::ConversationKind;
@@ -42,14 +42,15 @@ impl ChatView<'_> {
             };
         }
 
+        let compact_ui = general.is_compact_ui();
         egui::SidePanel::right("feather_right_sidebar")
             .resizable(true)
-            .default_width(240.0)
-            .width_range(190.0..=380.0)
+            .default_width(if compact_ui { 210.0 } else { 240.0 })
+            .width_range(if compact_ui { 165.0..=380.0 } else { 190.0..=380.0 })
             .frame(
                 egui::Frame::new()
                     .fill(palette.sidebar_bg)
-                    .inner_margin(egui::Margin::same(8))
+                    .inner_margin(egui::Margin::same(if compact_ui { 4 } else { 8 }))
                     .stroke(Stroke::new(1.0_f32, palette.border)),
             )
             .show(ctx, |ui| {
@@ -71,20 +72,22 @@ impl ChatView<'_> {
                     // Sleek full-width 2-segment tab bar matching the left sidebar's modern style
                     egui::Frame::new()
                         .fill(palette.body_bg)
-                        .corner_radius(6.0)
-                        .inner_margin(egui::Margin::same(3))
+                        .corner_radius(if compact_ui { 4.0 } else { 6.0 })
+                        .inner_margin(egui::Margin::same(if compact_ui { 2 } else { 3 }))
                         .stroke(Stroke::new(1.0_f32, palette.border))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                ui.spacing_mut().item_spacing.x = 3.0;
-                                let half_w = ((ui.available_width() - 3.0) * 0.5).max(60.0);
+                                let seg_gap = if compact_ui { 2.0 } else { 3.0 };
+                                ui.spacing_mut().item_spacing.x = seg_gap;
+                                let half_w = ((ui.available_width() - seg_gap) * 0.5).max(60.0);
+                                let seg_h = if compact_ui { 20.0 } else { 26.0 };
                                 for (idx, lbl) in
                                     [(0usize, "Friends".to_string()), (1usize, tab1_label)]
                                 {
                                     let active = *right_tab == idx;
                                     let (rect, resp) = ui.allocate_exact_size(
-                                        Vec2::new(half_w, 26.0),
+                                        Vec2::new(half_w, seg_h),
                                         Sense::click(),
                                     );
                                     let fill = if active {
@@ -135,7 +138,7 @@ impl ChatView<'_> {
                                 }
                             });
                         });
-                    ui.add_space(6.0);
+                    ui.add_space(if compact_ui { 3.0 } else { 6.0 });
 
                     if *right_tab == 0 {
                         // Online Friends & Bookmarks
@@ -223,7 +226,7 @@ impl ChatView<'_> {
                                     show_member_filter_panel,
                                     palette,
                                 );
-                                ui.add_space(6.0);
+                                ui.add_space(if compact_ui { 3.0 } else { 6.0 });
 
                                 if names.len() != total {
                                     ui.label(
@@ -252,25 +255,25 @@ impl ChatView<'_> {
                                     .max_height(list_h)
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {
-                                        let compact = general.compact_friends_list;
+                                        let compact = general.effective_compact_friends_list();
+                                        let friends_as_names =
+                                            general.effective_compact_friends_as_names();
                                         if compact {
                                             ui.spacing_mut().item_spacing.y = 0.0;
                                         }
                                         if !char_friend_names.is_empty() {
-                                            ui.label(
-                                                RichText::new(format!(
-                                                    "CHARACTER FRIENDS ({})",
-                                                    char_friend_names.len()
-                                                ))
-                                                .small()
-                                                .strong()
-                                                .color(palette.text_muted),
+                                            render_user_list_section_header(
+                                                ui,
+                                                "CHARACTER FRIENDS",
+                                                char_friend_names.len(),
+                                                general,
+                                                palette,
                                             );
-                                            ui.add_space(if compact { 1.0 } else { 3.0 });
+                                            ui.add_space(if compact { 2.0 } else { 4.0 });
                                             for name in &char_friend_names {
                                                 let rank = chan.member_rank(name);
                                                 if let Some(c) = chars.get(&name.to_lowercase()) {
-                                                    let resp = if compact {
+                                                    let resp = if friends_as_names {
                                                         render_user_list_row(
                                                             ui,
                                                             c,
@@ -289,7 +292,13 @@ impl ChatView<'_> {
                                                             palette,
                                                             images,
                                                         );
-                                                        ui.add_space(3.0);
+                                                        ui.add_space(if compact_ui {
+                                                            1.5
+                                                        } else if compact {
+                                                            2.0
+                                                        } else {
+                                                            3.0
+                                                        });
                                                         r
                                                     };
                                                     if resp.clicked() {
@@ -301,17 +310,15 @@ impl ChatView<'_> {
                                                 }
                                             }
                                             if !other_member_names.is_empty() {
-                                                ui.add_space(4.0);
-                                                ui.label(
-                                                    RichText::new(format!(
-                                                        "MEMBERS ({})",
-                                                        other_member_names.len()
-                                                    ))
-                                                    .small()
-                                                    .strong()
-                                                    .color(palette.text_muted),
+                                                ui.add_space(if compact_ui { 3.0 } else { 5.0 });
+                                                render_user_list_section_header(
+                                                    ui,
+                                                    "MEMBERS",
+                                                    other_member_names.len(),
+                                                    general,
+                                                    palette,
                                                 );
-                                                ui.add_space(if compact { 1.0 } else { 2.0 });
+                                                ui.add_space(if compact { 2.0 } else { 3.0 });
                                             }
                                         }
                                         for name in &other_member_names {

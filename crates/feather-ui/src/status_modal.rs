@@ -135,7 +135,7 @@ pub fn show_status_switcher(
             let show_preview = modals.status_toolbar.preview;
 
             let te_resp = crate::bbcode::editor::Input::Status.show(
-                ui, st_edit_id, &mut modals.status_msg_draft, general, palette, sess, images,
+                ui, st_edit_id, &mut modals.status_msg_draft, general, palette, Some(sess), images,
             );
             let byte_len = modals.status_msg_draft.len();
             let over_limit = byte_len > 255;
@@ -170,8 +170,11 @@ pub fn show_status_switcher(
                 egui::Frame::new()
                     .fill(palette.sidebar_bg)
                     .stroke(Stroke::new(1.0_f32, palette.border))
-                    .corner_radius(6.0)
-                    .inner_margin(egui::Margin::symmetric(10, 6))
+                    .corner_radius(if general.is_compact_ui() { 4.0 } else { 6.0 })
+                    .inner_margin(crate::theme::density_margin(
+                        ui.ctx(),
+                        egui::Margin::symmetric(10, 6),
+                    ))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         ui.label(
@@ -446,7 +449,10 @@ fn render_status_history_card(
             },
         ))
         .corner_radius(6.0)
-        .inner_margin(egui::Margin::symmetric(10, 7))
+        .inner_margin(crate::theme::density_margin(
+            ui.ctx(),
+            egui::Margin::symmetric(10, 7),
+        ))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal_top(|ui| {

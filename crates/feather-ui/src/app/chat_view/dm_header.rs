@@ -22,16 +22,19 @@ impl ChatView<'_> {
         let ChatUi {
             revealed_spoilers, ..
         } = &mut *self.chat_ui;
+        let compact = general.is_compact_ui();
         if let Some(partner) = &sess.active_conversation().partner.clone() {
             if general.show_avatars {
+                let av_sz = if compact { 32.0 } else { 44.0 };
+                let av_rad = if compact { 4.0 } else { 5.0 };
                 let av = if let Some((tex, sz)) = images.get_or_load_avatar(ui.ctx(), partner) {
-                    add_avatar_image(ui, &tex, sz, 44.0, 5.0, Sense::click())
+                    add_avatar_image(ui, &tex, sz, av_sz, av_rad, Sense::click())
                 } else {
-                    // Reserve exact 44x44 slot while loading from disk/network so header height
+                    // Reserve exact slot while loading from disk/network so header height
                     // and status wrap width never jump 1-2 frames after opening the DM.
                     let (rect, resp) =
-                        ui.allocate_exact_size(egui::Vec2::splat(44.0), Sense::click());
-                    ui.painter().rect_filled(rect, 5.0, palette.sidebar_bg);
+                        ui.allocate_exact_size(egui::Vec2::splat(av_sz), Sense::click());
+                    ui.painter().rect_filled(rect, av_rad, palette.sidebar_bg);
                     resp
                 };
                 check_character_hover(ui, &av, partner);
@@ -70,7 +73,11 @@ impl ChatView<'_> {
                             general.show_custom_name_colors,
                         )
                     };
-                    let heading_sz = (general.font_size + 4.0).max(17.0);
+                    let heading_sz = if compact {
+                        (general.font_size + 2.0).max(15.0)
+                    } else {
+                        (general.font_size + 4.0).max(17.0)
+                    };
                     let name_resp = crate::emoji::render::add_character_name_with_emojis(
                         ui,
                         "",

@@ -22,18 +22,32 @@ impl Renderer<'_, '_> {
                 );
             }
             Container::Quote | Container::Indent => {
+                let compact = crate::theme::is_compact(ui.ctx());
                 let frame = if matches!(kind, Container::Quote) {
                     egui::Frame::new()
                         .fill(self.ctx.palette.panel_bg)
                         .stroke(Stroke::new(1.0_f32, self.ctx.palette.border))
-                        .inner_margin(egui::Margin::symmetric(10, 6))
-                        .corner_radius(5.)
+                        .inner_margin(if compact {
+                            egui::Margin::symmetric(6, 2)
+                        } else {
+                            egui::Margin::symmetric(10, 6)
+                        })
+                        .corner_radius(if compact { 4. } else { 5. })
                 } else {
-                    egui::Frame::new().inner_margin(egui::Margin {
-                        left: 24,
-                        right: 0,
-                        top: 2,
-                        bottom: 2,
+                    egui::Frame::new().inner_margin(if compact {
+                        egui::Margin {
+                            left: 14,
+                            right: 0,
+                            top: 0,
+                            bottom: 0,
+                        }
+                    } else {
+                        egui::Margin {
+                            left: 24,
+                            right: 0,
+                            top: 2,
+                            bottom: 2,
+                        }
                     })
                 };
                 frame.show(ui, |ui| {
@@ -45,11 +59,16 @@ impl Renderer<'_, '_> {
             }
             Container::Collapse { title, id } => self.collapse(ui, title, body, style, *id),
             Container::Spoiler { id } => {
+                let compact = crate::theme::is_compact(ui.ctx());
                 let sid = format!("{}:sp:{}", self.ctx.scope_id, id);
                 if self.ctx.revealed_spoilers.contains(&sid) {
                     egui::Frame::new()
                         .fill(self.ctx.palette.panel_bg)
-                        .inner_margin(egui::Margin::symmetric(4, 1))
+                        .inner_margin(if compact {
+                            egui::Margin::symmetric(3, 0)
+                        } else {
+                            egui::Margin::symmetric(4, 1)
+                        })
                         .corner_radius(3.)
                         .show(ui, |ui| {
                             self.lines(ui, body, align, None);
@@ -92,14 +111,19 @@ impl Renderer<'_, '_> {
         } else {
             Stroke::new(1.0_f32, self.ctx.palette.border)
         };
+        let compact = crate::theme::is_compact(ui.ctx());
+        let corner_r = if compact { 4u8 } else { 7u8 };
+        let hdr_h = if compact { 22.0 } else { 30.0 };
+        let body_pad_x = if compact { 7i8 } else { 12i8 };
+        let body_pad_y = if compact { 4i8 } else { 8i8 };
         let card_w = (ui.available_width() - 2.0 * card_stroke.width).max(1.0);
         egui::Frame::new()
             .fill(self.ctx.palette.panel_bg)
             .stroke(card_stroke)
-            .corner_radius(7.0)
+            .corner_radius(corner_r as f32)
             .inner_margin(egui::Margin::same(0))
             .outer_margin(egui::Margin {
-                bottom: 3,
+                bottom: if compact { 1 } else { 3 },
                 ..Default::default()
             })
             .show(ui, |ui| {
@@ -108,7 +132,7 @@ impl Renderer<'_, '_> {
                     ui.spacing_mut().item_spacing.y = 0.0;
                     // Clickable card header strip
                     let (hdr_rect, hdr_resp) =
-                        ui.allocate_exact_size(Vec2::new(card_w, 30.0), Sense::click());
+                        ui.allocate_exact_size(Vec2::new(card_w, hdr_h), Sense::click());
                     let hdr_fill = if hdr_resp.hovered() {
                         self.ctx.palette.panel_bg
                     } else {
@@ -116,13 +140,13 @@ impl Renderer<'_, '_> {
                     };
                     let corner = if is_open {
                         egui::CornerRadius {
-                            nw: 7,
-                            ne: 7,
+                            nw: corner_r,
+                            ne: corner_r,
                             sw: 0,
                             se: 0,
                         }
                     } else {
-                        egui::CornerRadius::same(7)
+                        egui::CornerRadius::same(corner_r)
                     };
                     ui.painter().rect_filled(hdr_rect, corner, hdr_fill);
 
@@ -185,9 +209,9 @@ impl Renderer<'_, '_> {
                             Stroke::new(1.0_f32, self.ctx.palette.border),
                         );
                         egui::Frame::NONE
-                            .inner_margin(egui::Margin::symmetric(12, 8))
+                            .inner_margin(egui::Margin::symmetric(body_pad_x, body_pad_y))
                             .show(ui, |ui| {
-                                ui.set_width((card_w - 24.0).max(1.0));
+                                ui.set_width((card_w - (body_pad_x as f32) * 2.0).max(1.0));
                                 self.lines(ui, body, style.halign, None);
                             });
                     }

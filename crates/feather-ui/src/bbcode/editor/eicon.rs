@@ -4,6 +4,7 @@ use fchat_core::ChatSession;
 
 pub const STATUS_INPUT_ID: &str = "status_switcher_bbcode_input";
 pub const AD_INPUT_ID: &str = "ad_center_bbcode_input";
+pub const BBCODE_EDITOR_INPUT_ID: &str = "bbcode_editor_input";
 
 pub fn chat_id(modals: &ModalStates, key: &str) -> Id {
     modals.widget_id(("chat_input", key))
@@ -65,6 +66,9 @@ fn edit_draft(
         ),
         Some(ActiveModal::AdCenter) => {
             edit(modals.widget_id(AD_INPUT_ID), &mut modals.ad_edit_content)
+        }
+        Some(ActiveModal::BbcodeEditor) => {
+            edit(Id::new(BBCODE_EDITOR_INPUT_ID), &mut modals.bbcode_editor.draft)
         }
         None => {
             if let Some(sess) = session {
@@ -141,7 +145,11 @@ mod tests {
     fn picks_stay_in_the_opening_editor() {
         let ctx = Context::default();
         let mut modals = ModalStates::default();
-        for editor in [ActiveModal::AdCenter, ActiveModal::StatusSwitcher] {
+        for editor in [
+            ActiveModal::AdCenter,
+            ActiveModal::StatusSwitcher,
+            ActiveModal::BbcodeEditor,
+        ] {
             modals.active = editor;
             open(&mut modals);
             assert_eq!(modals.return_to_modal, Some(editor));
@@ -151,5 +159,6 @@ mod tests {
         let expected = "[eicon]cat[/eicon][eicon]dog[/eicon]";
         assert_eq!(modals.ad_edit_content, expected);
         assert_eq!(modals.status_msg_draft, expected);
+        assert_eq!(modals.bbcode_editor.draft, expected);
     }
 }

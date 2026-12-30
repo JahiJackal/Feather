@@ -8,6 +8,10 @@ pub enum Input {
     Ad {
         preview: bool,
     },
+    Standard {
+        size: Vec2,
+        hint: &'static str,
+    },
     Chat {
         size: Vec2,
         console: bool,
@@ -23,7 +27,7 @@ impl Input {
         draft: &mut String,
         general: &mut Preferences,
         palette: &ThemePalette,
-        session: &fchat_core::ChatSession,
+        session: Option<&fchat_core::ChatSession>,
         images: &mut crate::media::ImageCache,
     ) -> Response {
         let (mut output, _) = self.show_with_paste(ui, id, draft, general, palette, images);
@@ -46,12 +50,13 @@ impl Input {
         images: &mut crate::media::ImageCache,
     ) -> (egui::text_edit::TextEditOutput, bool) {
         let mode = view::mode(ui.ctx());
-        let parser =
-            fchat_bbcode::BBCodeParser::chat().with_disallowed(general.disallowed_tags.clone());
+        let parser = match self {
+            Self::Standard { .. } => fchat_bbcode::BBCodeParser::standard(),
+            _ => fchat_bbcode::BBCodeParser::chat()
+                .with_disallowed(general.disallowed_tags.clone()),
+        };
         let rich = mode == view::Mode::Wysiwyg;
-        if rich {
-            ui.data_mut(|d| d.insert_temp(id.with("bbcode_parser"), parser.clone()));
-        }
+        ui.data_mut(|d| d.insert_temp(id.with("bbcode_parser"), parser.clone()));
         let before = TextEdit::load_state(ui.ctx(), id).and_then(|s| s.cursor.char_range());
         let caret = before
             .filter(|r| r.primary.index == r.secondary.index && ui.memory(|m| m.has_focus(id)))
@@ -97,6 +102,11 @@ impl Input {
                 .desired_rows(if preview { 9 } else { 16 })
                 .desired_width(f32::INFINITY)
                 .hint_text("Write your RP ad here (BBCode supported, Ctrl+Enter to save)..."),
+            Self::Standard { size, hint } => edit
+                .frame(false)
+                .desired_width(size.x)
+                .min_size(size)
+                .hint_text(hint),
             Self::Chat {
                 size,
                 console,
@@ -141,6 +151,8 @@ impl Input {
         }
         if rich {
             editing::snap(&mut output, before, draft, &parser);
+        }
+        if mode != view::Mode::Bare {
             view::paint_tiles(
                 ui,
                 &output,

@@ -2,7 +2,7 @@ use crate::fonts::font_label_for_path;
 use crate::modals::{ModalAction, ModalStates};
 use crate::theme::ThemePalette;
 use egui::{RichText, ScrollArea, Vec2};
-use fchat_storage::{ChatLayoutMode, ColorblindMode, EmojiStyle, GeneralSettings};
+use fchat_storage::{ChatLayoutMode, ColorblindMode, EmojiStyle, GeneralSettings, UiDensity};
 
 pub(super) fn render(
     ui: &mut egui::Ui,
@@ -11,6 +11,17 @@ pub(super) fn render(
     palette: &ThemePalette,
     actions: &mut Vec<ModalAction>,
 ) {
+    let compact = general.is_compact_ui();
+    ui.horizontal(|ui| {
+        ui.label("UI Density:");
+        ui.selectable_value(&mut general.ui_density, UiDensity::Basic, "Basic");
+        ui.selectable_value(&mut general.ui_density, UiDensity::Compact, "Compact");
+    });
+    ui.label(
+        RichText::new("Compact tightens line breaks and trims padding across the entire app.")
+            .small()
+            .color(palette.text_muted),
+    );
     ui.horizontal(|ui| {
         ui.label("Emoji Style:");
         egui::ComboBox::from_id_salt("set_emoji_style_cb")
@@ -55,7 +66,7 @@ pub(super) fn render(
         ui.label("Font Size:");
         ui.add(egui::Slider::new(&mut general.font_size, 11.0..=20.0));
     });
-    ui.add_space(4.0);
+    ui.add_space(if compact { 2.0 } else { 4.0 });
     ui.horizontal_wrapped(|ui| {
         ui.label("UI Font:");
         ui.label(
@@ -84,13 +95,13 @@ pub(super) fn render(
     let fq = modals.font_search.to_lowercase();
     egui::Frame::new()
         .fill(palette.sidebar_bg)
-        .inner_margin(egui::Margin::same(6))
-        .corner_radius(6.0)
+        .inner_margin(egui::Margin::same(if compact { 3 } else { 6 }))
+        .corner_radius(if compact { 4.0 } else { 6.0 })
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
             ScrollArea::vertical()
                 .id_salt("font_picker_scroll")
-                .max_height(130.0)
+                .max_height(if compact { 104.0 } else { 130.0 })
                 .show(ui, |ui| {
                     let is_default = general.custom_font_path.is_none();
                     if fq.is_empty() || "roboto regular built-in default".contains(&fq) {
@@ -163,14 +174,48 @@ pub(super) fn render(
         &mut general.show_gender_markers,
         "Show gender symbols next to names",
     );
-    ui.checkbox(
-        &mut general.compact_friends_list,
-        "Compact friends & member list (show character friends as names with tighter spacing)",
-    );
-    ui.checkbox(
-        &mut general.compact_chat_line_breaks,
-        "Compact chat line break spacing (tighter spacing between lines and messages)",
-    );
+    if compact {
+        let mut included = true;
+        ui.add_enabled(
+            false,
+            egui::Checkbox::new(
+                &mut included,
+                "Compact friends & member list (included in Compact mode)",
+            ),
+        );
+        ui.horizontal(|ui| {
+            ui.add_space(12.0);
+            ui.checkbox(
+                &mut general.compact_friends_as_names,
+                "Show character friends as plain names instead of cards",
+            );
+        });
+        ui.add_enabled(
+            false,
+            egui::Checkbox::new(
+                &mut included,
+                "Compact chat line break spacing (included in Compact mode)",
+            ),
+        );
+    } else {
+        ui.checkbox(
+            &mut general.compact_friends_list,
+            "Compact friends & member list (tighter spacing)",
+        );
+        if general.compact_friends_list {
+            ui.horizontal(|ui| {
+                ui.add_space(18.0);
+                ui.checkbox(
+                    &mut general.compact_friends_as_names,
+                    "Show character friends as plain names instead of cards",
+                );
+            });
+        }
+        ui.checkbox(
+            &mut general.compact_chat_line_breaks,
+            "Compact chat line break spacing (tighter spacing between lines and messages)",
+        );
+    }
     ui.checkbox(
         &mut general.use_status_symbols,
         "Use status symbols instead of colored dots",

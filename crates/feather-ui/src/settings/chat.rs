@@ -15,7 +15,14 @@ pub(crate) fn render_chat_bbcode_tab(
         "Press Enter to send (Shift+Enter for newline)",
     )
     .on_hover_text(
-        "When off, Enter inserts a newline and Shift+Enter, Ctrl+Enter, or the Send button sends the message.",
+        "When off, Enter inserts a newline and Shift+Enter or Ctrl+Enter sends the message.",
+    );
+    ui.checkbox(
+        &mut general.show_send_button,
+        "Show Send button in chat composer",
+    )
+    .on_hover_text(
+        "Display a clickable Send button in the chat toolbar for sending messages with the mouse.",
     );
     ui.checkbox(
         &mut general.save_drafts,
@@ -37,7 +44,10 @@ pub(crate) fn render_chat_bbcode_tab(
             .fill(palette.sidebar_bg)
             .stroke(egui::Stroke::new(1.0_f32, palette.border))
             .corner_radius(6.0)
-            .inner_margin(egui::Margin::symmetric(10, 8))
+            .inner_margin(crate::theme::density_margin(
+                ui.ctx(),
+                egui::Margin::symmetric(10, 8),
+            ))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(

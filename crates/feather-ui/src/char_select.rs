@@ -35,12 +35,15 @@ pub fn render_character_select(
 ) -> CharSelectAction {
     let mut action = CharSelectAction::None;
 
+    let compact = general.is_compact_ui();
+    let pad = if compact { 10i8 } else { 18i8 };
+    let pad_both = (pad as f32) * 2.0;
     let avail = ui.available_size();
     // Centered ~75% width card (~12.5% breathing room on each side), clamping gracefully on small windows
-    let outer_w = (avail.x * 0.75).clamp(440.0, (avail.x - 32.0).max(300.0));
-    let outer_h = (avail.y - 44.0).clamp(280.0, 760.0);
+    let outer_w = (avail.x * if compact { 0.82 } else { 0.75 }).clamp(440.0, (avail.x - 24.0).max(300.0));
+    let outer_h = (avail.y - if compact { 24.0 } else { 44.0 }).clamp(280.0, 760.0);
     let side_pad = ((avail.x - outer_w) * 0.5).max(0.0);
-    let top_pad = ((avail.y - outer_h) * 0.5).max(12.0);
+    let top_pad = ((avail.y - outer_h) * 0.5).max(if compact { 6.0 } else { 12.0 });
 
     ui.add_space(top_pad);
     ui.horizontal(|ui| {
@@ -52,11 +55,11 @@ pub fn render_character_select(
                 egui::Frame::new()
                     .fill(palette.panel_bg)
                     .stroke(Stroke::new(1.0_f32, palette.border))
-                    .corner_radius(CornerRadius::same(12))
-                    .inner_margin(egui::Margin::same(18))
+                    .corner_radius(CornerRadius::same(if compact { 8 } else { 12 }))
+                    .inner_margin(egui::Margin::same(pad))
                     .show(ui, |ui| {
-                        let inner_w = (outer_w - 36.0).max(260.0);
-                        let inner_h = (outer_h - 36.0).max(220.0);
+                        let inner_w = (outer_w - pad_both).max(260.0);
+                        let inner_h = (outer_h - pad_both).max(220.0);
                         ui.set_width(inner_w);
                         ui.set_min_height(inner_h);
 
@@ -104,7 +107,7 @@ pub fn render_character_select(
                             ui.colored_label(palette.danger, err);
                         }
 
-                        ui.add_space(10.0);
+                        ui.add_space(if compact { 5.0 } else { 10.0 });
                         // ─── FILTER BAR ────────────────────────────────────
                         ui.horizontal(|ui| {
                             let filter_w = if sel.filter.is_empty() {
@@ -122,9 +125,9 @@ pub fn render_character_select(
                             }
                         });
 
-                        ui.add_space(10.0);
+                        ui.add_space(if compact { 5.0 } else { 10.0 });
                         ui.separator();
-                        ui.add_space(10.0);
+                        ui.add_space(if compact { 5.0 } else { 10.0 });
 
                         // Order: Default first -> Pinned -> Alphabetical
                         let flt = sel.filter.to_lowercase();
@@ -141,9 +144,9 @@ pub fn render_character_select(
                                 .then_with(|| a.to_lowercase().cmp(&b.to_lowercase()))
                         });
 
-                        let tile_w = 118.0_f32;
-                        let tile_h = 120.0_f32;
-                        let gap = 10.0_f32;
+                        let tile_w = if compact { 96.0_f32 } else { 118.0_f32 };
+                        let tile_h = if compact { 96.0_f32 } else { 120.0_f32 };
+                        let gap = if compact { 6.0_f32 } else { 10.0_f32 };
                         let scroll_w = (inner_w - 14.0).max(tile_w);
                         let cols = (((scroll_w + gap) / (tile_w + gap)).floor() as usize).max(1);
                         let grid_w = (cols as f32) * tile_w + ((cols.saturating_sub(1)) as f32) * gap;
@@ -213,7 +216,7 @@ pub fn render_character_select(
                                             );
 
                                             // Paint avatar & non-selectable name cleanly inside the tile rect
-                                            let inner_rect = card_rect.shrink(7.0);
+                                            let inner_rect = card_rect.shrink(if compact { 4.0 } else { 7.0 });
                                             let mut content_ui = ui.new_child(
                                                 egui::UiBuilder::new()
                                                     .max_rect(inner_rect)
@@ -223,8 +226,11 @@ pub fn render_character_select(
                                             );
                                             content_ui
                                                 .set_clip_rect(ui.clip_rect().intersect(inner_rect));
-                                            content_ui.spacing_mut().item_spacing.y = 5.0;
+                                            content_ui.spacing_mut().item_spacing.y =
+                                                if compact { 2.5 } else { 5.0 };
 
+                                            let av_sz = if compact { 50.0 } else { 64.0 };
+                                            let av_rad = if compact { 4.0 } else { 6.0 };
                                             if let Some((tex, sz)) =
                                                 images.get_or_load_avatar(ui.ctx(), name)
                                             {
@@ -232,18 +238,18 @@ pub fn render_character_select(
                                                     &mut content_ui,
                                                     &tex,
                                                     sz,
-                                                    64.0,
-                                                    6.0,
+                                                    av_sz,
+                                                    av_rad,
                                                     Sense::empty(),
                                                 );
                                             } else {
                                                 let (av_r, _) = content_ui.allocate_exact_size(
-                                                    Vec2::splat(64.0),
+                                                    Vec2::splat(av_sz),
                                                     Sense::empty(),
                                                 );
                                                 content_ui.painter().rect_filled(
                                                     av_r,
-                                                    6.0,
+                                                    av_rad,
                                                     palette.body_bg,
                                                 );
                                             }

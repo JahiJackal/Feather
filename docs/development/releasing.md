@@ -9,6 +9,10 @@
 3. Run the [verification checks](testing.md). Inspect existing local and remote tags. The helper can commit a version bump and reuses an existing tag even if it points elsewhere.
 4. For macOS, check the [Mac configuration and checkout](../platforms/macos.md) first. The helper checks SSH configuration **after** pushing to GitHub.
 
+## Screenshots in release notes
+
+Keep screenshots under `assets/changelog/vX.Y.Z/` with stable paths. Use a standalone Markdown image such as `![Editor preview](assets/changelog/vX.Y.Z/editor.png)` or an HTML `<img>` with quoted `src` and `alt` attributes. The [viewer](../../crates/feather-ui/src/updater/changelog.rs) accepts relative paths and pinned raw GitHub URLs from Feather's changelog directory. Use simple filenames with letters, digits, dots, underscores or hyphens. Keep previous releases and their assets in the tree so [What's new?](../features/settings.md#updates-and-release-notes) covers skipped versions.
+
 ## Publish only when intended
 
 The following are alternative publishing commands. Replace the placeholder with the approved version. All three push `main` and the tag to `origin`.

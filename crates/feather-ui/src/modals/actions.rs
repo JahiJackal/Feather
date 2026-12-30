@@ -91,12 +91,13 @@ pub enum ModalAction {
     PickSpellcheckDict,
     TestImageUploader(Option<String>),
     PickImageToUpload(String),
+    PickEiconMakerInput,
+    PickEiconMakerOutputDir,
     CheckForUpdates,
     RefreshSiteCounts,
     ConfirmLogout,
     ConfirmCloseTab,
     ConfirmQuit,
-    #[cfg(windows)]
     OpenPath(PathBuf),
     #[cfg(windows)]
     LaunchWindowsInstaller,

@@ -4,6 +4,7 @@ mod events;
 mod frame;
 mod tab_bar;
 mod tabs;
+mod tools_menu;
 mod windows;
 #[cfg(any(windows, test))]
 pub(crate) mod windows_alt_codes;
@@ -82,7 +83,7 @@ pub struct FeatherApp {
     bg_rx: mpsc::UnboundedReceiver<BgResult>,
     egui_ctx: egui::Context,
     auto_login_triggered: bool,
-    last_theme: Option<(ThemePalette, u32)>,
+    last_theme: Option<(ThemePalette, u32, fchat_storage::UiDensity)>,
     last_font_path: Option<Option<PathBuf>>,
     ime_preedit_active: bool,
     last_auto_backup_check: Instant,
@@ -159,8 +160,12 @@ impl FeatherApp {
             }
         };
         let palette = ThemePalette::for_settings(&general);
-        let init_theme_key = (palette, (general.font_size * 10.0) as u32);
-        palette.apply_to_egui(ctx, general.font_size);
+        let init_theme_key = (
+            palette,
+            (general.font_size * 10.0) as u32,
+            general.ui_density,
+        );
+        palette.apply_to_egui_with_density(ctx, general.font_size, general.ui_density);
         let init_font_path = general.custom_font_path.clone();
 
         let (cached_eicon_as_of, cached_eicons) =

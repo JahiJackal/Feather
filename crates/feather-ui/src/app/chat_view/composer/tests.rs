@@ -14,6 +14,25 @@ use fchat_storage::GeneralSettings;
 use std::collections::HashMap;
 use tempfile::TempDir;
 
+#[test]
+fn ad_eicon_warning_tracks_the_active_draft_and_counts_repeated_eicons() {
+    let mut conv = Conversation::channel("room", "Room", ChannelMode::Both);
+    conv.is_sending_ads = true;
+    conv.entered_ad = "[eicon]wave[/eicon]".repeat(5);
+    conv.entered_ad
+        .push_str("[noparse][eicon]wave[/eicon][/noparse][icon]Bob[/icon]");
+    assert_eq!(excess_ad_eicons(&conv), None);
+    let before = conv.entered_ad.len();
+    conv.entered_ad.push_str("[b][EICON]wave[/EICON][/b]");
+    assert_eq!(excess_ad_eicons(&conv), Some(6));
+    conv.entered_chat = conv.entered_ad.clone();
+    conv.is_sending_ads = false;
+    assert_eq!(excess_ad_eicons(&conv), None);
+    conv.is_sending_ads = true;
+    conv.entered_ad.truncate(before);
+    assert_eq!(excess_ad_eicons(&conv), None);
+}
+
 struct ComposerHarness {
     _dir: TempDir,
     rt: tokio::runtime::Runtime,
@@ -243,8 +262,21 @@ fn modal_open_blocks_keyboard_send_in_both_modes() {
 }
 
 #[test]
+fn send_button_is_hidden_by_default_and_shown_when_enabled() {
+    let mut h = ComposerHarness::new(false);
+    h.set_draft_and_focus("hello", 5);
+    let out = h.frame(vec![], false);
+    assert_eq!(find_text_center(&out, "Send"), None);
+
+    h.general.show_send_button = true;
+    let out = h.frame(vec![], false);
+    assert!(find_text_center(&out, "Send").is_some());
+}
+
+#[test]
 fn send_button_sends_draft_and_refocuses_input() {
     let mut h = ComposerHarness::new(false);
+    h.general.show_send_button = true;
     h.set_draft_and_focus("/ignorelist", 11);
     let out = h.frame(vec![], false);
     let send_pos = find_text_center(&out, "Send").expect("Send button should be rendered");
@@ -262,6 +294,7 @@ fn send_button_sends_draft_and_refocuses_input() {
 #[test]
 fn send_button_is_disabled_when_draft_is_empty() {
     let mut h = ComposerHarness::new(false);
+    h.general.show_send_button = true;
     h.set_draft_and_focus("   ", 3);
     let out = h.frame(vec![], false);
     let send_pos = find_text_center(&out, "Send").expect("Send button should be rendered");
@@ -275,6 +308,7 @@ fn send_button_is_disabled_when_draft_is_empty() {
 #[test]
 fn switching_input_views_keeps_the_draft_for_keyboard_and_mouse_submission() {
     let mut h = ComposerHarness::new(false);
+    h.general.show_send_button = true;
     h.chat_ui.show_bbcode_toolbar = true;
     let draft = "[b]hello 猫[/b]";
     h.set_draft_and_focus(draft, 5);

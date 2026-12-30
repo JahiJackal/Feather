@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.14.2"
+version = "0.15.0"
 edition = "2021"
 license = "GPL-3.0-only"
 
@@ -37,6 +37,7 @@ url = "2"
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "wayland", "x11"] }
 egui = "0.31"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
+gif = "0.14"
 rodio = { version = "0.20", default-features = false, features = ["wav", "vorbis"] }
 notify-rust = "4"
 open = "5"

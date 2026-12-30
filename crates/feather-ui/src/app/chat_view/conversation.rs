@@ -8,12 +8,13 @@ impl ChatView<'_> {
     pub(super) fn conversation(&mut self) {
         let ctx = self.ctx;
         let palette = self.palette;
+        let compact = self.general.is_compact_ui();
         // ─── MAIN CONVERSATION AREA ─────────────────────────────────────
         egui::CentralPanel::default()
             .frame(
                 egui::Frame::new()
                     .fill(palette.body_bg)
-                    .inner_margin(egui::Margin::same(10)),
+                    .inner_margin(egui::Margin::same(if compact { 4 } else { 10 })),
             )
             .show(ctx, |ui| {
                 ui.push_id(self.modals.tab_id, |ui| {
@@ -47,10 +48,11 @@ impl ChatView<'_> {
             ..
         } = &mut *self.chat_ui;
 
+        let compact = general.is_compact_ui();
         let conv_kind = sess.active_conversation().kind;
         // Optional Inline Find Bar (`Ctrl+F`)
         if *show_find_bar {
-            ui.add_space(4.0);
+            ui.add_space(if compact { 2.0 } else { 4.0 });
             ui.horizontal(|ui| {
                 ui.label("Find:");
                 ui.add(egui::TextEdit::singleline(find_query).desired_width(240.0));
@@ -64,11 +66,20 @@ impl ChatView<'_> {
         // Auto-Posting Ads Banner
         if conv_kind == ConversationKind::Channel && sess.active_conversation().ad_runner.active {
             ui.add_space(4.0);
+            let conv_key = sess.active_conversation().key.clone();
             let rem = sess
                 .active_conversation()
                 .ad_runner
                 .remaining_next_auto_secs()
                 .unwrap_or(0);
+            let camp_prefix = sess
+                .active_conversation()
+                .ad_runner
+                .campaign_name
+                .as_deref()
+                .filter(|n| !n.is_empty())
+                .map(|n| format!("[{n}] "))
+                .unwrap_or_default();
             let preview = sess
                 .active_conversation()
                 .ad_runner
@@ -85,7 +96,7 @@ impl ChatView<'_> {
                     ui.horizontal(|ui| {
                         ui.label(
                             RichText::new(format!(
-                                "📢 Auto-Ads active (next in {}m {}s): {preview}...",
+                                "📢 {camp_prefix}Auto-Ads active (next in {}m {}s): {preview}...",
                                 rem / 60,
                                 rem % 60
                             ))
@@ -98,16 +109,16 @@ impl ChatView<'_> {
                             sess.active_conversation_mut().ad_runner.renew();
                         }
                         if ui.small_button("Stop").clicked() {
-                            sess.active_conversation_mut().ad_runner.stop();
+                            sess.stop_channel_ads(&conv_key);
                         }
                     });
                 });
         }
 
-        ui.add_space(4.0);
+        ui.add_space(if compact { 2.0 } else { 4.0 });
 
         // Message List Area (leaves exact room at bottom for toolbar + auto-expanding input up to 3x)
-        let base_input_h = 74.0_f32;
+        let base_input_h = if compact { 56.0_f32 } else { 74.0_f32 };
         let max_input_h = base_input_h * 3.0;
         let draft_text = sess.active_conversation().entered_text();
         let input_scroll_reserve = ui.spacing().scroll.bar_width
@@ -128,14 +139,15 @@ impl ChatView<'_> {
                 .size()
                 .y
         };
-        let target_input_h = (measured_text_h + 28.0).clamp(base_input_h, max_input_h);
+        let target_input_h =
+            (measured_text_h + if compact { 18.0 } else { 28.0 }).clamp(base_input_h, max_input_h);
         let input_box_h = ctx.animate_value_with_time(
             modals.widget_id(("chat_input_box_h", &sess.selected_key)),
             target_input_h,
             0.08,
         );
 
-        let bottom_reserved = 54.0
+        let bottom_reserved = if compact { 38.0 } else { 54.0 }
             + input_box_h
             + if chat_toolbar.preview { 64.0 } else { 0.0 }
             + if chat_toolbar.picking_color() {

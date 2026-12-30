@@ -54,11 +54,14 @@ pub fn show_log_viewer_modal(
         palette,
         &mut open,
         |ui| {
+            let compact = general.is_compact_ui();
             let body_rect = ui.available_rect_before_wrap();
             let total_w = body_rect.width().max(320.0);
             let total_h = body_rect.height().max(240.0);
-            let sidebar_w = (total_w * 0.24).clamp(220.0, 290.0).round();
-            let gap = 10.0_f32;
+            let sidebar_w = (total_w * 0.24)
+                .clamp(if compact { 190.0 } else { 220.0 }, 290.0)
+                .round();
+            let gap = if compact { 6.0_f32 } else { 10.0_f32 };
 
             let sidebar_rect =
                 egui::Rect::from_min_size(body_rect.min, Vec2::new(sidebar_w, total_h));
