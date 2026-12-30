@@ -243,20 +243,12 @@ pub(super) fn show_user_memo(
                         .color(palette.text_muted),
                 );
                 ui.add_space(4.0);
-                egui::ScrollArea::vertical()
-                    .id_salt("memo_draft_scroll")
-                    .max_height(180.0)
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        let w = ui.available_width();
-                        ui.add(
-                            egui::TextEdit::multiline(&mut modals.memo_draft)
-                                .desired_rows(7)
-                                .desired_width(w)
-                                .hint_text("Write a note about this character..."),
-                        );
-                    });
-                ui.add_space(8.0);
+                super::surface::editor_above_actions(
+                    ui,
+                    "memo_draft_scroll",
+                    egui::TextEdit::multiline(&mut modals.memo_draft)
+                        .hint_text("Write a note about this character..."),
+                );
                 ui.horizontal(|ui| {
                     if ui.button("💾 Save Memo").clicked() {
                         actions.push(ModalAction::SaveMemo {

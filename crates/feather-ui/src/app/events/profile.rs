@@ -1,8 +1,8 @@
 use crate::app::events::BgResult;
-use crate::app::tabs::AppTab;
+use crate::app::tabs::{AppTab, TabMode};
 use crate::app::FeatherApp;
 use crate::modals::ActiveModal;
-use fchat_protocol::CharacterProfile;
+use fchat_protocol::{ApiError, CharacterProfile};
 
 impl FeatherApp {
     pub(in crate::app) fn fetch_profile(&mut self, name: String) {
@@ -249,12 +249,55 @@ impl FeatherApp {
         }
     }
 
-    pub(super) fn toggle_bookmark(&mut self, name: String, add: bool) {
+    pub(super) fn toggle_bookmark(&mut self, tab_id: usize, name: String, add: bool) {
+        if add
+            && self
+                .profiles
+                .get(&name.to_lowercase())
+                .is_some_and(|p| p.prevent_bookmarks || p.is_self)
+        {
+            return;
+        }
         if let Some((account, password)) = self.active_credentials() {
             let api = self.api.clone();
-            self.rt.spawn(async move {
-                let _ = api.set_bookmark(&account, &password, &name, add).await;
+            self.spawn_result(async move {
+                let result = api
+                    .set_bookmark(&account, &password, &name, add)
+                    .await
+                    .map_err(|err| match err {
+                        ApiError::Server(msg) => msg,
+                        other => other.to_string(),
+                    });
+                BgResult::BookmarkResult {
+                    tab_id,
+                    name,
+                    add,
+                    result,
+                }
             });
+        }
+    }
+
+    pub(super) fn bookmark_result(
+        &mut self,
+        tab_id: usize,
+        name: String,
+        add: bool,
+        result: Result<(), String>,
+    ) {
+        let Err(error) = result else {
+            return;
+        };
+        let verb = if add { "bookmark" } else { "unbookmark" };
+        tracing::warn!("Failed to {verb} {name}: {error}");
+        if let Some(tab) = self.tabs.iter_mut().find(|t| t.id == tab_id) {
+            if let TabMode::Connected(sess) = &mut tab.mode {
+                sess.push_console_event(
+                    format!("Could not {verb} [user]{name}[/user]: {error}"),
+                    true,
+                    &self.general,
+                );
+            }
         }
     }
 }

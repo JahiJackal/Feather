@@ -1,5 +1,6 @@
 pub mod mosaic;
 mod parser;
+pub use parser::SourceTag;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;

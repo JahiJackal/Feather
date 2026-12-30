@@ -8,8 +8,8 @@ use std::io::{BufRead, BufReader, BufWriter, Write};
 pub struct EiconCategory {
     pub name: String,
     pub eicons: Vec<String>,
-    // Saved BBCode is stable across additions and drag reordering.
-    pub mosaics: std::collections::BTreeSet<String>,
+    // Ordered list of saved BBCode strings; stable across All-tab drag reordering.
+    pub mosaics: Vec<String>,
 }
 
 impl SettingsStore {
@@ -80,10 +80,21 @@ mod tests {
         settings.eicon_categories.push(EiconCategory {
             name: "Pets".into(),
             eicons: vec!["cat".into()],
-            mosaics: ["[eicon]a[/eicon][eicon]b[/eicon]".into()].into(),
+            mosaics: vec![
+                "[eicon]c[/eicon][eicon]d[/eicon]".into(),
+                "[eicon]a[/eicon][eicon]b[/eicon]".into(),
+            ],
         });
         let json = serde_json::to_string(&settings).unwrap();
-        assert_eq!(settings, serde_json::from_str(&json).unwrap());
+        let loaded: crate::GeneralSettings = serde_json::from_str(&json).unwrap();
+        assert_eq!(settings, loaded);
+        assert_eq!(
+            loaded.eicon_categories[0].mosaics,
+            [
+                "[eicon]c[/eicon][eicon]d[/eicon]",
+                "[eicon]a[/eicon][eicon]b[/eicon]",
+            ]
+        );
     }
 
     #[test]

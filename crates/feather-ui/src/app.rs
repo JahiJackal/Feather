@@ -5,6 +5,8 @@ mod frame;
 mod tab_bar;
 mod tabs;
 mod windows;
+#[cfg(any(windows, test))]
+pub(crate) mod windows_alt_codes;
 
 use crate::app::events::BgResult;
 use crate::app::tabs::{AppTab, ChatUi, TabMode};

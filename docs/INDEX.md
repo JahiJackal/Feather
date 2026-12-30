@@ -66,5 +66,6 @@ For a bug, check nearby tests for the expected behavior before following calls i
 | Prepare a tag, publish or verify assets | [Releasing](development/releasing.md) |
 | Set up dependencies, reinstall or check AppImage behavior | [Linux](platforms/linux.md) |
 | Build regular or portable editions, use Wine or sync the VM | [Windows](platforms/windows.md) |
+| Diagnose Windows Alt+numpad input | [Alt codes](platforms/windows.md#alt-codes) |
 | Package the universal app or check the Mac upload | [macOS](platforms/macos.md) |
 | Review contribution rules and release history | [Contributing](../CONTRIBUTING.md), [changelog](../CHANGELOG.md) |

@@ -92,21 +92,6 @@ pub(super) fn merge_records<'a, T: Clone + PartialEq, K: Clone + Eq + Hash>(
         .collect()
 }
 
-pub(super) fn merge_set_ci(
-    primary: &BTreeSet<String>,
-    secondary: &BTreeSet<String>,
-    base: Option<&BTreeSet<String>>,
-) -> BTreeSet<String> {
-    let p_vec: Vec<String> = primary.iter().cloned().collect();
-    let s_vec: Vec<String> = secondary.iter().cloned().collect();
-    let b_vec: Vec<String> = base
-        .map(|b| b.iter().cloned().collect())
-        .unwrap_or_default();
-    merge_ordered_ci(&p_vec, &s_vec, &b_vec)
-        .into_iter()
-        .collect()
-}
-
 pub(super) fn merge_scalar<T: PartialEq + Clone>(primary: &T, secondary: &T, base: &T) -> T {
     if primary == secondary {
         primary.clone()

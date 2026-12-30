@@ -14,7 +14,7 @@ use egui::{Align, Color32, FontId, Sense, Stroke, Ui};
 use fchat_bbcode::{BBCodeNode, BBCodeParser};
 
 /// Relative font scale for `[sub]` and `[sup]` text (+15% from the original `0.62` scale).
-const SCRIPT_SCALE: f32 = 0.713;
+pub(crate) const SCRIPT_SCALE: f32 = 0.713;
 
 #[derive(Debug, Clone, Copy)]
 pub struct TextStyleState {

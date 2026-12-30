@@ -25,7 +25,7 @@ fn syncs_pinned_conversations_eicons_mosaics_categories_and_characters() {
     left_gen.eicon_categories = vec![EiconCategory {
         name: "Fun".into(),
         eicons: vec!["wave".into()],
-        mosaics: [mosaic_a.clone()].into(),
+        mosaics: vec![mosaic_a.clone()],
     }];
     left_gen.vanished_users = vec!["SpamA".into()];
     left_gen
@@ -76,7 +76,7 @@ fn syncs_pinned_conversations_eicons_mosaics_categories_and_characters() {
     right_gen.eicon_categories = vec![EiconCategory {
         name: "Fun".into(),
         eicons: vec!["heart".into()],
-        mosaics: [mosaic_b.clone()].into(),
+        mosaics: vec![mosaic_b.clone()],
     }];
     right_gen.vanished_users = vec!["SpamB".into()];
     right_gen.custom_dictionary = vec!["RightWord".into()];
@@ -145,7 +145,7 @@ fn syncs_pinned_conversations_eicons_mosaics_categories_and_characters() {
     let mut lg2 = left_store.load_general();
     lg2.pinned_characters.retain(|c| c != "Bob");
     lg2.eicon_mosaics.retain(|m| m != &mosaic_b);
-    lg2.eicon_categories[0].mosaics.remove(&mosaic_b);
+    lg2.eicon_categories[0].mosaics.retain(|m| m != &mosaic_b);
     lg2.vanished_users.retain(|u| u != "SpamB");
     left_store.save_general(&lg2).unwrap();
 
@@ -159,7 +159,7 @@ fn syncs_pinned_conversations_eicons_mosaics_categories_and_characters() {
     assert_eq!(right_store.load_general().eicon_mosaics, [mosaic_a.clone()]);
     assert_eq!(
         right_store.load_general().eicon_categories[0].mosaics,
-        [mosaic_a].into()
+        vec![mosaic_a]
     );
     assert_eq!(right_store.load_general().vanished_users, ["SpamA"]);
     assert_eq!(right_store.load_character("Alice").pinned_private, ["Bob"]);

@@ -277,3 +277,6 @@ fn public_friends_load_once_and_render_only_visible_clickable_icons() {
     #[cfg(any(debug_assertions, feature = "dev-tools"))]
     assert!((2..100).contains(&images.memory_stats().pending_fetches));
 }
+
+mod bookmarks;
+mod layout;

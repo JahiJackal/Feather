@@ -117,6 +117,7 @@ impl Choice {
 
 pub fn show(
     output: &TextEditOutput,
+    text: &str,
     session: &ChatSession,
     general: &GeneralSettings,
     images: &mut ImageCache,
@@ -144,7 +145,6 @@ pub fn show(
     if cursor.primary.index != cursor.secondary.index {
         return None;
     }
-    let text = output.galley.text();
     let Target { range, close } = body(text, cursor.primary.index)?;
     let query = &text[range.clone()];
     let names = if close == CLOSE {
@@ -321,7 +321,7 @@ mod tests {
                             egui::CentralPanel::default().show(ctx, |ui| {
                                 let mut output = TextEdit::multiline(&mut draft).id(id).show(ui);
                                 if let Some(choice) =
-                                    show(&output, &session, &general, &mut images, true)
+                                    show(&output, &draft, &session, &general, &mut images, true)
                                 {
                                     choice.apply(&mut output.response, &mut draft);
                                     assert!(output.response.changed());

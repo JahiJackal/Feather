@@ -40,142 +40,14 @@ pub(super) fn show_conversation_settings(
         palette,
         &mut open,
         |ui| {
-            // Mute
-            ui.horizontal(|ui| {
-                if ui
-                    .checkbox(&mut cur.muted, RichText::new("Mute conversation").strong())
-                    .changed()
-                {
-                    dirty = true;
-                }
-            });
-            ui.label(
-                RichText::new("Silence notifications and unread indicators for this conversation.")
-                    .small()
-                    .color(palette.text_muted),
-            );
-            ui.add_space(6.0);
-
-            // Logging override
-            dirty |= override_row(
-                ui,
-                "Log messages:",
-                &mut cur.log_messages,
-                "Always",
-                "Never",
-            );
-            ui.label(
-                RichText::new("Override global logging settings for this conversation.")
-                    .small()
-                    .color(palette.text_muted),
-            );
-            ui.add_space(6.0);
-
-            if !is_channel {
-                // PM status / sign-in / sign-out inline messages override
-                dirty |= override_row(
-                    ui,
-                    "Status / login messages:",
-                    &mut cur.status_messages,
-                    "Always",
-                    "Never",
-                );
-                ui.label(
-                    RichText::new(
-                        "Show status changes, sign-ins, and sign-outs in this DM (never saved to logs).",
-                    )
-                    .small()
-                    .color(palette.text_muted),
-                );
-                ui.add_space(6.0);
-            }
-
-            // Notification override
-            dirty |= override_row(ui, "Notifications:", &mut cur.notify, "Always", "Never");
-            ui.label(
-                RichText::new(if is_channel {
-                    "Always: notify on every message. Never: disable notifications even on mentions."
-                } else {
-                    "Override desktop & sound notification behavior for this DM."
-                })
-                .small()
-                .color(palette.text_muted),
-            );
-            ui.add_space(6.0);
-
-            // Inline media embeds override
-            dirty |= override_row(
-                ui,
-                "Inline media embeds:",
-                &mut cur.media_embeds,
-                "Enable",
-                "Disable",
-            );
-            ui.label(
-                RichText::new(
-                    "Default: follows your global media embed setting (Settings → Chat & BBCode).",
-                )
-                .small()
-                .color(palette.text_muted),
-            );
-
-            if is_channel {
-                ui.separator();
-                dirty |= override_row(
-                    ui,
-                    "Join / leave messages:",
-                    &mut cur.join_messages,
-                    "Show",
-                    "Hide",
-                );
-                ui.add_space(4.0);
-
-                dirty |= override_row(ui, "Highlight own name:", &mut cur.highlight, "Yes", "No");
-                ui.add_space(4.0);
-
-                if ui
-                    .checkbox(&mut cur.default_highlights, "Use global highlight words")
-                    .changed()
-                {
-                    dirty = true;
-                }
-                ui.add_space(4.0);
-
-                ui.label("Channel highlight words (comma-separated):");
-                if ui
-                    .add(
-                        egui::TextEdit::singleline(&mut modals.conv_settings_hl_words)
-                            .desired_width(f32::INFINITY),
-                    )
-                    .changed()
-                {
-                    cur.highlight_words = modals
-                        .conv_settings_hl_words
-                        .split(',')
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
-                        .collect();
-                    dirty = true;
-                }
-
-                ui.label("Channel highlight users (comma-separated):");
-                if ui
-                    .add(
-                        egui::TextEdit::singleline(&mut modals.conv_settings_hl_users)
-                            .desired_width(f32::INFINITY),
-                    )
-                    .changed()
-                {
-                    cur.highlight_users = modals
-                        .conv_settings_hl_users
-                        .split(',')
-                        .map(|s| s.trim().to_string())
-                        .filter(|s| !s.is_empty())
-                        .collect();
-                    dirty = true;
-                }
-            }
-
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
+            egui::ScrollArea::vertical()
+                .id_salt(("conversation_settings", &conv_key))
+                .max_height(super::surface::body_height_before_actions(ui))
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    dirty = settings_fields(ui, modals, palette, &mut cur, is_channel);
+                });
             ui.separator();
             ui.horizontal(|ui| {
                 if ui.button("✓ Done").clicked() {
@@ -209,6 +81,153 @@ pub(super) fn show_conversation_settings(
     }
 }
 
+fn settings_fields(
+    ui: &mut egui::Ui,
+    modals: &mut ModalStates,
+    palette: &ThemePalette,
+    cur: &mut ConversationSettings,
+    is_channel: bool,
+) -> bool {
+    let mut dirty = false;
+    // Mute
+    ui.horizontal(|ui| {
+        if ui
+            .checkbox(&mut cur.muted, RichText::new("Mute conversation").strong())
+            .changed()
+        {
+            dirty = true;
+        }
+    });
+    ui.label(
+        RichText::new("Silence notifications and unread indicators for this conversation.")
+            .small()
+            .color(palette.text_muted),
+    );
+    ui.add_space(6.0);
+
+    // Logging override
+    dirty |= override_row(
+        ui,
+        "Log messages:",
+        &mut cur.log_messages,
+        "Always",
+        "Never",
+    );
+    ui.label(
+        RichText::new("Override global logging settings for this conversation.")
+            .small()
+            .color(palette.text_muted),
+    );
+    ui.add_space(6.0);
+
+    if !is_channel {
+        // PM status / sign-in / sign-out inline messages override
+        dirty |= override_row(
+            ui,
+            "Status / login messages:",
+            &mut cur.status_messages,
+            "Always",
+            "Never",
+        );
+        ui.label(
+            RichText::new(
+                "Show status changes, sign-ins, and sign-outs in this DM (never saved to logs).",
+            )
+            .small()
+            .color(palette.text_muted),
+        );
+        ui.add_space(6.0);
+    }
+
+    // Notification override
+    dirty |= override_row(ui, "Notifications:", &mut cur.notify, "Always", "Never");
+    ui.label(
+        RichText::new(if is_channel {
+            "Always: notify on every message. Never: disable notifications even on mentions."
+        } else {
+            "Override desktop & sound notification behavior for this DM."
+        })
+        .small()
+        .color(palette.text_muted),
+    );
+    ui.add_space(6.0);
+
+    // Inline media embeds override
+    dirty |= override_row(
+        ui,
+        "Inline media embeds:",
+        &mut cur.media_embeds,
+        "Enable",
+        "Disable",
+    );
+    ui.label(
+        RichText::new(
+            "Default: follows your global media embed setting (Settings → Chat & BBCode).",
+        )
+        .small()
+        .color(palette.text_muted),
+    );
+
+    if is_channel {
+        ui.separator();
+        dirty |= override_row(
+            ui,
+            "Join / leave messages:",
+            &mut cur.join_messages,
+            "Show",
+            "Hide",
+        );
+        ui.add_space(4.0);
+
+        dirty |= override_row(ui, "Highlight own name:", &mut cur.highlight, "Yes", "No");
+        ui.add_space(4.0);
+
+        if ui
+            .checkbox(&mut cur.default_highlights, "Use global highlight words")
+            .changed()
+        {
+            dirty = true;
+        }
+        ui.add_space(4.0);
+
+        ui.label("Channel highlight words (comma-separated):");
+        if ui
+            .add(
+                egui::TextEdit::singleline(&mut modals.conv_settings_hl_words)
+                    .desired_width(f32::INFINITY),
+            )
+            .changed()
+        {
+            cur.highlight_words = modals
+                .conv_settings_hl_words
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            dirty = true;
+        }
+
+        ui.label("Channel highlight users (comma-separated):");
+        if ui
+            .add(
+                egui::TextEdit::singleline(&mut modals.conv_settings_hl_users)
+                    .desired_width(f32::INFINITY),
+            )
+            .changed()
+        {
+            cur.highlight_users = modals
+                .conv_settings_hl_users
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+            dirty = true;
+        }
+    }
+
+    dirty
+}
+
 fn override_row(
     ui: &mut egui::Ui,
     label: &str,
@@ -217,7 +236,7 @@ fn override_row(
     no: &str,
 ) -> bool {
     let previous = *setting;
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new(label).strong());
         for (value, text) in [
             (TriState::Default, "Default"),

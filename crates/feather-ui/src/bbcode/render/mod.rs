@@ -24,7 +24,7 @@ use fchat_protocol::{inline_image_url, Character, ProfileInlineImage};
 use fchat_storage::ColorblindMode;
 use std::collections::{HashMap, HashSet};
 
-const INLINE_ICON_SIZE: f32 = 50.0;
+pub(crate) const INLINE_ICON_SIZE: f32 = 50.0;
 
 #[derive(Debug, Clone)]
 pub enum BBCodeAction {

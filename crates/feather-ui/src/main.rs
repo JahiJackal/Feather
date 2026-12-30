@@ -158,7 +158,9 @@ fn main() -> eframe::Result {
         } else {
             None
         };
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(windows)]
+    let (event_loop_builder, bind_input) = app::windows_alt_codes::hooks();
+    #[cfg(not(any(target_os = "linux", windows)))]
     let event_loop_builder: Option<eframe::EventLoopBuilderHook> = None;
 
     let options = eframe::NativeOptions {
@@ -171,6 +173,8 @@ fn main() -> eframe::Result {
         "Feather",
         options,
         Box::new(move |cc| {
+            #[cfg(windows)]
+            bind_input(cc);
             if let Some(listener) = listener {
                 listener.listen(cc.egui_ctx.clone());
             }

@@ -1,4 +1,16 @@
 use super::*;
+use std::ops::Range;
+
+/// Recognized markup in the original input, in opening order. Offsets are bytes.
+#[derive(Debug, PartialEq)]
+pub struct SourceTag {
+    pub name: String,
+    pub open: Range<usize>,
+    /// Empty at end of input for an unfinished pair.
+    pub close: Range<usize>,
+    /// Parsed value for text-only tags, including validated image names and link domains.
+    pub leaf: Option<BBCodeNode>,
+}
 
 impl BBCodeParser {
     pub fn chat() -> Self {
@@ -31,8 +43,15 @@ impl BBCodeParser {
         } else {
             input.to_string()
         };
-        let (nodes, _) = self.parse_inner(&preprocessed, 0, None, None, 0);
+        let (nodes, _, _) = self.parse_inner(&preprocessed, 0, None, None, 0, &mut None);
         coalesce_text(nodes)
+    }
+
+    /// Skip generated autolinks so every offset refers to the editable source.
+    pub fn source_tags(&self, input: &str) -> Vec<SourceTag> {
+        let mut tags = Some(Vec::new());
+        self.parse_inner(input, 0, None, None, 0, &mut tags);
+        tags.unwrap_or_default()
     }
 
     fn is_tag_supported(&self, tag: &str) -> bool {
@@ -76,7 +95,8 @@ impl BBCodeParser {
         closing_tag: Option<&str>,
         allowed_filter: Option<&[&str]>,
         depth: usize,
-    ) -> (Vec<BBCodeNode>, usize) {
+        tags: &mut Option<Vec<SourceTag>>,
+    ) -> (Vec<BBCodeNode>, usize, usize) {
         let mut nodes = Vec::new();
         let mut pos = start;
         let bytes = input.as_bytes();
@@ -85,7 +105,7 @@ impl BBCodeParser {
         while pos < len {
             let Some(rel_open) = input[pos..].find('[') else {
                 nodes.push(BBCodeNode::Text(input[pos..].to_string()));
-                return (nodes, len);
+                return (nodes, len, len);
             };
             let open_idx = pos + rel_open;
             if open_idx > pos {
@@ -96,7 +116,7 @@ impl BBCodeParser {
             // brackets inside parameters (e.g. `[collapse=[hr]Title[hr]]`).
             let Some(close_idx) = find_matching_close(input, open_idx) else {
                 nodes.push(BBCodeNode::Text(input[open_idx..].to_string()));
-                return (nodes, len);
+                return (nodes, len, len);
             };
             let raw_tag = &input[open_idx + 1..close_idx];
 
@@ -105,7 +125,7 @@ impl BBCodeParser {
                 let name = end_name.split_once('=').map_or(end_name, |(name, _)| name);
                 if let Some(expected) = closing_tag {
                     if name.trim().eq_ignore_ascii_case(expected) {
-                        return (nodes, close_idx + 1);
+                        return (nodes, open_idx, close_idx + 1);
                     }
                 }
                 nodes.push(BBCodeNode::Text(input[open_idx..=close_idx].to_string()));
@@ -139,14 +159,27 @@ impl BBCodeParser {
                 continue;
             }
 
+            let index = tags.as_mut().map(|tags| {
+                tags.push(SourceTag {
+                    name: tag_name.clone(),
+                    open: open_idx..close_idx + 1,
+                    close: len..len,
+                    leaf: None,
+                });
+                tags.len() - 1
+            });
+
             // Raw-text tags (`noparse`, `url`, `user`, `icon`, `eicon`, `channel`, `session`)
             if Self::is_text_only_tag(&tag_name) {
                 let after_open = close_idx + 1;
                 let (end, next_pos) =
                     find_closing_tag(input, after_open, &tag_name).unwrap_or((len, len));
                 let inner_raw = &input[after_open..end];
-
-                if let Some(node) = build_text_tag(&tag_name, param, inner_raw) {
+                let value = build_text_tag(&tag_name, param, inner_raw);
+                if let (Some(tags), Some(i)) = (tags.as_mut(), index) {
+                    tags[i].close = end..next_pos;
+                    tags[i].leaf = value;
+                } else if let Some(node) = value {
                     nodes.push(node);
                 } else if !inner_raw.is_empty() {
                     // Tag could not be rendered (e.g. invalid URL/image param): hide the tags and show inner text
@@ -158,13 +191,17 @@ impl BBCodeParser {
 
             // Container tags
             let next_filter = Self::child_restriction(&tag_name).or(allowed_filter);
-            let (children, next_pos) = self.parse_inner(
+            let (children, end, next_pos) = self.parse_inner(
                 input,
                 close_idx + 1,
                 Some(&tag_name),
                 next_filter,
                 depth + 1,
+                tags,
             );
+            if let (Some(tags), Some(i)) = (tags.as_mut(), index) {
+                tags[i].close = end..next_pos;
+            }
 
             let node = match tag_name.as_str() {
                 "b" => BBCodeNode::Bold(children),
@@ -237,7 +274,7 @@ impl BBCodeParser {
             pos = next_pos;
         }
 
-        (nodes, len)
+        (nodes, len, len)
     }
 }
 

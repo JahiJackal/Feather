@@ -4,7 +4,6 @@
 //! - Right panel: BBCode editor with full formatting toolbar, inline color picker,
 //!   keyboard shortcuts, spellcheck + right-click menu, byte counter, and live BBCode preview.
 
-use crate::bbcode::editor::eicon;
 use crate::bbcode_render::{render_bbcode, BBCodeRenderCtx};
 use crate::fonts::bold_font_family;
 use crate::media::ImageCache;
@@ -19,19 +18,8 @@ use std::collections::HashSet;
 use uuid::Uuid;
 
 const AD_FILTER_ID: &str = "ad_center_filter_text";
-const AD_SAVED_UNTIL_ID: &str = "ad_center_saved_until";
 
-fn parse_tags(raw: &str) -> Vec<String> {
-    let mut tags: Vec<String> = raw
-        .split(',')
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if tags.is_empty() {
-        tags.push("default".into());
-    }
-    tags
-}
+mod editor;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_ad_center_tab(
@@ -58,15 +46,7 @@ pub(super) fn render_ad_center_tab(
         d.get_temp::<String>(modals.widget_id(AD_FILTER_ID))
             .unwrap_or_default()
     });
-    let mut saved_until = ctx.data(|d| {
-        d.get_temp::<f64>(modals.widget_id(AD_SAVED_UNTIL_ID))
-            .unwrap_or(0.0)
-    });
-    let now_secs = ctx.input(|i| i.time);
-
     let bb_parser = BBCodeParser::chat().with_disallowed(general.disallowed_tags.clone());
-    let shared_state = sess.shared.clone();
-    let chars = shared_state.characters_read();
 
     // ─── TOP ACTION BAR ─────────────────────────────────────────
     ui.horizontal(|ui| {
@@ -130,10 +110,9 @@ pub(super) fn render_ad_center_tab(
     ui.add_space(6.0);
 
     let total_w = ui.available_width();
-    let total_h = ui.available_height().max(320.0);
+    let total_h = ui.available_height();
     let list_w = (total_w * 0.38).clamp(270.0, 390.0);
     let gap = 12.0_f32;
-    let editor_w = (total_w - list_w - gap).max(320.0);
 
     ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
@@ -149,8 +128,7 @@ pub(super) fn render_ad_center_tab(
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(egui::Margin::same(10))
                             .show(ui, |ui| {
-                                ui.set_width(list_w - 20.0);
-                                ui.set_min_height((total_h - 20.0).max(200.0));
+                                ui.set_min_size(ui.available_size());
 
                                 ui.horizontal(|ui| {
                                     ui.add(
@@ -164,6 +142,8 @@ pub(super) fn render_ad_center_tab(
                                 });
                                 ui.add_space(6.0);
 
+                                let shared_state = sess.shared.clone();
+                                let chars = shared_state.characters_read();
                                 let fq = filter_text.trim().to_lowercase();
                                 let mut select_ad: Option<(String, String, String)> = None;
                                 let mut remove_idx: Option<usize> = None;
@@ -172,7 +152,6 @@ pub(super) fn render_ad_center_tab(
 
                                 ScrollArea::vertical()
                                     .id_salt("ad_center_saved_list")
-                                    .max_height((total_h - 62.0).max(180.0))
                                     .auto_shrink([false, false])
                                     .show(ui, |ui| {
                                         if sess.char_settings.ads.is_empty() {
@@ -396,7 +375,7 @@ pub(super) fn render_ad_center_tab(
 
                 // ─── RIGHT: MODERN BBCODE AD EDITOR + LIVE PREVIEW ──────
                 ui.allocate_ui_with_layout(
-                    Vec2::new(editor_w, total_h),
+                    Vec2::new(ui.available_width(), total_h),
                     egui::Layout::top_down(egui::Align::LEFT),
                     |ui| {
                         egui::Frame::new()
@@ -405,195 +384,24 @@ pub(super) fn render_ad_center_tab(
                             .corner_radius(CornerRadius::same(8))
                             .inner_margin(egui::Margin::same(12))
                             .show(ui, |ui| {
-                                ui.set_width(editor_w - 24.0);
-                                ui.set_min_height((total_h - 24.0).max(200.0));
+                                ui.set_min_size(ui.available_size());
 
-                                let Some(edit_id) = modals.ad_edit_id.clone() else {
-                                    ui.add_space(24.0);
-                                    ui.label(
-                                        RichText::new("Select an ad on the left or click '+ New Ad' to start editing.")
-                                            .color(palette.text_muted),
-                                    );
-                                    return;
-                                };
-
-                                let ad_edit_id = modals.widget_id(eicon::AD_INPUT_ID);
-
-                                // 1. Tags input row
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        RichText::new("Tags:")
-                                            .family(bold_font_family())
-                                            .color(palette.text_primary),
-                                    );
-                                    ui.add(
-                                        egui::TextEdit::singleline(&mut modals.ad_edit_tags)
-                                            .hint_text("default, fantasy, sci-fi...")
-                                            .desired_width(ui.available_width()),
-                                    );
-                                });
-                                ui.add_space(6.0);
-
-                                // 2. BBCode Formatting Toolbar, Color Picker & Keyboard Shortcuts
-                                let result = modals.character.ad_toolbar.modal(
-                                    ui, ad_edit_id, &mut modals.character.ad_edit_content, palette,
-                                );
-                                if result.open_picker {
-                                    eicon::open(modals);
-                                }
-                                let mut save_now = result.submit;
-                                let show_preview = modals.ad_toolbar.preview;
-
-                                // 4. Multiline BBCode editor with spellcheck & context menu
-                                crate::bbcode::editor::Input::Ad { preview: show_preview }.show(
-                                    ui, ad_edit_id, &mut modals.ad_edit_content, general, palette, sess, images,
-                                );
-
-                                // Byte counter + unsaved status
-                                let max_bytes = sess.vars.lfrp_max.max(1);
-                                let cur_bytes = modals.ad_edit_content.len();
-                                let over_limit = cur_bytes > max_bytes;
-                                let is_dirty = sess
-                                    .char_settings
-                                    .ads
-                                    .iter()
-                                    .find(|a| a.id == edit_id)
-                                    .map(|a| {
-                                        a.content != modals.ad_edit_content
-                                            || a.tags != parse_tags(&modals.ad_edit_tags)
-                                    })
-                                    .unwrap_or(false);
-
-                                ui.add_space(4.0);
-                                ui.horizontal(|ui| {
-                                    let cnt_col = if over_limit {
-                                        palette.danger
-                                    } else if cur_bytes * 10 > max_bytes * 8 {
-                                        palette.warning
-                                    } else {
-                                        palette.text_muted
-                                    };
-                                    ui.label(
-                                        RichText::new(format!("{cur_bytes} / {max_bytes} bytes"))
-                                            .small()
-                                            .color(cnt_col),
-                                    );
-                                    if is_dirty {
-                                        ui.label(
-                                            RichText::new("• Unsaved changes")
-                                                .small()
-                                                .color(palette.warning),
+                                ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
+                                ScrollArea::vertical()
+                                    .id_salt("ad_center_editor")
+                                    .auto_shrink([false, false])
+                                    .show(ui, |ui| {
+                                        editor::render(
+                                            ui, modals, sess, general, palette, images,
+                                            revealed_spoilers, actions, &bb_parser,
                                         );
-                                    } else if now_secs < saved_until {
-                                        ui.label(
-                                            RichText::new("✓ Saved")
-                                                .small()
-                                                .color(Color32::from_rgb(72, 196, 120)),
-                                        );
-                                    }
-
-                                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                        if ui
-                                            .add_enabled(
-                                                !over_limit,
-                                                egui::Button::new(
-                                                    RichText::new("💾 Save Ad")
-                                                        .strong()
-                                                        .color(Color32::WHITE),
-                                                )
-                                                .fill(palette.accent)
-                                                .corner_radius(CornerRadius::same(6)),
-                                            )
-                                            .clicked()
-                                        {
-                                            save_now = true;
-                                        }
-                                        if is_dirty && ui.button("Revert").clicked() {
-                                            if let Some(ad) =
-                                                sess.char_settings.ads.iter().find(|a| a.id == edit_id)
-                                            {
-                                                modals.ad_edit_tags = ad.tags.join(", ");
-                                                modals.ad_edit_content = ad.content.clone();
-                                            }
-                                        }
                                     });
-                                });
-
-                                if save_now && !over_limit {
-                                    if let Some(ad) =
-                                        sess.char_settings.ads.iter_mut().find(|a| a.id == edit_id)
-                                    {
-                                        ad.tags = parse_tags(&modals.ad_edit_tags);
-                                        ad.content = modals.ad_edit_content.clone();
-                                        sess.save_char_settings();
-                                        saved_until = now_secs + 3.0;
-                                    }
-                                }
-
-                                // 5. Live BBCode Preview Card
-                                if show_preview {
-                                    ui.add_space(6.0);
-                                    egui::Frame::new()
-                                        .fill(palette.ad_bg)
-                                        .stroke(Stroke::new(1.0_f32, palette.border))
-                                        .corner_radius(CornerRadius::same(6))
-                                        .inner_margin(egui::Margin::symmetric(10, 8))
-                                        .show(ui, |ui| {
-                                            ui.set_width(ui.available_width());
-                                            ui.label(
-                                                RichText::new("LIVE PREVIEW")
-                                                    .size(10.0)
-                                                    .family(bold_font_family())
-                                                    .color(palette.text_muted),
-                                            );
-                                            ui.add_space(3.0);
-                                            ScrollArea::vertical()
-                                                .id_salt("ad_center_live_preview")
-                                                .max_height((ui.available_height()).clamp(90.0, 200.0))
-                                                .show(ui, |ui| {
-                                                    if modals.ad_edit_content.trim().is_empty() {
-                                                        ui.label(
-                                                            RichText::new("Start typing above to preview your formatted ad...")
-                                                                .small()
-                                                                .family(crate::fonts::italic_font_family())
-                                                                .color(palette.text_muted),
-                                                        );
-                                                    } else {
-                                                        let nodes = bb_parser.parse(&modals.ad_edit_content);
-                                                        let mut rctx = BBCodeRenderCtx {
-                                                            palette,
-                                                            colorblind: general.colorblind_mode,
-                                                            show_gender_markers: general.show_gender_markers,
-                                                            animated_eicons: general.animated_eicons,
-                                                            base_font_size: general.font_size,
-                                                            characters: &chars,
-                                                            images,
-                                                            revealed_spoilers,
-                                                            scope_id: "ad_center_preview",
-                                                            hover_preview_links: true,
-                                                            allow_visualiser_embeds: false,
-                                                            inlines: None,
-                                                            underline_users: false,
-                                                            pinned_eicons: &general.pinned_eicons,
-                                                            eicon_categories: &general.eicon_categories,
-                                                            char_pinned_eicons: &sess.char_settings.favorite_eicons,
-                                                        };
-                                                        if let Some(act) = render_bbcode(ui, &nodes, &mut rctx) {
-                                                            actions.push(act.into());
-                                                        }
-                                                    }
-                                                });
-                                        });
-                                }
-                        });
-                },
-            );
-        });
-
-    drop(chars);
+                            });
+                    },
+                );
+    });
 
     ctx.data_mut(|d| {
         d.insert_temp(modals.widget_id(AD_FILTER_ID), filter_text);
-        d.insert_temp(modals.widget_id(AD_SAVED_UNTIL_ID), saved_until);
     });
 }

@@ -1,6 +1,6 @@
 use super::ChatView;
 use crate::app::tabs::ChatUi;
-use crate::bbcode::editor::{completion, eicon, Action, Input};
+use crate::bbcode::editor::{completion, eicon, view_selector, Action, Input};
 use crate::bbcode_render::BBCodeRenderCtx;
 use crate::icons::{toolbar_glyph_button, toolbar_icon_button, IconKind};
 use crate::modals::{ActiveModal, ModalAction};
@@ -80,6 +80,7 @@ impl ChatView<'_> {
                     }),
                 "Toggle BBCode Formatting Icons",
                 hov_bg,
+                None,
             )
             .clicked()
             {
@@ -87,7 +88,7 @@ impl ChatView<'_> {
             }
 
             if *show_bbcode_toolbar {
-                formatting = chat_toolbar.buttons(ui, palette).or(formatting);
+                formatting = chat_toolbar.buttons(ui, text_edit_id, sess.active_conversation().entered_text(), palette).or(formatting);
                 if toolbar_icon_button(
                     ui,
                     IconKind::HelpCircle,
@@ -150,9 +151,12 @@ impl ChatView<'_> {
                 }
             }
 
-            // Right-aligned controls on the exact same bar: Chat/Ad mode toggle
+            // Keep the input view and Chat/Ad controls together on the right.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
+                if *show_bbcode_toolbar {
+                    view_selector(ui, text_edit_id, palette);
+                }
 
                 if conv_kind == ConversationKind::Channel {
                     let server_mode = sess
@@ -283,11 +287,16 @@ impl ChatView<'_> {
                             console: conv_kind == ConversationKind::Console,
                             sending_ads: is_sending_ads,
                         }
-                        .show_with_paste(ui, text_edit_id, buf, general, palette);
+                        .show_with_paste(ui, text_edit_id, buf, general, palette, images);
                         if !modal_open && !chat_toolbar.picking_color() {
-                            if let Some(choice) =
-                                completion::show(&output, sess, general, images, true)
-                            {
+                            if let Some(choice) = completion::show(
+                                &output,
+                                sess.active_conversation().entered_text(),
+                                sess,
+                                general,
+                                images,
+                                true,
+                            ) {
                                 choice.apply(
                                     &mut output.response,
                                     sess.active_conversation_mut().entered_text_mut(),

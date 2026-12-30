@@ -1,3 +1,4 @@
+use super::view::{mode, Mode};
 use egui::text::{CCursor, CCursorRange};
 use egui::{Context, Id, TextBuffer, TextEdit};
 
@@ -25,7 +26,7 @@ pub fn is_pasteable_url(s: &str) -> bool {
     host.contains('.') && !host.starts_with('.') && !host.ends_with('.')
 }
 
-fn selection(ctx: &Context, id: Id, draft: &str) -> std::ops::Range<usize> {
+pub(super) fn selection(ctx: &Context, id: Id, draft: &str) -> std::ops::Range<usize> {
     let len = draft.chars().count();
     let Some(range) = TextEdit::load_state(ctx, id).and_then(|s| s.cursor.char_range()) else {
         return len..len;
@@ -33,6 +34,63 @@ fn selection(ctx: &Context, id: Id, draft: &str) -> std::ops::Range<usize> {
     let a = range.primary.index.min(len);
     let b = range.secondary.index.min(len);
     a.min(b)..a.max(b)
+}
+
+pub(super) fn parser(ctx: &Context, id: Id) -> fchat_bbcode::BBCodeParser {
+    ctx.data(|d| d.get_temp(id.with("bbcode_parser")))
+        .unwrap_or_default()
+}
+
+/// Leave any delimiters whose partner is outside the selection in place.
+/// For instance, italicizing the end of a bold run and the next word
+/// should produce two italic runs, never crossed tags.
+pub(super) fn format_range(
+    ctx: &Context,
+    id: Id,
+    buf: &str,
+    range: std::ops::Range<usize>,
+    open: &str,
+    close: &str,
+) -> String {
+    let mut start = buf.byte_index_from_char_index(range.start);
+    let end = buf.byte_index_from_char_index(range.end);
+    let mut boundaries = Vec::new();
+    for pair in parser(ctx, id).source_tags(buf) {
+        if pair.close.is_empty() || (start <= pair.open.start && pair.close.end <= end) {
+            continue;
+        }
+        for span in [pair.open, pair.close] {
+            if start <= span.start && span.end <= end {
+                boundaries.push(span);
+            }
+        }
+    }
+    boundaries.sort_by_key(|s| s.start);
+    let mut result = String::new();
+    for span in boundaries.into_iter().chain(std::iter::once(end..end)) {
+        if span.start > start {
+            result.push_str(open);
+            result.push_str(&buf[start..span.start]);
+            result.push_str(close);
+        }
+        start = span.end;
+        result.push_str(&buf[span]);
+    }
+    result
+}
+
+pub(super) fn delete(ctx: &Context, id: Id, draft: &mut String, range: std::ops::Range<usize>) {
+    if mode(ctx) == Mode::Wysiwyg && !range.is_empty() {
+        super::editing::Buffer {
+            draft,
+            parser: &parser(ctx, id),
+            rich: true,
+            caret: None,
+        }
+        .delete_char_range(range);
+    } else {
+        draft.delete_char_range(range);
+    }
 }
 
 pub(super) fn replace(
@@ -43,9 +101,25 @@ pub(super) fn replace(
     caret: usize,
     focus: bool,
 ) {
+    replace_inner(ctx, id, draft, text, caret, focus, false);
+}
+
+fn replace_inner(
+    ctx: &Context,
+    id: Id,
+    draft: &mut String,
+    text: &str,
+    caret: usize,
+    focus: bool,
+    wrapped: bool,
+) {
     let range = selection(ctx, id, draft);
     let start = range.start;
-    draft.delete_char_range(range);
+    if wrapped {
+        draft.delete_char_range(range);
+    } else {
+        delete(ctx, id, draft, range);
+    }
     draft.insert_text(text, start);
     let mut state = TextEdit::load_state(ctx, id).unwrap_or_default();
     state
@@ -84,6 +158,14 @@ pub fn intercept_bbcode_url_paste(
     };
 
     let range = selection(ctx, text_edit_id, buf);
+    if mode(ctx) == Mode::Wysiwyg
+        && range.is_empty()
+        && buf
+            .char_range(range.start.saturating_sub(5)..range.start)
+            .eq_ignore_ascii_case("[url]")
+    {
+        return false;
+    }
     if range.is_empty()
         && buf
             .char_range(range.start.saturating_sub(5)..range.start)
@@ -98,6 +180,11 @@ pub fn intercept_bbcode_url_paste(
     });
 
     let escaped = raw_url.replace('[', "%5B").replace(']', "%5D");
+    if range.is_empty() && mode(ctx) == Mode::Wysiwyg {
+        let link = format!("[url]{escaped}[/url]");
+        replace(ctx, text_edit_id, buf, &link, link.chars().count(), true);
+        return true;
+    }
     wrap_selection_with_bbcode(
         ctx,
         text_edit_id,
@@ -117,16 +204,47 @@ pub fn wrap_selection_with_bbcode(
     open_tag: &str,
     close_tag: &str,
 ) {
-    let selected = buf.char_range(selection(ctx, text_edit_id, buf));
-    let replacement = format!("{open_tag}{selected}{close_tag}");
+    let range = selection(ctx, text_edit_id, buf);
+    if mode(ctx) == Mode::Wysiwyg {
+        // A second press at the end of a run exits formatting without
+        // requiring the author to navigate through invisible brackets.
+        if range.is_empty()
+            && buf
+                .char_range(range.end..range.end + close_tag.len())
+                .eq_ignore_ascii_case(close_tag)
+        {
+            let mut state = TextEdit::load_state(ctx, text_edit_id).unwrap_or_default();
+            state
+                .cursor
+                .set_char_range(Some(CCursorRange::one(CCursor::new(
+                    range.end + close_tag.len(),
+                ))));
+            state.store(ctx, text_edit_id);
+            ctx.memory_mut(|m| m.request_focus(text_edit_id));
+            return;
+        }
+        if range.is_empty() && open_tag == "[url=]" {
+            replace(ctx, text_edit_id, buf, "[url][/url]", 5, true);
+            return;
+        }
+    }
+    let selected = buf.char_range(range.clone());
+    let replacement = if mode(ctx) == Mode::Wysiwyg && !range.is_empty() {
+        format_range(ctx, text_edit_id, buf, range, open_tag, close_tag)
+    } else {
+        format!("{open_tag}{selected}{close_tag}")
+    };
     let caret = if open_tag == "[url=]" && !selected.is_empty() {
-        "[url=".len()
+        replacement
+            .find("[url=]")
+            .map_or(0, |i| replacement[..i].chars().count())
+            + "[url=".len()
     } else if selected.is_empty() {
         open_tag.chars().count()
     } else {
         replacement.chars().count()
     };
-    replace(ctx, text_edit_id, buf, &replacement, caret, true);
+    replace_inner(ctx, text_edit_id, buf, &replacement, caret, true, true);
 }
 
 #[cfg(test)]

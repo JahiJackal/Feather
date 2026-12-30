@@ -1,6 +1,7 @@
 mod eicons;
 mod profile_friends;
 mod profile_kinks;
+mod profile_settings;
 
 pub use eicons::*;
 
@@ -171,6 +172,8 @@ pub struct CharacterProfile {
     pub guestbook_enabled: bool,
     #[serde(default)]
     pub show_friends: bool,
+    #[serde(default)]
+    pub prevent_bookmarks: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -768,11 +771,8 @@ impl ApiClient {
             })
             .map(|z| z as i32);
 
-        let guestbook_enabled = val
-            .get("settings")
-            .and_then(|s| s.get("guestbook"))
-            .and_then(|v| v.as_bool().or_else(|| v.as_i64().map(|n| n != 0)))
-            .unwrap_or(false);
+        let guestbook_enabled = profile_settings::guestbook_enabled(&val);
+        let prevent_bookmarks = profile_settings::prevent_bookmarks(&val);
 
         let char_id = val
             .get("id")
@@ -832,6 +832,7 @@ impl ApiClient {
             memo_id,
             guestbook_enabled,
             show_friends: profile_friends::is_public(&val),
+            prevent_bookmarks,
         })
     }
 

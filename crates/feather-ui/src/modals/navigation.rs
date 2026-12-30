@@ -21,7 +21,7 @@ pub(super) fn show_quick_jump(
         |ui| {
             let te = ui.add(
                 egui::TextEdit::singleline(&mut modals.quick_jump_query)
-                    .hint_text("Jump to channel, PM, friend, or type a character name...")
+                    .hint_text("Find a channel, PM, friend, or character...")
                     .desired_width(f32::INFINITY),
             );
             if modals.quick_jump_focus_req {
@@ -86,38 +86,44 @@ pub(super) fn show_quick_jump(
             candidates.truncate(12);
 
             let enter_pressed = ui.input(|i| i.key_pressed(egui::Key::Enter));
-            ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
-                for (idx, (_, key, label, is_new_pm)) in candidates.iter().enumerate() {
-                    let clicked = ui.selectable_label(idx == 0, label).clicked()
-                        || (idx == 0 && enter_pressed);
-                    if clicked {
-                        if *is_new_pm {
-                            let k = sess.ensure_private_conversation(key);
-                            sess.select_conversation(&k);
-                        } else {
-                            sess.select_conversation(key);
+            ui.spacing_mut().button_padding.y = 4.;
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::thin();
+            ScrollArea::vertical()
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.with_layout(egui::Layout::top_down_justified(egui::Align::Min), |ui| {
+                        for (idx, (_, key, label, is_new_pm)) in candidates.iter().enumerate() {
+                            let clicked = ui.selectable_label(idx == 0, label).clicked()
+                                || (idx == 0 && enter_pressed);
+                            if clicked {
+                                if *is_new_pm {
+                                    let k = sess.ensure_private_conversation(key);
+                                    sess.select_conversation(&k);
+                                } else {
+                                    sess.select_conversation(key);
+                                }
+                                modals.active = ActiveModal::None;
+                                return;
+                            }
                         }
-                        modals.active = ActiveModal::None;
-                        return;
-                    }
-                }
-                let trimmed = modals.quick_jump_query.trim().to_string();
-                if !trimmed.is_empty() {
-                    ui.separator();
-                    let clicked = ui
-                        .button(
-                            RichText::new(format!("Open new PM with '{trimmed}'"))
-                                .color(palette.accent_hover),
-                        )
-                        .clicked()
-                        || (candidates.is_empty() && enter_pressed);
-                    if clicked {
-                        let k = sess.ensure_private_conversation(&trimmed);
-                        sess.select_conversation(&k);
-                        modals.active = ActiveModal::None;
-                    }
-                }
-            });
+                        let trimmed = modals.quick_jump_query.trim().to_string();
+                        if !trimmed.is_empty() {
+                            ui.separator();
+                            let clicked = ui
+                                .button(
+                                    RichText::new(format!("Open new PM with '{trimmed}'"))
+                                        .color(palette.accent_hover),
+                                )
+                                .clicked()
+                                || (candidates.is_empty() && enter_pressed);
+                            if clicked {
+                                let k = sess.ensure_private_conversation(&trimmed);
+                                sess.select_conversation(&k);
+                                modals.active = ActiveModal::None;
+                            }
+                        }
+                    });
+                });
         },
     );
     if !open {

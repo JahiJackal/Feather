@@ -182,7 +182,9 @@ impl FeatherApp {
                     target_id,
                     note,
                 } => self.save_memo(target_name, target_id, note),
-                ModalAction::ToggleBookmark { name, add } => self.toggle_bookmark(name, add),
+                ModalAction::ToggleBookmark { name, add } => {
+                    self.toggle_bookmark(tab_id, name, add)
+                }
                 ModalAction::CharacterFriends {
                     target_name,
                     target_id,

@@ -13,7 +13,7 @@ pub(super) fn render_eicon_tile(
     animated: bool,
     palette: &ThemePalette,
     images: &mut ImageCache,
-    mut drag: Option<&mut reorder::DragTracker>,
+    drag: Option<(&mut reorder::DragTracker, reorder::ReorderScope)>,
     picked_eicon: &mut Option<(String, bool)>,
     category_item: &mut Option<categories::Item>,
     toggle_pin: &mut Option<(String, bool)>,
@@ -34,7 +34,7 @@ pub(super) fn render_eicon_tile(
         egui::Sense::click()
     };
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(50.0), sense);
-    let dragging = drag.as_ref().is_some_and(|d| d.active.is_some());
+    let dragging = drag.as_ref().is_some_and(|(d, _)| d.active.is_some());
     let resp = if dragging {
         resp
     } else {
@@ -69,8 +69,8 @@ pub(super) fn render_eicon_tile(
         );
     }
 
-    if let Some(tracker) = drag.as_deref_mut() {
-        tracker.handle_tile(ui, rect, &resp, name, is_char_pinned, palette);
+    if let Some((tracker, scope)) = drag {
+        tracker.handle_tile(ui, rect, &resp, name, scope, palette);
     }
 
     if resp.clicked() && !dragging {

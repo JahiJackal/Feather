@@ -22,7 +22,7 @@ Click replaces the selection or inserts at the caret. Shift-click keeps the pick
 
 Right-click an eicon or saved mosaic and choose **Pin to category...**. Enter a name and choose **Create & pin**, or click one or more category buttons. Highlighted buttons show where the item is pinned. Click a highlighted button to remove just that membership. Edits save immediately. **Done** or Escape returns to the picker.
 
-After the first category is created, a scrollable row of tabs appears under both Eicons and Mosaics. **All** opens the original view. The centered tabs below **Search** show totals for the current section. **All** counts distinct character and global pins in Eicons, and all saved items in Mosaics. A nonempty search ignores the selected category and highlights **All**. Clearing the query restores the selected category. Clicking a tab clears the query and opens that tab. Category pins are independent of character and global eicon pins, so an eicon from search can belong only to a category. Drag to reorder under **All** with the search cleared.
+After the first category is created, a scrollable row of tabs appears under both Eicons and Mosaics. **All** opens the original view. The centered tabs below **Search** show totals for the current section. **All** counts distinct character and global pins in Eicons, and all saved items in Mosaics. A nonempty search ignores the selected category and highlights **All**. Clearing the query restores the selected category. Clicking a tab clears the query and opens that tab. Category pins are independent of character and global eicon pins, so an eicon from search can belong only to a category. Drag tiles or cards to reorder under **All** or inside any category with the search cleared; each category keeps its own order for both eicons and mosaics.
 
 [Categories](../../crates/feather-ui/src/chat/eicon_picker/categories.rs) are shared by all characters and saved in general settings. The selected tab belongs to the open picker and resets to **All** on reopening. Drag a category tab onto another tab to move it to that position in both sections. **All** stays first. Right-click a category tab to delete it after confirmation. Deleting the last category hides the tab row. Deleting a saved mosaic clears its category memberships.
 
@@ -45,7 +45,7 @@ Select complete rendered eicons and use the selection context menu. [Mosaic pars
 
 Choosing a saved item in [Mosaics](../../crates/feather-ui/src/chat/eicon_picker/mosaics.rs) ignores the caret and selection. `append_mosaic` adds a newline if the buffer does not end in one, appends the complete code and moves the caret to the end. This also inserts a leading newline in an empty buffer.
 
-Use the Mosaics search bar to filter saved mosaics by their eicon names (whitespace-separated terms must all match; queries containing `[` match raw BBCode). Under **All** with an empty search bar, drag mosaic cards to reorder the saved list.
+Use the Mosaics search bar to filter saved mosaics by their eicon names (whitespace-separated terms must all match; queries containing `[` match raw BBCode). With an empty search bar, drag mosaic cards under **All** to reorder the saved list, or inside a category tab to reorder that category independently.
 
 ## Regression checks
 

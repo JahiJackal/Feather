@@ -14,7 +14,7 @@ pub(super) fn show(
     ui: &mut Ui,
     query: &mut String,
     palette: &ThemePalette,
-) -> (Option<BBCodeColor>, bool) {
+) -> (Option<super::Action>, bool) {
     let (mut cancel, enter) = ui.input_mut(|i| {
         let cancel = i.consume_key(Modifiers::NONE, Key::Escape);
         if i.consume_key(Modifiers::NONE, Key::Backspace) {
@@ -35,7 +35,7 @@ pub(super) fn show(
         });
         (cancel, enter)
     });
-    let mut choice = choose(query, enter);
+    let mut choice = choose(query, enter).map(super::Action::Color);
     if cancel || enter || choice.is_some() {
         return (choice, cancel || choice.is_none());
     }
@@ -63,7 +63,7 @@ pub(super) fn show(
                         if c.as_str().starts_with(query.as_str())
                             && ui.small_button(c.as_str()).clicked()
                         {
-                            choice = Some(c);
+                            choice = Some(super::Action::Color(c));
                         }
                     }
                 }
@@ -73,6 +73,14 @@ pub(super) fn show(
             });
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 5.;
+                if super::view::mode(ui.ctx()) == super::view::Mode::Wysiwyg
+                    && ui
+                        .small_button("Default")
+                        .on_hover_text("Remove text color")
+                        .clicked()
+                {
+                    choice = Some(super::Action::DefaultColor);
+                }
                 for c in BBCodeColor::ALL {
                     let matches = c.as_str().starts_with(query.as_str());
                     let (r, g, b) = c.rgb(palette.dark);
@@ -88,7 +96,7 @@ pub(super) fn show(
                     ui.painter()
                         .rect(rect, 4., fill, stroke, egui::StrokeKind::Inside);
                     if resp.clicked() {
-                        choice = Some(c);
+                        choice = Some(super::Action::Color(c));
                     }
                 }
             });
