@@ -28,6 +28,8 @@ In **Rich Text**, the toolbar shows which styles apply at the caret or across yo
 
 ### Fixed
 
+- **Sending messages when Enter-to-send is disabled** — With **Press Enter to send** off, **Enter** inserts a newline and **Shift+Enter** or **Ctrl+Enter** sends. The new **Send** button works with either setting.
+  Thanks to **Flights of Fantasy** for spotting this bug!
 - **Bookmarks** — Profiles hide the bookmark button for your own character and characters who block bookmarks. The user menu respects the same restrictions when profile data is available. You can still remove existing bookmarks. If adding or removing one fails, Feather shows the error in the originating tab’s console.
 - **Guestbooks** — Feather now recognizes enabled guestbooks when F-List sends the setting as text such as `"1"` or `"true"`.
 - **Dialog layout** — Settings, conversation settings, memos and reports keep their action buttons visible at larger text sizes. The backup import path leaves room for **Browse** and **Inspect**, and the Ad Center editor scrolls within its frame.

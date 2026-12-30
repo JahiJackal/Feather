@@ -229,8 +229,8 @@ pub const SETTINGS_INDEX: &[SettingEntry] = &[
         tab: 1,
         category: "Chat & BBCode",
         title: "Press Enter to send",
-        description: "Send messages with Enter and insert newlines with Shift+Enter.",
-        keywords: &["enter", "send", "newline", "shift", "keyboard", "submit", "input"],
+        description: "Send messages with Enter (Shift+Enter for newline). When off, use Shift+Enter, Ctrl+Enter, or the Send button.",
+        keywords: &["enter", "send", "newline", "shift", "ctrl", "keyboard", "submit", "input"],
     },
     SettingEntry {
         id: "save_drafts",

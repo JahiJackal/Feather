@@ -13,6 +13,9 @@ pub(crate) fn render_chat_bbcode_tab(
     ui.checkbox(
         &mut general.enter_send,
         "Press Enter to send (Shift+Enter for newline)",
+    )
+    .on_hover_text(
+        "When off, Enter inserts a newline and Shift+Enter, Ctrl+Enter, or the Send button sends the message.",
     );
     ui.checkbox(
         &mut general.save_drafts,

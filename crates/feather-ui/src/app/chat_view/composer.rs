@@ -59,9 +59,9 @@ impl ChatView<'_> {
             ConversationKind::Private => sess.vars.priv_max,
             ConversationKind::Console => 4096,
         };
-        let mut should_send = false;
+        let mut send_clicked = false;
 
-        // Unified Editor Bar: [Aa + BBCode Icons] on left, [Byte Count + Mode Toggle + Send] on right
+        // Formatting controls stay on the left. The view selector, Chat/Ad switch and Send share the right side.
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 2.0;
             let rest = palette.text_muted;
@@ -151,9 +151,38 @@ impl ChatView<'_> {
                 }
             }
 
-            // Keep the input view and Chat/Ad controls together on the right.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
+                let can_send = !sess.active_conversation().entered_text().trim().is_empty();
+                let send_tip = send_button_tooltip(
+                    general.enter_send,
+                    conv_kind == ConversationKind::Console,
+                    is_sending_ads,
+                );
+                send_clicked = ui
+                    .add_enabled(
+                        can_send,
+                        egui::Button::new(
+                            RichText::new("Send")
+                                .small()
+                                .strong()
+                                .color(if can_send {
+                                    Color32::WHITE
+                                } else {
+                                    palette.text_muted
+                                }),
+                        )
+                        .fill(if can_send {
+                            palette.accent
+                        } else {
+                            palette.panel_bg
+                        })
+                        .min_size(Vec2::new(50.0, 24.0)),
+                    )
+                    .on_hover_text(send_tip)
+                    .on_disabled_hover_text(send_tip)
+                    .clicked();
+
                 if *show_bbcode_toolbar {
                     view_selector(ui, text_edit_id, palette);
                 }
@@ -252,10 +281,11 @@ impl ChatView<'_> {
         let sess = &mut *self.sess;
         let general = &mut *self.general;
         let chat_toolbar = &self.chat_ui.chat_toolbar;
-        let enter_only = self.modals.active != ActiveModal::EIconPicker
+        let submit_by_key = !modal_open
+            && self.modals.active == ActiveModal::None
             && !chat_toolbar.picking_color()
-            && general.enter_send
-            && ui.input(|i| i.key_pressed(egui::Key::Enter) && !i.modifiers.shift);
+            && ui.memory(|m| m.has_focus(text_edit_id))
+            && consume_submit_enter(ui, general.enter_send);
 
         let input_fill = if is_sending_ads {
             palette.highlight_bg
@@ -308,13 +338,6 @@ impl ChatView<'_> {
                         if resp.changed() {
                             input_changed = true;
                         }
-                        if resp.has_focus() && enter_only {
-                            let buf = sess.active_conversation_mut().entered_text_mut();
-                            if buf.ends_with('\n') {
-                                buf.pop();
-                            }
-                            should_send = true;
-                        }
                     });
             });
 
@@ -357,9 +380,58 @@ impl ChatView<'_> {
         if input_changed && sess.active_conversation().entered_text().is_empty() {
             sess.flush_drafts();
         }
-        if should_send {
+        if submit_by_key || send_clicked {
             sess.send_input(&conv_key, general);
+            if send_clicked {
+                ctx.memory_mut(|m| m.request_focus(text_edit_id));
+            }
         }
         self.paste_image(text_edit_id, &conv_key, menu_paste);
     }
 }
+
+pub(crate) fn enter_submits(enter_send: bool, modifiers: egui::Modifiers) -> bool {
+    let command_or_ctrl = modifiers.matches_exact(egui::Modifiers::COMMAND)
+        || modifiers.matches_exact(egui::Modifiers::CTRL);
+    if enter_send {
+        modifiers.matches_exact(egui::Modifiers::NONE) || command_or_ctrl
+    } else {
+        modifiers.matches_exact(egui::Modifiers::SHIFT) || command_or_ctrl
+    }
+}
+
+fn consume_submit_enter(ui: &mut egui::Ui, enter_send: bool) -> bool {
+    ui.input_mut(|i| {
+        let mut consumed = false;
+        i.events.retain(|event| {
+            let is_submit = matches!(
+                event,
+                egui::Event::Key {
+                    key: egui::Key::Enter,
+                    pressed: true,
+                    modifiers,
+                    ..
+                } if enter_submits(enter_send, *modifiers)
+            );
+            if is_submit {
+                consumed = true;
+            }
+            !is_submit
+        });
+        consumed
+    })
+}
+
+fn send_button_tooltip(enter_send: bool, console: bool, sending_ads: bool) -> &'static str {
+    match (enter_send, console, sending_ads) {
+        (true, true, _) => "Run command (Enter)",
+        (false, true, _) => "Run command (Shift+Enter or Ctrl+Enter)",
+        (true, false, true) => "Post RP ad (Enter · Shift+Enter for newline)",
+        (false, false, true) => "Post RP ad (Shift+Enter or Ctrl+Enter · Enter for newline)",
+        (true, false, false) => "Send message (Enter · Shift+Enter for newline)",
+        (false, false, false) => "Send message (Shift+Enter or Ctrl+Enter · Enter for newline)",
+    }
+}
+
+#[cfg(test)]
+mod tests;

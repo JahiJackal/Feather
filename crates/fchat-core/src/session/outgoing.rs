@@ -65,9 +65,14 @@ impl ChatSession {
         if let Some(cmd_name) = indented_command_name(&raw_text) {
             if prev_indented_warn.as_deref() != Some(raw_text.as_str()) {
                 if let Some(conv) = self.conversation_mut(conv_key) {
+                    let retry_hint = if general.enter_send {
+                        "Press Enter again"
+                    } else {
+                        "Send again"
+                    };
                     conv.indented_warning_text = Some(raw_text.clone());
                     conv.info_text = Some(format!(
-                        "Warning: Leading spaces before '{cmd_name}'. Press Enter again to send literally, or remove the spaces."
+                        "Warning: Leading spaces before '{cmd_name}'. {retry_hint} to send literally, or remove the spaces."
                     ));
                 }
                 return;

@@ -6,10 +6,21 @@
 
 Feather joins pinned and grouped channels one at a time because F-Chat error #26 omits the channel ID. When the server cannot locate the pending channel, Feather shows the warning and removes that channel from the character’s saved pins and groups. Other errors leave those settings intact. The [channel tests](../../crates/fchat-core/src/session/tests/channel_lists.rs) check saved settings and the next queued join.
 
+## Composer controls
+
+Open **Aa** and click the eye beside **Send** to switch [BBCode input views](bbcode.md#input-views). The selected view keeps the original draft and keyboard shortcuts. The **Send** button stays available when the toolbar is collapsed and returns focus to the editor after use. Empty and whitespace-only drafts disable it.
+
+| Press Enter to send | Send | Insert a newline |
+| --- | --- | --- |
+| On | Enter, Ctrl+Enter or **Send** | Shift+Enter |
+| Off | Shift+Enter, Ctrl+Enter or **Send** | Enter |
+
+Cmd+Enter also submits on macOS. The [composer tests](../../crates/feather-ui/src/app/chat_view/composer/tests.rs) cover both settings and switching views.
+
 ## Trace a message
 
 1. [ChatView](../../crates/feather-ui/src/app/chat_view/mod.rs) borrows the active session and tab controls. The [composer](../../crates/feather-ui/src/app/chat_view/composer.rs) edits the current conversation's input. Channel chat and RP ads have separate buffers. Check the active mode before debugging a missing draft.
-2. The byte counter uses the server's `chat_max`, `lfrp_max` or `priv_max`. Test non-ASCII text near the limit. A character can occupy multiple UTF-8 bytes. Enter-to-send depends on the preference and Shift state.
+2. The byte counter uses the server's `chat_max`, `lfrp_max` or `priv_max`. Test non-ASCII text near the limit. A character can occupy multiple UTF-8 bytes.
 3. [ChatSession::send_input](../../crates/fchat-core/src/session/outgoing.rs) delegates to `submit_input` and flushes drafts. Inspect command handling, formatting and throttling here. A cleared input alone cannot confirm delivery. Check `process_pending_sends` and [draft recovery](../../crates/fchat-core/src/session/drafts.rs) if the connection drops while a send is queued.
 4. [Incoming messages](../../crates/fchat-core/src/session/incoming/messages.rs) enter the appropriate [conversation](../../crates/fchat-core/src/conversation.rs). Start at `visible_messages()` if a channel message appears in Both but disappears in Chat or Ads. For unread indicators, follow the notification flow above.
 
