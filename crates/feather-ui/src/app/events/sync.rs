@@ -7,13 +7,6 @@ use fchat_protocol::{EIconIndexData, MappingList};
 use std::time::{Duration, Instant};
 
 impl FeatherApp {
-    pub(in crate::app) fn fetch_mappings(&self) {
-        let api = self.api.clone();
-        self.spawn_optional(
-            async move { api.get_mapping_list().await.ok().map(BgResult::MappingsOk) },
-        );
-    }
-
     pub(in crate::app) fn sync_eicon_index(&mut self) {
         if self.eicon_syncing {
             return;

@@ -6,6 +6,12 @@
 
 Use stable Rust and Apple's command-line build tools. Run `cargo test --workspace` and `cargo build --release` for the current checkout and host architecture. [Video playback](../features/media.md) uses FFmpeg from the application's PATH.
 
+## Integrated title bar
+
+**Appearance → Integrate window controls into Feather's title bar** extends the app content beneath a transparent title bar and keeps the native macOS traffic lights. Settings, Manage Data, the four Tools entries and Logs move into the menu beside the Feather label. The toggle applies immediately.
+
+Test toggling both ways, the menu and all four Tools entries, the native traffic lights, title-bar drag and double-click, native window resizing, and fullscreen (the traffic-light inset should disappear while the native buttons are hidden). Restart to check that the setting persists.
+
 ## Universal app
 
 **Use a dedicated release checkout.** [build-macos-release.sh](../../scripts/build-macos-release.sh) force-fetches tags and force-checks out the requested tag, even with `--no-upload`. It replaces the generated app, icon set and matching ZIP in that checkout. Local edits can be lost.

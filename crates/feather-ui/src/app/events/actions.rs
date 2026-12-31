@@ -147,8 +147,8 @@ impl FeatherApp {
                 ModalAction::TestImageUploader(provider_override) => {
                     self.test_image_uploader(ctx, provider_override)
                 }
-                ModalAction::PickImageToUpload(conv_key) => {
-                    self.pick_image_to_upload(tab_id, conv_key)
+                ModalAction::PickImageToUpload { conv_key, provider } => {
+                    self.pick_image_to_upload(tab_id, conv_key, provider)
                 }
                 ModalAction::PickEiconMakerInput => {
                     let dialog = rfd::AsyncFileDialog::new()
@@ -191,7 +191,6 @@ impl FeatherApp {
                 ModalAction::RunAutoBackupNow => {
                     self.trigger_auto_backup(true);
                 }
-                ModalAction::FetchMappings => self.fetch_mappings(),
                 ModalAction::SaveMemo {
                     target_name,
                     target_id,

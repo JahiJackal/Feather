@@ -12,26 +12,23 @@ pub(super) fn show(
     mappings: Option<&MappingList>,
     palette: &ThemePalette,
 ) {
-    // Quick Info block (Horizon sidebar quickInfoIds + timestamps)
-    // IDs: 1=Age, 3=Gender, 2=Orientation, 15=Dom/Sub Role, 41=Position,
-    //      9=Species, 29=Furry Pref, 49=Language, 25=Desired RP Length
-    const QUICK_INFO_IDS: [u64; 9] = [1, 3, 2, 15, 41, 9, 29, 49, 25];
-    for id in QUICK_INFO_IDS {
+    // Keep field names readable before the first mapping download completes.
+    for (id, fallback) in [
+        (1u64, "Age"),
+        (3, "Gender"),
+        (2, "Orientation"),
+        (15, "Dom/Sub Role"),
+        (41, "Position"),
+        (9, "Species"),
+        (29, "Furry Preference"),
+        (49, "Language"),
+        (25, "Desired RP Length"),
+    ] {
         if let Some(raw_val) = prof.infotags.get(&id.to_string()) {
             let label = mappings
                 .and_then(|m| m.infotags.get(&id))
                 .map(|it| it.name.as_str())
-                .unwrap_or(match id {
-                    1 => "Age",
-                    3 => "Gender",
-                    2 => "Orientation",
-                    15 => "Dom/Sub Role",
-                    41 => "Position",
-                    9 => "Species",
-                    29 => "Furry Preference",
-                    49 => "Language",
-                    _ => "Info",
-                });
+                .unwrap_or(fallback);
             let val = resolve_infotag_value(Some(id), raw_val, mappings);
             if !val.trim().is_empty() {
                 render_sidebar_quick_info(ui, label, &val, palette);
@@ -89,4 +86,34 @@ fn render_sidebar_quick_info(ui: &mut egui::Ui, label: &str, value: &str, palett
     );
     ui.add(egui::Label::new(RichText::new(value).small().color(palette.text_primary)).wrap());
     ui.add_space(if compact { 1.5 } else { 4.0 });
+}
+
+#[test]
+fn sidebar_keeps_age_and_field_names_while_waiting_for_options() {
+    let ctx = egui::Context::default();
+    crate::fonts::apply_fonts(&ctx, None).unwrap();
+    let palette = ThemePalette::for_theme(fchat_storage::ThemeKind::DefaultNavy);
+    let mut profile = CharacterProfile::default();
+    for (id, value) in [("1", "28"), ("3", "103"), ("15", "115"), ("41", "141")] {
+        profile.infotags.insert(id.into(), value.into());
+    }
+    let output = ctx.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| show(ui, &profile, None, &palette));
+    });
+    let labels: Vec<_> = output
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) => Some(t.galley.text()),
+            _ => None,
+        })
+        .collect();
+    for field in ["Gender", "Dom/Sub Role", "Position", "28"] {
+        assert!(labels.contains(&field), "{labels:?}");
+    }
+    assert_eq!(
+        labels.iter().filter(|&&label| label == "Loading…").count(),
+        3
+    );
+    assert!(!labels.iter().any(|&s| matches!(s, "103" | "115" | "141")));
 }

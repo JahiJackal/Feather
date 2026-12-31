@@ -148,9 +148,8 @@ pub fn show_visualize_modal(
                             crate::visualiser::zoom::STAGE_ZOOM_MAX,
                         );
                         if (new_zoom - old_zoom).abs() > 1e-4 {
-                            let anchor = ctx
-                                .input(|i| i.pointer.hover_pos())
-                                .unwrap_or_else(|| {
+                            let anchor =
+                                ctx.input(|i| i.pointer.hover_pos()).unwrap_or_else(|| {
                                     crate::visualiser::zoom::default_zoom_anchor(stage_rect, vis)
                                 });
                             vis.stage_pan = crate::visualiser::zoom::zoom_around_anchor(
@@ -225,7 +224,7 @@ pub fn show_visualize_modal(
 
     if open_preset_settings {
         vis.release_loaded_media();
-        modals.settings_tab = 5;
+        modals.settings_tab = crate::settings::SettingsTab::Visualiser;
         modals.open_settings(general);
     } else if !open {
         vis.release_loaded_media();

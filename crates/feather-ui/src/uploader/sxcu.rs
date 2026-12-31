@@ -188,7 +188,10 @@ where
         };
         let arg = rest[..end_rel].to_string();
         let replacement = gen(&arg);
-        out.replace_range(start..start + prefix.len() + end_rel + suffix.len_utf8(), &replacement);
+        out.replace_range(
+            start..start + prefix.len() + end_rel + suffix.len_utf8(),
+            &replacement,
+        );
     }
     out
 }
@@ -265,120 +268,19 @@ pub fn build_multipart_body(
 pub fn build_form_urlencoded_body(fields: &[(String, String)]) -> Vec<u8> {
     let encoded: Vec<String> = fields
         .iter()
-        .map(|(k, v)| format!("{}={}", percent_encode_component(k), percent_encode_component(v)))
+        .map(|(k, v)| {
+            format!(
+                "{}={}",
+                percent_encode_component(k),
+                percent_encode_component(v)
+            )
+        })
         .collect();
     encoded.join("&").into_bytes()
 }
 
-fn lookup_json_path<'a>(root: &'a serde_json::Value, path: &str) -> Option<&'a serde_json::Value> {
-    let normalized = path.replace('[', ".").replace(']', "");
-    let mut cur = root;
-    for part in normalized.split('.').filter(|p| !p.is_empty()) {
-        match cur {
-            serde_json::Value::Object(map) => {
-                cur = map.get(part)?;
-            }
-            serde_json::Value::Array(arr) => {
-                let idx: usize = part.parse().ok()?;
-                cur = arr.get(idx)?;
-            }
-            _ => return None,
-        }
-    }
-    Some(cur)
-}
-
-/// Resolve the final public URL from a ShareX `URL` pattern, HTTP response body,
-/// HTTP response headers, and request template context (`{filename}`, etc.).
-pub fn expand_response_url(
-    url_pattern: &str,
-    response_text: &str,
-    response_headers: &reqwest::header::HeaderMap,
-    ctx: &SxcuTemplateContext,
-) -> Result<String, String> {
-    let trimmed = response_text.trim();
-    let pattern = url_pattern.trim();
-
-    if !pattern.is_empty() {
-        let mut result = expand_request_template(pattern, ctx, true)
-            .replace("$response$", trimmed)
-            .replace("{response}", trimmed);
-
-        if result.contains("$header:") || result.contains("{header:") {
-            result = expand_header_tokens(&result, "$header:", '$', response_headers);
-            result = expand_header_tokens(&result, "{header:", '}', response_headers);
-        }
-
-        if result.contains("$json:") || result.contains("{json:") {
-            let parsed: serde_json::Value = serde_json::from_str(trimmed)
-                .map_err(|e| format!("Expected JSON response for URL pattern '{pattern}': {e}"))?;
-
-            while let Some(start) = result.find("$json:") {
-                let rest = &result[start + 6..];
-                let Some(end_rel) = rest.find('$') else {
-                    break;
-                };
-                let path = &rest[..end_rel];
-                let val = lookup_json_path(&parsed, path)
-                    .ok_or_else(|| format!("JSON path '{path}' not found in response"))?;
-                let replacement = json_value_to_string(val);
-                result.replace_range(start..start + 6 + end_rel + 1, &replacement);
-            }
-
-            while let Some(start) = result.find("{json:") {
-                let rest = &result[start + 6..];
-                let Some(end_rel) = rest.find('}') else {
-                    break;
-                };
-                let path = &rest[..end_rel];
-                let val = lookup_json_path(&parsed, path)
-                    .ok_or_else(|| format!("JSON path '{path}' not found in response"))?;
-                let replacement = json_value_to_string(val);
-                result.replace_range(start..start + 6 + end_rel + 1, &replacement);
-            }
-        }
-
-        let final_url = result.trim();
-        if final_url.starts_with("http://") || final_url.starts_with("https://") {
-            return Ok(final_url.to_string());
-        }
-        return Err(format!(
-            "Resolved URL '{final_url}' does not start with http(s)://"
-        ));
-    }
-
-    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        return Ok(trimmed.to_string());
-    }
-
-    Err(format!(
-        "Uploader returned unexpected response: {}",
-        trimmed.chars().take(160).collect::<String>()
-    ))
-}
-
-fn expand_header_tokens(
-    input: &str,
-    prefix: &str,
-    suffix: char,
-    headers: &reqwest::header::HeaderMap,
-) -> String {
-    let mut out = input.to_string();
-    while let Some(start) = out.find(prefix) {
-        let rest = &out[start + prefix.len()..];
-        let Some(end_rel) = rest.find(suffix) else {
-            break;
-        };
-        let name = rest[..end_rel].trim();
-        let val = headers
-            .get(name)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or("")
-            .to_string();
-        out.replace_range(start..start + prefix.len() + end_rel + suffix.len_utf8(), &val);
-    }
-    out
-}
+#[cfg(test)]
+use super::response::expand_response_url;
 
 /// Extract the final URL from a host response using ShareX `$json:...$` / `{json:...}`
 /// / `$response$` patterns, or falling back to a plain-text HTTP(S) response.
@@ -422,12 +324,10 @@ mod tests {
         let url = extract_sharex_url(&cfg.url_pattern, resp).expect("extract $json");
         assert_eq!(url, "https://cdn.imgchest.com/files/abc123.png");
 
-        let brace =
-            extract_sharex_url("{json:data.images[0].link}", resp).expect("extract {json}");
+        let brace = extract_sharex_url("{json:data.images[0].link}", resp).expect("extract {json}");
         assert_eq!(brace, "https://cdn.imgchest.com/files/abc123.png");
 
-        let plain =
-            extract_sharex_url("", "https://files.catbox.moe/xyz987.jpg\n").expect("plain");
+        let plain = extract_sharex_url("", "https://files.catbox.moe/xyz987.jpg\n").expect("plain");
         assert_eq!(plain, "https://files.catbox.moe/xyz987.jpg");
     }
 
@@ -519,8 +419,8 @@ mod tests {
             "Location",
             reqwest::header::HeaderValue::from_static("https://cdn.example.com/img.png"),
         );
-        let url = expand_response_url("{header:Location}", "", &headers, &ctx)
-            .expect("header token");
+        let url =
+            expand_response_url("{header:Location}", "", &headers, &ctx).expect("header token");
         assert_eq!(url, "https://cdn.example.com/img.png");
     }
 

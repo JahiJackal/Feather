@@ -13,6 +13,8 @@ Use this guide when a value goes stale, disappears after eviction or keeps consu
 
 ## Profiles and appearance
 
+One [startup task](../../crates/feather-ui/src/app/events/mappings.rs) loads the [last valid mapping table](../../crates/fchat-storage/src/settings/mappings.rs) for all tabs, then refreshes it from F-List. Profile fields, stock kink names and character search share the result. Failed downloads log a warning and retry after five seconds, doubling the delay up to five minutes. The first successful refresh ends the loop. Cache write failures still allow the new labels to appear in memory.
+
 [ProfileCache](../../crates/feather-ui/src/profile/cache.rs) targets 100 full profiles. Reads refresh recency. The minute sweep expires entries idle for 30 minutes, then removes the least recently used unprotected entries above the target. [sweep_profiles](../../crates/feather-ui/src/app/frame.rs) protects signed-in characters, selected DM partners, open and parked viewers and active comparisons.
 
 - A profile entry caches normalized choices and can hold a matching report. Reuse depends on the viewer revision and matching settings. Replacing the target replaces its entry. Mapping refresh clears cached matches.

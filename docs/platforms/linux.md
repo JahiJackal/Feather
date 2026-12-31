@@ -29,5 +29,6 @@ The launcher goes to `~/.local/share/applications/feather.desktop` and icons to 
 ## Linux-specific checks
 
 - [Startup](../../crates/feather-ui/src/main.rs) prefers X11 or XWayland when `DISPLAY` exists, to support file drops. Setting `FCHAT_FORCE_WAYLAND=1` suppresses that explicit X11 choice. Test drag and drop under the actual session backend.
+- **Integrated window controls (X11/XWayland).** **Appearance → Integrate window controls into Feather's title bar** hides the system frame and draws minimize, maximize and close in the top bar. Test the menu (Settings, Manage Data, the four Tools entries and Logs), tab reordering, title-bar drag and double-click, all window edges and corners, and the quit confirmation. The setting is absent in native Wayland sessions, including when `FCHAT_FORCE_WAYLAND=1` is set.
 - [Instance activation](../../crates/feather-ui/src/instance/unix.rs) uses a Unix datagram socket in the user runtime directory, falling back to the cache directory.
 - [Release packaging](../../.github/workflows/release.yml) stages the executable, icons, launcher and `AppRun` into an x86_64 AppImage. The [updater](../../crates/feather-ui/src/updater/install.rs) uses `APPIMAGE` to identify that installation. Refresh a source installation with the build and install steps above.

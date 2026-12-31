@@ -15,7 +15,7 @@ Start by asking which values two characters on the same server should see in com
 
 ## Switching characters
 
-Feather supports up to three tabs. The active index is a position. The stable tab ID identifies the owner of widget state, tray actions and asynchronous work. Reordering preserves the ID. Logout replaces it.
+Feather supports up to five tabs, matching F-Chat's five simultaneous character connections. The active index is a position. The stable tab ID identifies the owner of widget state, tray actions and asynchronous work. Reordering preserves the ID. Logout replaces it.
 
 1. `select_tab` resets transient focus, selection, drag state and the feed cache when the active tab changes.
 2. `AppTab::activate` parks the outgoing character's dialogs on its tab and moves the incoming dialogs into `ModalStates.character`. Switching back restores the same draft and viewer.

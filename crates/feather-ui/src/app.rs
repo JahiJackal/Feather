@@ -5,6 +5,7 @@ mod frame;
 mod tab_bar;
 mod tabs;
 mod tools_menu;
+mod window_controls;
 mod windows;
 #[cfg(any(windows, test))]
 pub(crate) mod windows_alt_codes;
@@ -26,7 +27,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
 
-const MAX_TABS: usize = 3;
+/// F-Chat accepts up to five simultaneous character connections per account.
+const MAX_TABS: usize = 5;
 /// Automatically refresh the eicon index via incremental deltas every hour (matching Horizon).
 const EICON_REFRESH_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// Retry interval when an automatic eicon sync fails (e.g. offline at launch).
@@ -89,6 +91,7 @@ pub struct FeatherApp {
     last_auto_backup_check: Instant,
     attention_requested: bool,
     last_window_title: String,
+    integrated_titlebar_active: bool,
     suppress_close_confirm: bool,
     tray: Option<tray_icon::TrayIcon>,
     last_tray_chars: Vec<(usize, String)>,
@@ -215,6 +218,8 @@ impl FeatherApp {
             last_auto_backup_check: Instant::now() - Duration::from_secs(50),
             attention_requested: false,
             last_window_title: "Feather".to_string(),
+            // Synchronized to the real window on the first update.
+            integrated_titlebar_active: false,
             suppress_close_confirm: false,
             tray: crate::load_app_icon()
                 .and_then(|ic| crate::tray::build_tray(ic.rgba, ic.width, ic.height)),
@@ -235,8 +240,8 @@ impl FeatherApp {
 }
 
 impl eframe::App for FeatherApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        let palette = self.prepare_frame(ctx);
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        let palette = self.prepare_frame(ctx, frame);
         self.tick_sessions(ctx);
         let top = self.render_tab_bar(ctx, &palette);
         let actions = self.render_active_tab(ctx, &palette, top);

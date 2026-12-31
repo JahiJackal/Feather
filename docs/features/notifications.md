@@ -16,6 +16,8 @@
 
 [Session totals](../../crates/fchat-core/src/session/conversations.rs) expose separate values. [Top tabs](../../crates/feather-ui/src/app/tab_bar.rs) use `character_tab_alerts`. The [window title](../../crates/feather-ui/src/app/frame.rs) uses broader totals, including the console, and can show a dot for ordinary unread activity. Reading clears both counters.
 
+The numeric tab count is part of the tab label, so **Picture Only** tabs keep the alert highlight and outline without the number. See [Appearance settings](settings.md).
+
 ## Trace a missing or extra alert
 
 1. Check ignored senders, mute and conversation notification overrides. A disabled notification can still leave ordinary unread activity. Ads-only mode suppresses the ordinary channel chat marker.

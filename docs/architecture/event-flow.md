@@ -29,7 +29,7 @@ Choose a helper from [app/events/mod.rs](../../crates/feather-ui/src/app/events/
 
 ### Uploading an image
 
-In [files.rs](../../crates/feather-ui/src/app/events/files.rs), `pick_image_to_upload` takes the initiating tab ID and conversation key. When the picker returns, `upload_picked` checks both through `AppTab::upload_target`. Selected and dropped files use the same [preparation step](../../crates/feather-ui/src/uploader/file.rs), which checks video support before reading a path in the background. The owning tab polls its uploader and inserts the completed link. A different tab can have an identical conversation key.
+In [files.rs](../../crates/feather-ui/src/app/events/files.rs), `pick_image_to_upload` captures the initiating tab ID, conversation key and an uploader settings snapshot. A one-time host overrides both media defaults in this snapshot. When the picker returns, `upload_picked` checks both through `AppTab::upload_target`. Selected and dropped files use the same [preparation step](../../crates/feather-ui/src/uploader/file.rs), which checks video support before reading a path in the background. The owning tab polls its uploader and inserts the public link. Its [in-memory history](../../crates/feather-ui/src/uploader/history.rs) retains up to 50 successful chat uploads with optional deletion links. Deletion links never enter drafts automatically. A different tab can have an identical conversation key.
 
 ## From a WebSocket message to a tab highlight
 

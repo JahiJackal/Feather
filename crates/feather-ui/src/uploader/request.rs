@@ -1,121 +1,18 @@
+use super::providers::{resolve_provider_request, share_nextcloud};
+use super::response::{expand_response_url, resolve_response};
 use super::sxcu::{
-    build_form_urlencoded_body, build_multipart_body, build_request_url, expand_request_template,
-    expand_response_url, json_value_to_string, ShareXBodyType, SxcuTemplateContext,
+    build_form_urlencoded_body, build_multipart_body, ShareXBodyType, SxcuTemplateContext,
 };
 use super::{UploadEvent, UploadFile, UploadPhase};
 use fchat_storage::ImageUploaderSettings;
-use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc};
 
 const CHUNK_SIZE: usize = 16 * 1024;
 
-struct ResolvedRequest {
-    method: reqwest::Method,
-    url: String,
-    headers: BTreeMap<String, String>,
-    body_type: ShareXBodyType,
-    fields: Vec<(String, String)>,
-    file_form_name: String,
-    raw_data: String,
-    url_pattern: String,
-}
-
-fn resolve_provider_request(
-    settings: &ImageUploaderSettings,
-    tpl_ctx: &SxcuTemplateContext,
-) -> Result<ResolvedRequest, String> {
-    match settings.active_provider.as_str() {
-        "catbox" => {
-            let mut fields = vec![("reqtype".to_string(), "fileupload".to_string())];
-            if !settings.catbox_userhash.trim().is_empty() {
-                fields.push((
-                    "userhash".to_string(),
-                    settings.catbox_userhash.trim().to_string(),
-                ));
-            }
-            Ok(ResolvedRequest {
-                method: reqwest::Method::POST,
-                url: "https://catbox.moe/user/api.php".into(),
-                headers: BTreeMap::new(),
-                body_type: ShareXBodyType::MultipartFormData,
-                fields,
-                file_form_name: "fileToUpload".into(),
-                raw_data: String::new(),
-                url_pattern: String::new(),
-            })
-        }
-        "imgchest" => {
-            let key = settings.imgchest_api_key.trim();
-            if key.is_empty() {
-                return Err("ImgChest API key is not configured in Settings -> Uploader.".into());
-            }
-            let mut headers = BTreeMap::new();
-            headers.insert("Authorization".into(), format!("Bearer {key}"));
-            Ok(ResolvedRequest {
-                method: reqwest::Method::POST,
-                url: "https://api.imgchest.com/v1/post".into(),
-                headers,
-                body_type: ShareXBodyType::MultipartFormData,
-                fields: Vec::new(),
-                file_form_name: "images[]".into(),
-                raw_data: String::new(),
-                url_pattern: "$json:data.images[0].link$".into(),
-            })
-        }
-        other => {
-            let name = other.strip_prefix("sharex:").unwrap_or(other);
-            let cfg = settings
-                .sharex_uploaders
-                .iter()
-                .find(|u| u.display_name().eq_ignore_ascii_case(name) || u.request_url == name)
-                .ok_or_else(|| format!("Custom ShareX uploader '{name}' not found."))?;
-            if cfg.request_url.trim().is_empty() {
-                return Err(format!(
-                    "Uploader '{}' has an empty RequestURL.",
-                    cfg.display_name()
-                ));
-            }
-            let method =
-                reqwest::Method::from_bytes(cfg.request_method.trim().to_uppercase().as_bytes())
-                    .unwrap_or(reqwest::Method::POST);
-            let body_type = ShareXBodyType::from_config(&cfg.body, &method, &cfg.headers);
-            let url = build_request_url(&cfg.request_url, &cfg.parameters, tpl_ctx);
-            let headers = cfg
-                .headers
-                .iter()
-                .map(|(k, v)| (k.clone(), expand_request_template(v, tpl_ctx, false)))
-                .collect();
-            let fields = cfg
-                .arguments
-                .iter()
-                .map(|(k, v)| {
-                    let s = json_value_to_string(v);
-                    (k.clone(), expand_request_template(&s, tpl_ctx, false))
-                })
-                .collect();
-            let file_form_name = if cfg.file_form_name.trim().is_empty() {
-                "fileToUpload".to_string()
-            } else {
-                cfg.file_form_name.clone()
-            };
-            let raw_data = if cfg.data.is_empty() {
-                String::new()
-            } else {
-                expand_request_template(&cfg.data, tpl_ctx, false)
-            };
-            Ok(ResolvedRequest {
-                method,
-                url,
-                headers,
-                body_type,
-                fields,
-                file_form_name,
-                raw_data,
-                url_pattern: cfg.url_pattern.clone(),
-            })
-        }
-    }
+pub(super) struct Uploaded {
+    pub url: String,
+    pub deletion_url: Option<String>,
 }
 
 pub(super) async fn execute_upload(
@@ -126,8 +23,19 @@ pub(super) async fn execute_upload(
     total_bytes: Arc<AtomicU64>,
     tx: mpsc::Sender<UploadEvent>,
     ctx: egui::Context,
-) -> Result<String, String> {
-    let (final_name, mime, payload_bytes) = file.prepare(&settings).await?;
+) -> Result<Uploaded, String> {
+    let (mut final_name, mime, payload_bytes) = file.prepare(&settings).await?;
+    if settings.active_provider == "tmpfiles" && payload_bytes.len() > 100 * 1024 * 1024 {
+        return Err("TmpFiles accepts files up to 100 MB.".into());
+    }
+    if settings.randomize_filename {
+        final_name = super::file::random_filename(&final_name);
+    }
+
+    let _ = tx.send(UploadEvent::Prepared {
+        id,
+        filename: final_name.clone(),
+    });
 
     // 2. Resolve provider request & expand ShareX templates using the final filename
     let tpl_ctx = SxcuTemplateContext::new(&final_name, &mime);
@@ -202,7 +110,16 @@ pub(super) async fn execute_upload(
         Ok::<Vec<u8>, std::io::Error>(chunk)
     }));
 
-    let client = reqwest::Client::builder()
+    let mut client = reqwest::Client::builder();
+    // Built-in destinations must never forward custom secrets (e.g. AccessKey)
+    // or auto-share a redirect target. Preserve existing ShareX redirect behavior.
+    if super::BUILT_INS
+        .iter()
+        .any(|&(key, _)| key == settings.active_provider)
+    {
+        client = client.redirect(reqwest::redirect::Policy::none());
+    }
+    let client = client
         .user_agent(format!("Feather/{}", fchat_protocol::CLIENT_VERSION))
         .timeout(std::time::Duration::from_secs(
             if mime.starts_with("video/") { 900 } else { 60 },
@@ -229,23 +146,115 @@ pub(super) async fn execute_upload(
         req = req.header(k.as_str(), v.as_str());
     }
 
+    let nextcloud = settings.active_provider == "nextcloud";
+    if nextcloud {
+        req = req.basic_auth(
+            settings.nextcloud_user.trim(),
+            Some(settings.nextcloud_app_password.trim()),
+        );
+    }
     let req = req.body(reqwest::Body::wrap_stream(stream));
 
     let resp = req
         .send()
         .await
-        .map_err(|e| format!("Upload request failed: {e}"))?;
+        .map_err(|e| format!("Upload request failed: {}", e.without_url()))?;
+    let sharing = nextcloud && resp.status().is_success();
+    let resp = if sharing {
+        share_nextcloud(&client, &settings, &tpl_ctx)
+            .await
+            .map_err(|e| format!("File saved to Nextcloud, but sharing failed: {e}"))?
+    } else {
+        resp
+    };
     let status = resp.status();
     let resp_headers = resp.headers().clone();
     let text = resp
         .text()
         .await
-        .map_err(|e| format!("Failed to read server response: {e}"))?;
+        .map_err(|e| format!("Failed to read server response: {}", e.without_url()))?;
 
-    if !status.is_success() {
-        let preview: String = text.trim().chars().take(180).collect();
-        return Err(format!("HTTP {}: {}", status.as_u16(), preview));
+    let url = resolve_response(
+        status,
+        &req_spec.url_pattern,
+        &req_spec.error_pattern,
+        &text,
+        &resp_headers,
+        &tpl_ctx,
+    )
+    .map_err(|e| {
+        if sharing {
+            format!("File saved to Nextcloud, but sharing failed: {e}")
+        } else {
+            e
+        }
+    })?;
+    let deletion_url = deletion_link(
+        &req_spec.deletion_pattern,
+        &text,
+        &resp_headers,
+        &tpl_ctx,
+        &url,
+    );
+    Ok(Uploaded { url, deletion_url })
+}
+
+fn deletion_link(
+    pattern: &str,
+    text: &str,
+    headers: &reqwest::header::HeaderMap,
+    ctx: &SxcuTemplateContext,
+    public_url: &str,
+) -> Option<String> {
+    if pattern.trim().is_empty() {
+        None
+    } else {
+        expand_response_url(pattern, text, headers, ctx)
+            .ok()
+            .filter(|link| link.starts_with("https://") && link != public_url)
     }
+}
 
-    expand_response_url(&req_spec.url_pattern, &text, &resp_headers, &tpl_ctx)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn optional_deletion_link_must_be_separate_and_https() {
+        let cfg = super::super::parse_sxcu(
+            r#"{
+            "RequestURL":"https://example.org/upload",
+            "URL":"{json:url}", "DeletionURL":"{json:delete_url}"
+        }"#,
+        )
+        .unwrap();
+        let settings = ImageUploaderSettings {
+            active_provider: format!("sharex:{}", cfg.display_name()),
+            sharex_uploaders: vec![cfg],
+            ..Default::default()
+        };
+        let ctx = SxcuTemplateContext::new("file.png", "image/png");
+        let req = resolve_provider_request(&settings, &ctx).unwrap();
+        let extract = |text| {
+            deletion_link(
+                &req.deletion_pattern,
+                text,
+                &Default::default(),
+                &ctx,
+                "https://example.org/view",
+            )
+        };
+        assert_eq!(
+            extract(r#"{"delete_url":"https://example.org/remove"}"#).as_deref(),
+            Some("https://example.org/remove")
+        );
+        for text in [
+            "{}",
+            r#"{"delete_url":"file:///tmp/image"}"#,
+            r#"{"delete_url":"http://example.org/delete"}"#,
+            r#"{"delete_url":"https://example.org/view"}"#,
+        ] {
+            assert_eq!(extract(text), None);
+        }
+    }
 }

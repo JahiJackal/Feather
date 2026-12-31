@@ -191,7 +191,9 @@ impl FeatherApp {
             }
         }
         #[cfg(windows)]
-        if self.modals.active == ActiveModal::Settings && self.modals.settings_tab == 7 {
+        if self.modals.active == ActiveModal::Settings
+            && self.modals.settings_tab == crate::settings::SettingsTab::Installation
+        {
             self.modals.prepare_installation(
                 self.settings_store.data_dir(),
                 &self.log_store,

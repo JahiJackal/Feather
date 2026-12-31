@@ -3,8 +3,8 @@
 use crate::audio;
 use crate::fonts::bold_font_family;
 use crate::modals::{show_centered_modal, ActiveModal, ModalAction, ModalStates};
-use crate::settings::chat::render_chat_bbcode_tab;
-use crate::settings::search as settings_search;
+use crate::settings::chat::{render_chat_bbcode_tab, render_chat_display_tab};
+use crate::settings::{search as settings_search, SettingsTab};
 use crate::theme::ThemePalette;
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
 use fchat_core::SoundId;
@@ -13,20 +13,6 @@ use fchat_storage::GeneralSettings;
 
 mod appearance;
 mod footer;
-
-pub(crate) const SETTINGS_CATEGORIES: &[(usize, &str)] = &[
-    (0, "Appearance"),
-    (8, "Theme"),
-    (1, "Chat & BBCode"),
-    (2, "Notifications & Pings"),
-    (3, "Logging & Idle"),
-    (4, "Uploader"),
-    (5, "Visualiser"),
-    (9, "Matching"),
-    (6, "Profile Metadata"),
-    #[cfg(windows)]
-    (7, "Installation"),
-];
 
 pub fn show_settings(
     ctx: &egui::Context,
@@ -134,22 +120,23 @@ pub fn show_settings(
                                 ui.vertical(|ui| {
                                     let row_gap = if compact { 2.0 } else { 4.0 };
                                     ui.spacing_mut().item_spacing.y = row_gap;
-                                    let row_h = ((body_h - 42.) / SETTINGS_CATEGORIES.len() as f32
+                                    let row_h = ((body_h - 42.) / SettingsTab::ALL.len() as f32
                                         - row_gap)
                                         .clamp(
                                             if compact { 20. } else { 23. },
                                             if compact { 26. } else { 34. },
                                         );
-                                    for &(idx, label) in SETTINGS_CATEGORIES {
+                                    for &tab in SettingsTab::ALL {
+                                        let label = tab.label();
                                         let match_count = if searching {
                                             settings_search::count_matches_for_tab(
                                                 &search_results,
-                                                idx,
+                                                tab,
                                             )
                                         } else {
                                             0
                                         };
-                                        let active = !searching && modals.settings_tab == idx;
+                                        let active = !searching && modals.settings_tab == tab;
                                         let btn_w = ui.available_width();
                                         let (rect, resp) = ui.allocate_exact_size(
                                             Vec2::new(btn_w, row_h),
@@ -238,11 +225,7 @@ pub fn show_settings(
                                         if resp.clicked() {
                                             modals.settings_search.clear();
                                             modals.settings_search_target = None;
-                                            if idx == 6 {
-                                                modals.active = ActiveModal::ProfileMetadata;
-                                            } else {
-                                                modals.settings_tab = idx;
-                                            }
+                                            modals.settings_tab = tab;
                                         }
                                     }
 
@@ -287,11 +270,7 @@ pub fn show_settings(
                                 );
                             });
                         } else {
-                            let cat_title = SETTINGS_CATEGORIES
-                                .iter()
-                                .find(|(i, _)| *i == modals.settings_tab)
-                                .map(|(_, l)| *l)
-                                .unwrap_or("Settings");
+                            let cat_title = modals.settings_tab.label();
                             ui.label(
                                 RichText::new(cat_title)
                                     .family(bold_font_family())
@@ -335,30 +314,32 @@ pub fn show_settings(
                                     ui.spacing_mut().item_spacing.y = content_gap;
                                     settings_search::render_jump_banner(ui, modals, palette);
                                     match modals.settings_tab {
-                                        0 => appearance::render(
+                                        SettingsTab::General => render_general_tab(ui, general),
+                                        SettingsTab::Appearance => appearance::render(
                                             ui, modals, general, palette, actions,
                                         ),
-                                        9 => crate::settings::matching::render(
+                                        SettingsTab::Matching => crate::settings::matching::render(
                                             ui,
                                             &mut general.matching,
                                         ),
-                                        8 => crate::settings::theme::render(
+                                        SettingsTab::Theme => crate::settings::theme::render(
                                             ui,
                                             &mut modals.theme_editor,
                                             general,
                                             actions,
                                         ),
-                                        1 => render_chat_bbcode_tab(
+                                        SettingsTab::ChatDisplay => render_chat_display_tab(ui, general),
+                                        SettingsTab::Chat => render_chat_bbcode_tab(
                                             ui, modals, general, palette, actions,
                                         ),
-                                        2 => render_notifications_tab(ui, modals, general),
-                                        3 => render_logging_idle_tab(
+                                        SettingsTab::Notifications => render_notifications_tab(ui, modals, general),
+                                        SettingsTab::Data => render_data_tab(
                                             ui, modals, general, palette, actions,
                                         ),
-                                        4 => crate::settings::uploader::render(
+                                        SettingsTab::Uploader => crate::settings::uploader::render(
                                             ui, modals, general, palette, actions,
                                         ),
-                                        5 => {
+                                        SettingsTab::Visualiser => {
                                             crate::visualiser::model_settings::render(
                                                 ui, general, palette,
                                             );
@@ -367,10 +348,9 @@ pub fn show_settings(
                                             );
                                         }
                                         #[cfg(windows)]
-                                        7 => crate::settings::installation::render_installation_tab(
+                                        SettingsTab::Installation => crate::settings::installation::render_installation_tab(
                                             ui, modals, palette, actions,
                                         ),
-                                        _ => {}
                                     }
                                 });
                         }
@@ -390,6 +370,24 @@ pub fn show_settings(
         modals.apply_settings_edits(general);
         actions.push(ModalAction::SaveGeneralSettings);
     }
+}
+
+fn render_general_tab(ui: &mut egui::Ui, general: &mut GeneralSettings) {
+    ui.strong("Updates");
+    ui.checkbox(
+        &mut general.check_for_updates,
+        "Automatically check for updates",
+    );
+    ui.small("Feather checks GitHub at startup and every four hours while open.");
+    ui.separator();
+    ui.strong("Status");
+    ui.horizontal(|ui| {
+        ui.label("Auto-idle timer (minutes, 0 = disabled):");
+        ui.add(egui::DragValue::new(&mut general.idle_timer_minutes).range(0..=1440));
+    });
+    ui.small(
+        "Saved for Horizon compatibility. Feather does not yet change your status automatically.",
+    );
 }
 
 fn render_notifications_tab(
@@ -424,20 +422,17 @@ fn render_notifications_tab(
     ui.add(egui::TextEdit::singleline(&mut modals.hl_users_buf).desired_width(f32::INFINITY));
 }
 
-fn render_logging_idle_tab(
+fn render_data_tab(
     ui: &mut egui::Ui,
     modals: &mut ModalStates,
     general: &mut GeneralSettings,
     palette: &ThemePalette,
     actions: &mut Vec<ModalAction>,
 ) {
+    ui.strong("Chat logs");
     ui.checkbox(&mut general.log_messages, "Log Private Messages & Console");
     ui.checkbox(&mut general.log_channels, "Log Channel Messages");
     ui.checkbox(&mut general.log_ads, "Log Channel RP Ads");
-    ui.horizontal(|ui| {
-        ui.label("Auto-idle timer (minutes, 0 = disabled):");
-        ui.add(egui::DragValue::new(&mut general.idle_timer_minutes).range(0..=1440));
-    });
     ui.separator();
     ui.label(
         RichText::new("Log Directory (leave empty for default Feather data folder):").strong(),
@@ -446,7 +441,7 @@ fn render_logging_idle_tab(
         let dir_w = (ui.available_width() - 170.0).max(200.0);
         ui.add(
             egui::TextEdit::singleline(&mut modals.custom_log_dir_buf)
-                .hint_text("Default (~/.local/share/feather)")
+                .hint_text("Default Feather data folder")
                 .desired_width(dir_w),
         );
         if ui.button("📂 Browse...").clicked() {
@@ -475,16 +470,25 @@ fn render_logging_idle_tab(
             }
         });
     }
-    ui.add_space(6.0);
-    ui.horizontal(|ui| {
-        if ui.button("📦 Import, Export & Auto-Backups...").clicked() {
-            modals.backup_inventory_loaded = false;
-            modals.active = ActiveModal::ImportBackup;
-        }
-    });
     ui.label(
         RichText::new("Logs are saved in Horizon's exact binary <key> + <key>.idx format.")
             .small()
             .color(palette.text_muted),
     );
+    ui.separator();
+    ui.strong("Backups and syncing");
+    ui.small("Import from Horizon, restore or export a ZIP, schedule backups or pair computers.");
+    ui.horizontal_wrapped(|ui| {
+        let manage = ui.button("Manage Data…").clicked();
+        let sync = ui.button("Syncing…").clicked();
+        if manage || sync {
+            if sync {
+                modals.backup_tab = crate::backup_modal::SYNC_TAB;
+            } else if modals.backup_tab == crate::backup_modal::SYNC_TAB {
+                modals.backup_tab = 0;
+            }
+            modals.backup_inventory_loaded = false;
+            modals.active = ActiveModal::ImportBackup;
+        }
+    });
 }

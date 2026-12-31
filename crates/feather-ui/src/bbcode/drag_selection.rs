@@ -11,7 +11,7 @@ fn hit_test_atoms(atoms: &[SelectableAtom], pos: Pos2) -> Option<SelPoint> {
     let mut best: Option<(f32, SelPoint)> = None;
 
     for (idx, atom) in atoms.iter().enumerate() {
-        match atom {
+        let (bounds, offset) = match atom {
             SelectableAtom::Text {
                 rect,
                 galley_pos,
@@ -26,71 +26,40 @@ fn hit_test_atoms(atoms: &[SelectableAtom], pos: Pos2) -> Option<SelPoint> {
                 text,
                 ..
             } => {
-                let dx = if pos.x < rect.min.x {
-                    rect.min.x - pos.x
-                } else if pos.x > rect.max.x {
-                    pos.x - rect.max.x
-                } else {
-                    0.0
-                };
-                let dy = if pos.y < rect.min.y {
-                    rect.min.y - pos.y
-                } else if pos.y > rect.max.y {
-                    pos.y - rect.max.y
-                } else {
-                    0.0
-                };
-                // Weight vertical distance higher so dragging horizontally on a row stays on that row
-                let dist = dy * 4.0 + dx;
+                // A wrapped run's bounding box can also contain widgets beside its
+                // first or last row. Only the text on the pointed row is a hit.
+                let mut bounds = *rect;
                 let char_idx = if pos.y < rect.min.y {
                     0
                 } else if pos.y > rect.max.y {
                     text.chars().count()
                 } else if let Some(g) = galley {
-                    let local = pos - *galley_pos;
-                    g.cursor_from_pos(local)
-                        .ccursor
-                        .index
-                        .min(text.chars().count())
+                    let cursor = g.cursor_from_pos(pos - *galley_pos);
+                    if let Some(row) = g.rows.get(cursor.rcursor.row) {
+                        bounds = row.rect.translate(galley_pos.to_vec2());
+                    }
+                    cursor.ccursor.index.min(text.chars().count())
                 } else {
                     0
                 };
-                let pt = SelPoint {
-                    atom: idx,
-                    offset: char_idx,
-                };
-                if best.is_none_or(|(bd, _)| dist < bd) {
-                    best = Some((dist, pt));
-                }
+                (bounds, char_idx)
             }
             SelectableAtom::Atomic { rect, .. } => {
-                let dx = if pos.x < rect.min.x {
-                    rect.min.x - pos.x
-                } else if pos.x > rect.max.x {
-                    pos.x - rect.max.x
-                } else {
-                    0.0
-                };
-                let dy = if pos.y < rect.min.y {
-                    rect.min.y - pos.y
-                } else if pos.y > rect.max.y {
-                    pos.y - rect.max.y
-                } else {
-                    0.0
-                };
-                let dist = dy * 4.0 + dx;
                 let offset =
                     if pos.y > rect.max.y || (pos.y >= rect.min.y && pos.x >= rect.center().x) {
                         1
                     } else {
                         0
                     };
-                let pt = SelPoint { atom: idx, offset };
-                if best.is_none_or(|(bd, _)| dist < bd) {
-                    best = Some((dist, pt));
-                }
+                (*rect, offset)
             }
-            SelectableAtom::Newline => {}
+            SelectableAtom::Newline => continue,
+        };
+        // Weight vertical distance higher so horizontal drags stay on the row.
+        let delta = (pos - bounds.clamp(pos)).abs();
+        let dist = delta.y * 4.0 + delta.x;
+        if best.is_none_or(|(bd, _)| dist < bd) {
+            best = Some((dist, SelPoint { atom: idx, offset }));
         }
     }
 

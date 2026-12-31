@@ -10,7 +10,7 @@ This guide describes the requests Feather makes. Check [protocol constants and U
 | --- | --- | --- |
 | Chat, channel membership and presence | [WebSocket loop](../../crates/fchat-core/src/session/ws.rs) and [command codecs](../../crates/fchat-protocol/src/commands.rs) | `ClientCommand::encode` and `ServerCommand::decode` handle three-letter commands with optional JSON |
 | Profiles, bookmarks, account friends, memos and guestbooks | [ApiClient](../../crates/fchat-protocol/src/api.rs) | Most methods use `query_api` with an account and ticket |
-| Kink, infotag and search mappings | `ApiClient::get_mapping_list` | Unauthenticated GET to `/json/api/mapping-list.php` |
+| Kink, infotag and search mappings | [ApiClient::get_mapping_list](../../crates/fchat-protocol/src/api/mappings.rs) | Unauthenticated GET to `/json/api/mapping-list.php`. Reject HTTP errors, API errors and incomplete mappings before updating the [shared cache](../architecture/caching.md#profiles-and-appearance). |
 | Additional gallery information | `ApiClient::fetch_profile_images` | POST `character_id` to `/json/profile-images.json` |
 | Site message and note counters | [Site session](../../crates/fchat-protocol/src/site_session.rs) | Separate cookie and CSRF login flow with HTML parsing |
 | Eicon search index | [Eicon sync](../../crates/fchat-protocol/src/api/eicons.rs) | External index and delta feeds. Image URLs use separate helpers |

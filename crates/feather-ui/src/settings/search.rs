@@ -1,10 +1,11 @@
 //! Searchable index and results view for Feather Settings.
 
 mod catalog;
-pub use catalog::{SettingEntry, SETTINGS_INDEX};
+use crate::settings::SettingsTab;
+pub use catalog::SettingEntry;
 
 use crate::fonts::bold_font_family;
-use crate::modals::{ActiveModal, ModalStates};
+use crate::modals::ModalStates;
 use crate::theme::ThemePalette;
 use egui::{Color32, RichText, Sense, Stroke, Ui, Vec2};
 
@@ -21,8 +22,7 @@ pub fn search_settings(query: &str) -> Vec<&'static SettingEntry> {
     }
     let full_query = tokens.join(" ");
 
-    let mut scored: Vec<(i32, usize, &'static SettingEntry)> = SETTINGS_INDEX
-        .iter()
+    let mut scored: Vec<(i32, usize, &'static SettingEntry)> = catalog::entries()
         .enumerate()
         .filter_map(|(idx, entry)| {
             let score = score_entry(entry, &tokens, &full_query)?;
@@ -36,7 +36,7 @@ pub fn search_settings(query: &str) -> Vec<&'static SettingEntry> {
 
 fn score_entry(entry: &SettingEntry, tokens: &[String], full_query: &str) -> Option<i32> {
     let title = entry.title.to_lowercase();
-    let category = entry.category.to_lowercase();
+    let category = entry.tab.label().to_lowercase();
     let description = entry.description.to_lowercase();
 
     let mut total_score = 0_i32;
@@ -86,20 +86,15 @@ fn score_entry(entry: &SettingEntry, tokens: &[String], full_query: &str) -> Opt
 }
 
 /// Count how many search results belong to `tab`.
-pub fn count_matches_for_tab(results: &[&SettingEntry], tab: usize) -> usize {
+pub fn count_matches_for_tab(results: &[&SettingEntry], tab: SettingsTab) -> usize {
     results.iter().filter(|entry| entry.tab == tab).count()
 }
 
 /// Navigate to the category containing `entry` and clear the search query.
 pub fn navigate_to_entry(modals: &mut ModalStates, entry: &SettingEntry) {
     modals.settings_search.clear();
-    if entry.tab == 6 {
-        modals.settings_search_target = None;
-        modals.active = ActiveModal::ProfileMetadata;
-    } else {
-        modals.settings_tab = entry.tab;
-        modals.settings_search_target = Some(entry.title);
-    }
+    modals.settings_tab = entry.tab;
+    modals.settings_search_target = Some(entry.title);
 }
 
 /// Render clickable search results inside the right-hand Settings pane.
@@ -157,7 +152,7 @@ pub fn render_search_results(
                             .inner_margin(egui::Margin::symmetric(6, 2))
                             .show(ui, |ui| {
                                 ui.label(
-                                    RichText::new(entry.category)
+                                    RichText::new(entry.tab.label())
                                         .small()
                                         .color(palette.accent_hover),
                                 );
@@ -227,11 +222,9 @@ pub fn render_jump_banner(ui: &mut Ui, modals: &mut ModalStates, palette: &Theme
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .add(
-                            egui::Button::new(
-                                RichText::new("✕").small().color(palette.text_muted),
-                            )
-                            .fill(Color32::TRANSPARENT)
-                            .min_size(Vec2::new(18.0, 18.0)),
+                            egui::Button::new(RichText::new("✕").small().color(palette.text_muted))
+                                .fill(Color32::TRANSPARENT)
+                                .min_size(Vec2::new(18.0, 18.0)),
                         )
                         .on_hover_text("Dismiss")
                         .clicked()
@@ -250,7 +243,6 @@ pub fn render_jump_banner(ui: &mut Ui, modals: &mut ModalStates, palette: &Theme
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::settings_modal::SETTINGS_CATEGORIES;
     use std::collections::HashSet;
 
     #[test]
@@ -282,7 +274,21 @@ mod tests {
 
         let density = search_settings("ui density");
         assert_eq!(density.first().map(|e| e.id), Some("ui_density"));
-        assert!(search_settings("compact").iter().any(|e| e.id == "ui_density"));
+        assert!(search_settings("compact")
+            .iter()
+            .any(|e| e.id == "ui_density"));
+
+        let picture_only = search_settings("picture only");
+        assert_eq!(picture_only.first().map(|e| e.id), Some("top_tab_display"));
+    }
+
+    #[test]
+    fn message_dividers_are_searchable_in_chat_display() {
+        for query in ["dividers", "message dividers", "dividing lines"] {
+            let entry = search_settings(query)[0];
+            assert_eq!(entry.id, "user_message_dividers");
+            assert_eq!(entry.tab, SettingsTab::ChatDisplay);
+        }
     }
 
     #[test]
@@ -293,49 +299,55 @@ mod tests {
 
     #[test]
     fn all_entries_have_unique_ids_and_valid_categories() {
-        let valid_tabs: HashSet<usize> = SETTINGS_CATEGORIES.iter().map(|(id, _)| *id).collect();
         let mut seen_ids = HashSet::new();
-        for entry in SETTINGS_INDEX {
-            assert!(
-                seen_ids.insert(entry.id),
-                "duplicate setting entry id: {}",
-                entry.id
-            );
-            assert!(
-                valid_tabs.contains(&entry.tab),
-                "setting '{}' references unknown tab {}",
-                entry.id,
-                entry.tab
-            );
+        let mut indexed_tabs = HashSet::new();
+        for entry in catalog::entries() {
+            assert!(seen_ids.insert(entry.id), "duplicate setting {}", entry.id);
+            indexed_tabs.insert(entry.tab);
         }
+        assert_eq!(indexed_tabs.len(), SettingsTab::ALL.len());
+        assert_eq!(indexed_tabs, SettingsTab::ALL.iter().copied().collect());
     }
 
     #[test]
     fn category_match_counts_sum_to_total_results() {
         let results = search_settings("color");
         assert!(!results.is_empty());
-        let sum: usize = SETTINGS_CATEGORIES
+        let sum: usize = SettingsTab::ALL
             .iter()
-            .map(|(id, _)| count_matches_for_tab(&results, *id))
+            .map(|tab| count_matches_for_tab(&results, *tab))
             .sum();
         assert_eq!(sum, results.len());
     }
 
     #[test]
-    fn navigate_to_entry_switches_tab_or_opens_profile_metadata() {
+    fn search_routes_to_the_sidebar_section_containing_each_control() {
+        use SettingsTab::*;
         let mut modals = ModalStates::default();
-        modals.settings_search = "spellcheck".into();
-        let spell = search_settings("spellcheck")[0];
-        navigate_to_entry(&mut modals, spell);
-        assert!(modals.settings_search.is_empty());
-        assert_eq!(modals.settings_tab, 1);
-        assert_eq!(modals.settings_search_target, Some(spell.title));
-
-        modals.settings_search = "fpm".into();
-        let fpm = search_settings("fpm")[0];
-        navigate_to_entry(&mut modals, fpm);
-        assert!(modals.settings_search.is_empty());
-        assert_eq!(modals.active, ActiveModal::ProfileMetadata);
-        assert_eq!(modals.settings_search_target, None);
+        for (query, tab) in [
+            ("startup", General),
+            ("afk", General),
+            ("font size", Appearance),
+            ("picture only", Appearance),
+            ("message layout", ChatDisplay),
+            ("compact chat line", ChatDisplay),
+            ("12-hour", ChatDisplay),
+            ("join/leave", ChatDisplay),
+            ("awaiting reply", ChatDisplay),
+            ("spellcheck", Chat),
+            ("inline media", Chat),
+            ("log directory", Data),
+            ("backup", Data),
+            ("sync", Data),
+        ] {
+            modals.settings_search = query.into();
+            let entry = search_settings(query)[0];
+            navigate_to_entry(&mut modals, entry);
+            assert!(modals.settings_search.is_empty());
+            assert_eq!(modals.settings_tab, tab, "{query}");
+            assert_eq!(modals.settings_search_target, Some(entry.title));
+        }
+        assert!(search_settings("fpm").is_empty());
+        assert!(search_settings("profile metadata").is_empty());
     }
 }

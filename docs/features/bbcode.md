@@ -71,6 +71,8 @@ Both modes ignore everything after the first `=` in a matching closing tag, as H
 
 Inline `[icon]` and `[eicon]` images share a 50 × 50 point square. Use `INLINE_ICON_SIZE` for loading placeholders, image slots, line heights and row widths so loading an image preserves the layout.
 
+In chat, only the [wrapped row](../../crates/feather-ui/src/bbcode/inline_layout/wrapping.rs) containing an icon grows to fit it. Text on either side centers vertically beside the icon. The next row starts below it at the full message width. Run `cargo test -p feather-ui icon_wrap_tests` to check [wrapping and drag selection](../../crates/feather-ui/src/bbcode/render/icon_wrap_tests.rs) with leading and mid-message eicons.
+
 Preserve prepared text across repaints. Width, theme and action-message styling belong to the draw pass. Check `BBCodeRenderCtx` for view-specific inline images, spoiler state and visualiser permissions.
 
 ## Reproduce a profile layout bug

@@ -4,6 +4,8 @@
 
 ## What the wizard changes
 
+Open **Tools → Profile Metadata** to edit the active character or start an offline draft. Escape closes the gallery first, then the editor. Closing the editor returns you to the main window.
+
 The [wizard](../../crates/feather-ui/src/settings/fpm_tab.rs) generates BBCode for a character description. The user publishes it on F-List. Feather can copy the code and open the editor, but copying alone leaves the remote profile unchanged.
 
 | Step | Implementation detail |

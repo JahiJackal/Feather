@@ -101,6 +101,23 @@ mod tests {
     }
 
     #[test]
+    fn message_dividers_default_off_and_remember_the_saved_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = SettingsStore::new(dir.path());
+        assert!(!store.try_load_general().unwrap().show_user_message_dividers);
+
+        fs::write(dir.path().join("general_settings.json"), "{}").unwrap();
+        let mut prefs = Preferences::new(store.try_load_general().unwrap());
+        assert!(!prefs.show_user_message_dividers);
+        for enabled in [true, false] {
+            prefs.show_user_message_dividers = enabled;
+            prefs.autosave(&store);
+            let saved = store.try_load_general().unwrap();
+            assert_eq!(saved.show_user_message_dividers, enabled);
+        }
+    }
+
+    #[test]
     fn nested_edits_persist_together_and_unchanged_frames_do_not_rewrite() {
         let store = store();
         let mut prefs = Preferences::new(GeneralSettings::default());

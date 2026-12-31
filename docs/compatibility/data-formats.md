@@ -10,6 +10,7 @@
 | --- | --- | --- |
 | `.sync-<device UUID>.json` | Settings | Per-peer sync checkpoint with the local log root, shared generation, last successful full check, per-conversation size and modification time keyed by hashed identifiers, and a settings baseline. For draft comparison, each chat and ad buffer has a separate SHA-256 fingerprint. The next successful sync replaces older checkpoints containing draft text. Excluded from backup exports. |
 | `general_settings.json` | Settings | Shared preferences including custom themes |
+| `mapping_list.json` | Settings | Atomically replaced [cache](../architecture/caching.md#profiles-and-appearance) of public F-List mappings serialized as a `MappingList`. Contains no character data. |
 | `.sync-devices.json` | Settings | Private local installation ID, discovery preference and device pairing keys. Keep out of archives and other installations. See [Syncing](../features/syncing.md). |
 | `<character>/character_settings.json` | Settings | Character preferences, conversation overrides and ordering |
 | `<character>/drafts.txt` | Settings | JSON map of unsent chat and ad inputs |
@@ -20,6 +21,10 @@ Use [SettingsStore](../../crates/fchat-storage/src/settings.rs) and [LogStore](.
 The optional `eicon_usage` list in `character_settings.json` stores name and count pairs ordered by descending frequency, then most recent use. It defaults to empty. The optional `eicon_usage_sources` map records counts already included in that list by installation ID and lowercase eicon name. The reserved `legacy` entry represents uses from a shared older checkpoint. Native backups restore both fields with eicons. Horizon’s recent picker list remains separate.
 
 The optional `eicon_categories` array in `general_settings.json` defaults to empty. Each [picker category](../features/eicons.md#pin-to-categories) stores a name, an ordered `eicons` list and an ordered `mosaics` list of saved BBCode strings. Category mosaic membership and order are independent of `eicon_mosaics`.
+
+The optional `top_tab_display` field in `general_settings.json` accepts `PictureAndName` (default), `PictureOnly` or `TextOnly`. Older files without the field keep the picture-and-name tabs.
+
+[Uploader settings](../features/settings.md#uploader) live in `general_settings.json` under `image_uploader`. The [settings model](../../crates/fchat-storage/src/settings/uploader.rs) stores the image host in `active_provider`. A missing or null `video_provider` follows that host. `video_support` holds per-host overrides, and `prefer_webp`, `webp_quality`, `webp_only_if_smaller` and `webp_disabled_hosts` control still-image WebP conversion. Litterbox and Zipline use hours, ImgBB and TmpFiles use seconds, and Nextcloud uses days. API keys, passwords and custom uploader configurations are included in native general-settings backups. The [upload history](../features/chat.md#upload-an-image-or-video) stays in memory. Treat those files as sensitive.
 
 ## Draft JSON
 

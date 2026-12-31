@@ -12,6 +12,10 @@ impl ProfileView<'_> {
         let palette = self.palette;
         let mappings = self.mappings;
         let actions = &mut *self.actions;
+        if mappings.is_none() && !prof.infotags.is_empty() {
+            ui.label("Loading profile fields…");
+            return;
+        }
         // Categorized multi-column Info layout (matching Horizon's infotags.vue)
         let mut grouped: std::collections::BTreeMap<u64, (String, Vec<(String, String)>)> =
             std::collections::BTreeMap::new();
@@ -25,7 +29,7 @@ impl ProfileView<'_> {
                 .unwrap_or_else(|| "Other Details".to_string());
             let label = meta
                 .map(|it| it.name.clone())
-                .unwrap_or_else(|| format!("Tag #{k}"));
+                .unwrap_or_else(|| tag_id.map_or_else(|| k.clone(), |_| "Unknown field".into()));
             let val = resolve_infotag_value(tag_id, v, mappings);
             if val.trim().is_empty() {
                 continue;
@@ -336,24 +340,96 @@ impl ProfileView<'_> {
         }
     }
 }
+
 pub(super) fn resolve_infotag_value(
     tag_id: Option<u64>,
     raw: &str,
     mappings: Option<&MappingList>,
 ) -> String {
-    let is_list = tag_id
-        .and_then(|id| mappings.and_then(|m| m.infotags.get(&id)))
-        .map(|it| it.kind == "list")
-        .unwrap_or(false);
-    if is_list {
-        if let Some(val) = raw
-            .parse::<u64>()
-            .ok()
-            .and_then(|id| mappings.and_then(|m| m.listitems.get(&id)))
-            .map(|li| li.value.clone())
-        {
-            return val;
-        }
+    let (Some(tag_id), Ok(item_id)) = (tag_id, raw.trim().parse::<u64>()) else {
+        return raw.to_owned();
+    };
+    // Age and species are free text even when the sidebar has no metadata yet.
+    if matches!(tag_id, 1 | 9) {
+        return raw.to_owned();
     }
-    raw.to_string()
+    let Some(map) = mappings else {
+        return "Loading…".into();
+    };
+    let Some(tag) = map.infotags.get(&tag_id) else {
+        return "Unavailable".into();
+    };
+    if tag.kind != "list" {
+        return raw.to_owned();
+    }
+    map.listitems
+        .get(&item_id)
+        .filter(|item| tag.list.as_ref() == Some(&item.name))
+        .map(|item| item.value.clone())
+        .unwrap_or_else(|| "Unavailable".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use fchat_protocol::{MappingInfotag, MappingListItem};
+
+    #[test]
+    fn profile_list_values_recover_without_refetching_the_profile() {
+        let mut map = MappingList::default();
+        for (id, list, label) in [
+            (3, "gender", "Female"),
+            (15, "subdom", "Switch"),
+            (41, "position", "Top"),
+        ] {
+            let item_id = id + 100u64;
+            let raw = item_id.to_string();
+            let resolve = |map: Option<&MappingList>| resolve_infotag_value(Some(id), &raw, map);
+            assert_eq!(resolve(None), "Loading…");
+            assert_eq!(resolve(Some(&map)), "Unavailable");
+            map.infotags.insert(
+                id,
+                MappingInfotag {
+                    id,
+                    kind: "list".into(),
+                    list: Some(list.into()),
+                    name: list.into(),
+                    group_id: 1,
+                },
+            );
+            assert_eq!(resolve(Some(&map)), "Unavailable");
+            map.listitems.insert(
+                item_id,
+                MappingListItem {
+                    id: item_id,
+                    name: list.into(),
+                    value: label.into(),
+                },
+            );
+            assert_eq!(resolve(Some(&map)), label);
+        }
+        assert_eq!(
+            resolve_infotag_value(Some(3), "141", Some(&map)),
+            "Unavailable"
+        );
+    }
+
+    #[test]
+    fn numeric_text_and_already_readable_values_are_preserved() {
+        let mut map = MappingList::default();
+        map.infotags.insert(
+            42,
+            MappingInfotag {
+                id: 42,
+                name: "Height".into(),
+                kind: "text".into(),
+                list: None,
+                group_id: 1,
+            },
+        );
+        assert_eq!(resolve_infotag_value(Some(42), "180", Some(&map)), "180");
+        assert_eq!(resolve_infotag_value(Some(1), "28", None), "28");
+        assert_eq!(resolve_infotag_value(Some(9), "Wolf", None), "Wolf");
+        assert_eq!(resolve_infotag_value(Some(3), "Female", None), "Female");
+    }
 }

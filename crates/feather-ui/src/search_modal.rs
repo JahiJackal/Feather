@@ -25,11 +25,6 @@ pub fn show_character_search(
     revealed_spoilers: &mut HashSet<String>,
     actions: &mut Vec<ModalAction>,
 ) {
-    if mappings.is_none() && !modals.search_mappings_requested {
-        modals.search_mappings_requested = true;
-        actions.push(ModalAction::FetchMappings);
-    }
-
     let screen = ctx.screen_rect();
     let modal_w = (screen.width() * 0.86).clamp(760.0, 1020.0);
     let modal_h = (screen.height() * 0.86).clamp(560.0, 780.0);
@@ -574,9 +569,9 @@ fn render_search_results_view(
                         ))
                         .corner_radius(7.0)
                         .inner_margin(crate::theme::density_margin(
-            ui.ctx(),
-            egui::Margin::symmetric(10, 8),
-        ))
+                            ui.ctx(),
+                            egui::Margin::symmetric(10, 8),
+                        ))
                         .show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal_top(|ui| {

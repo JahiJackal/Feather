@@ -52,6 +52,7 @@ mod user_list;
 mod visualiser;
 mod visualize_modal;
 mod visualize_presets;
+mod window_chrome;
 #[cfg(all(windows, not(feature = "portable")))]
 mod windows_setup;
 
@@ -145,14 +146,31 @@ fn main() -> eframe::Result {
     if let Some(icon) = load_app_icon() {
         viewport = viewport.with_icon(icon);
     }
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+    let startup_integrated_titlebar = crate::window_chrome::active(
+        &fchat_storage::SettingsStore::new(fchat_storage::default_data_dir()).load_general(),
+    );
+    // The Windows setup window has no Feather title bar, so keep its native frame.
+    #[cfg(all(windows, not(feature = "portable")))]
+    let startup_integrated_titlebar = startup_integrated_titlebar && setup.is_none();
+    #[cfg(any(target_os = "linux", windows))]
+    if startup_integrated_titlebar {
+        viewport = viewport.with_decorations(false);
+    }
+    #[cfg(target_os = "macos")]
+    if startup_integrated_titlebar {
+        viewport = viewport
+            .with_fullsize_content_view(true)
+            .with_titlebar_shown(false)
+            .with_title_shown(false)
+            .with_titlebar_buttons_shown(true);
+    }
 
     // winit 0.30 only implements file drag-and-drop on X11/XWayland (not native Wayland).
     // Prefer XWayland when DISPLAY is available so dragging images into conversations works seamlessly.
     #[cfg(target_os = "linux")]
     let event_loop_builder: Option<eframe::EventLoopBuilderHook> =
-        if std::env::var_os("FCHAT_FORCE_WAYLAND").is_none()
-            && std::env::var_os("DISPLAY").is_some()
-        {
+        if crate::window_chrome::selects_x11() {
             Some(Box::new(|builder| {
                 use winit::platform::x11::EventLoopBuilderExtX11;
                 builder.with_x11();

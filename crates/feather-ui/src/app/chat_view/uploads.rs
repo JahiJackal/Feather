@@ -3,7 +3,7 @@ use crate::app::tabs::ChatUi;
 use crate::bbcode::editor::intercept_bbcode_url_paste;
 use crate::modals::ActiveModal;
 use crate::uploader;
-use crate::uploader::{ImageUploadManager, UploadPhase};
+use crate::uploader::UploadPhase;
 use egui::{Color32, RichText, Stroke, Vec2};
 use fchat_core::ConversationKind;
 use std::sync::atomic::Ordering;
@@ -168,8 +168,7 @@ impl ChatView<'_> {
                             Stroke::new(2.0_f32, palette.accent),
                             egui::StrokeKind::Inside,
                         );
-                        let provider =
-                            ImageUploadManager::active_provider_label(&general.image_uploader);
+                        let provider = uploader::destinations(&general.image_uploader);
                         painter.text(
                             box_rect.center() - Vec2::new(0.0, 14.0),
                             egui::Align2::CENTER_CENTER,
@@ -180,7 +179,7 @@ impl ChatView<'_> {
                         painter.text(
                             box_rect.center() + Vec2::new(0.0, 16.0),
                             egui::Align2::CENTER_CENTER,
-                            format!("Uploading via {provider} → inserts link into chat"),
+                            provider,
                             egui::FontId::proportional(13.0),
                             palette.accent_hover,
                         );

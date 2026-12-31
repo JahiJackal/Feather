@@ -83,7 +83,11 @@ impl FeatherApp {
         tab_id: usize,
         conv_key: String,
         file: PathBuf,
+        settings: fchat_storage::ImageUploaderSettings,
     ) {
+        if !self.general.image_uploader.enabled {
+            return;
+        }
         let Some(tab) = AppTab::upload_target(&mut self.tabs, tab_id, &conv_key) else {
             return;
         };
@@ -92,7 +96,7 @@ impl FeatherApp {
             ctx.clone(),
             conv_key,
             uploader::UploadFile::Path(file),
-            self.general.image_uploader.clone(),
+            settings,
         );
     }
 
@@ -129,16 +133,39 @@ impl FeatherApp {
         );
     }
 
-    pub(super) fn pick_image_to_upload(&self, tab_id: usize, conv_key: String) {
+    pub(super) fn pick_image_to_upload(
+        &self,
+        tab_id: usize,
+        conv_key: String,
+        provider: Option<String>,
+    ) {
+        let settings = Box::new(uploader::picker_settings(
+            &self.general.image_uploader,
+            provider,
+        ));
+        let (label, extensions) = if settings.supports_video_for(
+            settings
+                .video_provider
+                .as_deref()
+                .unwrap_or(&settings.active_provider),
+        ) {
+            ("Images and videos", uploader::EXTENSIONS)
+        } else {
+            ("Images", uploader::IMAGES)
+        };
         self.pick_path(
             rfd::AsyncFileDialog::new()
-                .set_title("Upload Image or Video to Conversation")
-                .add_filter("Images and videos", uploader::EXTENSIONS)
+                .set_title(format!(
+                    "Choose a file · {}",
+                    uploader::destinations(&settings)
+                ))
+                .add_filter(label, extensions)
                 .pick_file(),
             move |file| BgResult::UploadPicked {
                 tab_id,
                 conv_key,
                 file,
+                settings,
             },
         );
     }

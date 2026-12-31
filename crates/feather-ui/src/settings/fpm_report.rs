@@ -1,4 +1,4 @@
-//! Compact RGB color picker row and parsed FPM detection report for Settings → Profile Metadata.
+//! Compact RGB color picker row and parsed FPM detection report for Tools → Profile Metadata.
 
 use crate::fonts::bold_font_family;
 use crate::theme::ThemePalette;
@@ -75,12 +75,7 @@ pub(super) fn render_fpm_detection_report(
         .spacing([12.0, 3.0])
         .show(ui, |ui| {
             resolved_row(ui, "avatar", meta.avatar.as_deref(), palette);
-            resolved_row(
-                ui,
-                "namecolor",
-                meta.namecolor.map(|c| c.as_str()),
-                palette,
-            );
+            resolved_row(ui, "namecolor", meta.namecolor.map(|c| c.as_str()), palette);
             resolved_row(ui, "timezone", meta.timezone.as_deref(), palette);
             resolved_row(
                 ui,
@@ -191,11 +186,8 @@ fn resolved_rgb_row(ui: &mut egui::Ui, key: &str, rgb: Option<[u8; 3]>, palette:
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(13.0), Sense::hover());
             ui.painter()
                 .circle_filled(rect.center(), 5.5, Color32::from_rgb(r, g, b));
-            ui.painter().circle_stroke(
-                rect.center(),
-                5.5,
-                Stroke::new(1.0_f32, palette.border),
-            );
+            ui.painter()
+                .circle_stroke(rect.center(), 5.5, Stroke::new(1.0_f32, palette.border));
             ui.label(
                 RichText::new(format!("✓ {}", format_fpm_rgb([r, g, b])))
                     .small()

@@ -2,7 +2,7 @@ use crate::fonts::font_label_for_path;
 use crate::modals::{ModalAction, ModalStates};
 use crate::theme::ThemePalette;
 use egui::{RichText, ScrollArea, Vec2};
-use fchat_storage::{ChatLayoutMode, ColorblindMode, EmojiStyle, GeneralSettings, UiDensity};
+use fchat_storage::{ColorblindMode, EmojiStyle, GeneralSettings, TopTabDisplay, UiDensity};
 
 pub(super) fn render(
     ui: &mut egui::Ui,
@@ -22,6 +22,19 @@ pub(super) fn render(
             .small()
             .color(palette.text_muted),
     );
+    if crate::window_chrome::supported() {
+        ui.checkbox(
+            &mut general.integrated_titlebar,
+            "Integrate window controls into Feather's title bar",
+        );
+        ui.label(
+            RichText::new(
+                "Uses an integrated title bar and moves Settings, Manage Data, the four Tools entries and Logs beside the Feather name. Changes apply immediately. On Linux this requires X11/XWayland; macOS keeps its native traffic lights.",
+            )
+            .small()
+            .color(palette.text_muted),
+        );
+    }
     ui.horizontal(|ui| {
         ui.label("Emoji Style:");
         egui::ComboBox::from_id_salt("set_emoji_style_cb")
@@ -56,11 +69,6 @@ pub(super) fn render(
                     ui.selectable_value(&mut general.colorblind_mode, cb, cb.label());
                 }
             });
-    });
-    ui.horizontal(|ui| {
-        ui.label("Message Layout:");
-        ui.selectable_value(&mut general.layout_mode, ChatLayoutMode::Modern, "Modern");
-        ui.selectable_value(&mut general.layout_mode, ChatLayoutMode::Classic, "Classic");
     });
     ui.horizontal(|ui| {
         ui.label("Font Size:");
@@ -152,15 +160,22 @@ pub(super) fn render(
                 });
         });
     ui.add_space(4.0);
-    ui.checkbox(
-        &mut general.message_grouping,
-        "Group consecutive messages (Modern layout)",
-    );
-    ui.checkbox(
-        &mut general.show_user_message_dividers,
-        "Show divider line between messages from different users",
-    );
     ui.checkbox(&mut general.show_avatars, "Show character avatars");
+    ui.horizontal(|ui| {
+        ui.label("Top Character Tabs:");
+        egui::ComboBox::from_id_salt("set_top_tab_display_cb")
+            .selected_text(general.top_tab_display.label())
+            .show_ui(ui, |ui| {
+                for mode in TopTabDisplay::ALL {
+                    ui.selectable_value(&mut general.top_tab_display, mode, mode.label());
+                }
+            });
+    });
+    ui.label(
+        RichText::new("Profile pictures fill the tab height and hug its left edge.")
+            .small()
+            .color(palette.text_muted),
+    );
     ui.checkbox(
         &mut general.show_custom_portraits,
         "Show Horizon / Rising custom portraits (images & videos)",
@@ -190,13 +205,6 @@ pub(super) fn render(
                 "Show character friends as plain names instead of cards",
             );
         });
-        ui.add_enabled(
-            false,
-            egui::Checkbox::new(
-                &mut included,
-                "Compact chat line break spacing (included in Compact mode)",
-            ),
-        );
     } else {
         ui.checkbox(
             &mut general.compact_friends_list,
@@ -211,10 +219,6 @@ pub(super) fn render(
                 );
             });
         }
-        ui.checkbox(
-            &mut general.compact_chat_line_breaks,
-            "Compact chat line break spacing (tighter spacing between lines and messages)",
-        );
     }
     ui.checkbox(
         &mut general.use_status_symbols,
@@ -242,11 +246,4 @@ pub(super) fn render(
             });
         }
     });
-    ui.add_space(6.0);
-    ui.separator();
-    ui.add_space(4.0);
-    ui.checkbox(
-        &mut general.check_for_updates,
-        "Check for new versions on GitHub at startup",
-    );
 }

@@ -1,12 +1,19 @@
 use crate::app::tools_menu::{render_tools_dropdown, ToolChoice};
+use crate::app::window_controls::{self, TitleBarAction};
 use crate::app::{FeatherApp, MAX_TABS};
 use crate::fonts::bold_font_family;
 use crate::icons::{icon_text_button, paint_icon, IconKind};
-use crate::media::add_avatar_image;
 use crate::modals::ActiveModal;
 use crate::sidebar_list::RowStyle;
 use crate::theme::ThemePalette;
 use egui::{Color32, RichText, Sense, Stroke, Vec2};
+use fchat_storage::TopTabDisplay;
+
+mod avatar;
+use avatar::add_tab_avatar;
+
+#[cfg(target_os = "macos")]
+const MACOS_TRAFFIC_LIGHT_INSET: f32 = 70.0;
 
 impl FeatherApp {
     pub(super) fn render_tab_bar(&mut self, ctx: &egui::Context, palette: &ThemePalette) -> f32 {
@@ -20,6 +27,8 @@ impl FeatherApp {
         let mut add_tab_req = false;
 
         let compact = self.general.is_compact_ui();
+        let tab_display = self.general.top_tab_display;
+        let integrated = crate::window_chrome::active(&self.general);
         let bar_h = if compact { 28.0 } else { 38.0 };
         let tab_h = if compact { 20.0_f32 } else { 26.0_f32 };
         let tab_radius = if compact { 4.5_f32 } else { 7.0_f32 };
@@ -36,13 +45,32 @@ impl FeatherApp {
                     .stroke(Stroke::new(1.0_f32, palette.border)),
             )
             .show(ctx, |ui| {
+                if integrated {
+                    window_controls::handle_titlebar_drag(ui, ctx);
+                }
                 ui.horizontal_centered(|ui| {
                     ui.spacing_mut().item_spacing.x = if compact { 4.0 } else { 6.0 };
+                    #[cfg(target_os = "macos")]
+                    if integrated
+                        && !ctx.input(|i| i.viewport().fullscreen.unwrap_or(false))
+                    {
+                        ui.add_space(MACOS_TRAFFIC_LIGHT_INSET);
+                    }
                     ui.label(
                         RichText::new("Feather")
                             .family(bold_font_family())
                             .color(palette.accent_hover),
                     );
+                    if integrated {
+                        if let Some(action) = window_controls::render_titlebar_menu(ui, palette) {
+                            match action {
+                                TitleBarAction::Settings => open_settings_req = true,
+                                TitleBarAction::ManageData => open_import_req = true,
+                                TitleBarAction::Logs => open_logs_req = true,
+                                TitleBarAction::Tool(choice) => tool_choice = Some(choice),
+                            }
+                        }
+                    }
                     ui.separator();
 
                     let mut tab_drag = crate::chat::tab_drag::TopTabDragTracker::begin(ctx);
@@ -76,11 +104,30 @@ impl FeatherApp {
                         };
                         let text_col = style.text;
                         let tab_label = tab.title();
+                        let ch_name = tab.connected_character();
+                        let wants_picture =
+                            ch_name.is_some() && tab_display != TopTabDisplay::TextOnly;
+                        let avatar = if wants_picture {
+                            ch_name.and_then(|name| self.images.get_or_load_avatar(ctx, name))
+                        } else {
+                            None
+                        };
+                        let (show_picture, show_text) = tab_parts(tab_display, avatar.is_some());
+                        let margin = if show_picture {
+                            egui::Margin {
+                                left: 0,
+                                right: if compact { 5 } else { 8 },
+                                top: 0,
+                                bottom: 0,
+                            }
+                        } else {
+                            egui::Margin::symmetric(if compact { 5 } else { 8 }, 0)
+                        };
                         let mut close_rect = egui::Rect::NOTHING;
                         let frame_resp = egui::Frame::new()
                             .fill(style.fill)
                             .corner_radius(tab_radius)
-                            .inner_margin(egui::Margin::symmetric(if compact { 5 } else { 8 }, 0))
+                            .inner_margin(margin)
                             .stroke(if is_being_dragged {
                                 Stroke::new(1.5_f32, palette.accent)
                             } else {
@@ -89,35 +136,29 @@ impl FeatherApp {
                             .show(ui, |ui| {
                                 ui.set_height(tab_h);
                                 ui.horizontal_centered(|ui| {
-                                    ui.spacing_mut().item_spacing.x = if compact { 4.0 } else { 6.0 };
-                                    if let Some(ch_name) = tab.connected_character() {
-                                        if let Some((tex, sz)) =
-                                            self.images.get_or_load_avatar(ui.ctx(), ch_name)
-                                        {
-                                            add_avatar_image(
-                                                ui,
-                                                &tex,
-                                                sz,
-                                                if compact { 14.0 } else { 18.0 },
-                                                if compact { 3.0 } else { 4.0 },
-                                                Sense::empty(),
-                                            );
+                                    ui.spacing_mut().item_spacing.x =
+                                        if compact { 4.0 } else { 6.0 };
+                                    if show_picture {
+                                        if let Some((tex, sz)) = &avatar {
+                                            add_tab_avatar(ui, tex, *sz, tab_h, tab_radius);
                                         }
                                     }
-                                    let title = if mentions > 0 {
-                                        format!("{tab_label} ({mentions})")
-                                    } else {
-                                        tab_label.clone()
-                                    };
-                                    ui.add(
-                                        egui::Label::new(
-                                            RichText::new(title)
-                                                .family(bold_font_family())
-                                                .size(if compact { 11.5 } else { 12.5 })
-                                                .color(text_col),
-                                        )
-                                        .selectable(false),
-                                    );
+                                    if show_text {
+                                        let title = if mentions > 0 {
+                                            format!("{tab_label} ({mentions})")
+                                        } else {
+                                            tab_label.clone()
+                                        };
+                                        ui.add(
+                                            egui::Label::new(
+                                                RichText::new(title)
+                                                    .family(bold_font_family())
+                                                    .size(if compact { 11.5 } else { 12.5 })
+                                                    .color(text_col),
+                                            )
+                                            .selectable(false),
+                                        );
+                                    }
                                     let (cr, _) = ui.allocate_exact_size(
                                         Vec2::splat(if compact { 13.0 } else { 16.0 }),
                                         Sense::empty(),
@@ -200,7 +241,8 @@ impl FeatherApp {
                     if self.tabs.len() < MAX_TABS {
                         let (plus_rect, plus_resp) =
                             ui.allocate_exact_size(Vec2::splat(tab_h), Sense::click());
-                        let plus_resp = plus_resp.on_hover_text("New Character Tab (max 3)");
+                        let plus_resp =
+                            plus_resp.on_hover_text(format!("New Character Tab (max {MAX_TABS})"));
                         let plus_fill = if plus_resp.hovered() {
                             palette.button_hover_bg()
                         } else {
@@ -237,17 +279,9 @@ impl FeatherApp {
                     }
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if icon_text_button(
-                            ui,
-                            IconKind::Settings,
-                            "Settings",
-                            palette.text_muted,
-                            palette.button_hover_bg(),
-                            palette.text_primary,
-                        )
-                        .clicked()
-                        {
-                            open_settings_req = true;
+                        #[cfg(not(target_os = "macos"))]
+                        if integrated {
+                            window_controls::render_window_controls(ui, palette);
                         }
                         #[cfg(any(debug_assertions, feature = "dev-tools"))]
                         {
@@ -291,33 +325,47 @@ impl FeatherApp {
                                 self.modals.update_checker.modal_open = true;
                             }
                         }
-                        if icon_text_button(
-                            ui,
-                            IconKind::ScrollLogs,
-                            "Logs",
-                            palette.text_muted,
-                            palette.button_hover_bg(),
-                            palette.text_primary,
-                        )
-                        .clicked()
-                        {
-                            open_logs_req = true;
-                        }
-                        if icon_text_button(
-                            ui,
-                            IconKind::ImportBox,
-                            "Manage Data",
-                            palette.text_muted,
-                            palette.button_hover_bg(),
-                            palette.text_primary,
-                        )
-                        .on_hover_text("Import, Export & Automated Backups")
-                        .clicked()
-                        {
-                            open_import_req = true;
-                        }
-                        if let Some(choice) = render_tools_dropdown(ui, palette) {
-                            tool_choice = Some(choice);
+                        if !integrated {
+                            if icon_text_button(
+                                ui,
+                                IconKind::Settings,
+                                "Settings",
+                                palette.text_muted,
+                                palette.button_hover_bg(),
+                                palette.text_primary,
+                            )
+                            .clicked()
+                            {
+                                open_settings_req = true;
+                            }
+                            if icon_text_button(
+                                ui,
+                                IconKind::ScrollLogs,
+                                "Logs",
+                                palette.text_muted,
+                                palette.button_hover_bg(),
+                                palette.text_primary,
+                            )
+                            .clicked()
+                            {
+                                open_logs_req = true;
+                            }
+                            if icon_text_button(
+                                ui,
+                                IconKind::ImportBox,
+                                "Manage Data",
+                                palette.text_muted,
+                                palette.button_hover_bg(),
+                                palette.text_primary,
+                            )
+                            .on_hover_text("Import, export, automatic backups and syncing")
+                            .clicked()
+                            {
+                                open_import_req = true;
+                            }
+                            if let Some(choice) = render_tools_dropdown(ui, palette) {
+                                tool_choice = Some(choice);
+                            }
                         }
                     });
                 });
@@ -369,6 +417,10 @@ impl FeatherApp {
                 self.modals.return_to_modal = None;
                 self.modals.active = ActiveModal::EiconMaker;
             }
+            Some(ToolChoice::ProfileMetadata) => {
+                self.modals.return_to_modal = None;
+                self.modals.active = ActiveModal::ProfileMetadata;
+            }
             Some(ToolChoice::BbcodeEditor) => {
                 self.modals.bbcode_editor.ensure_loaded();
                 self.modals.return_to_modal = None;
@@ -379,4 +431,32 @@ impl FeatherApp {
 
         tab_bar_bottom
     }
+}
+
+/// Decide which tab contents to render. Non-connected tabs and tabs whose picture has not
+/// loaded yet fall back to text so they never become blank.
+fn tab_parts(display: TopTabDisplay, has_picture: bool) -> (bool, bool) {
+    match display {
+        TopTabDisplay::PictureAndName => (has_picture, true),
+        TopTabDisplay::PictureOnly if has_picture => (true, false),
+        TopTabDisplay::PictureOnly | TopTabDisplay::TextOnly => (false, true),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picture_only_tabs_fall_back_to_text_without_a_picture() {
+        assert_eq!(tab_parts(TopTabDisplay::PictureAndName, true), (true, true));
+        assert_eq!(
+            tab_parts(TopTabDisplay::PictureAndName, false),
+            (false, true)
+        );
+        assert_eq!(tab_parts(TopTabDisplay::PictureOnly, true), (true, false));
+        assert_eq!(tab_parts(TopTabDisplay::PictureOnly, false), (false, true));
+        assert_eq!(tab_parts(TopTabDisplay::TextOnly, true), (false, true));
+    }
+
 }

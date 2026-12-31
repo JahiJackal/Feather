@@ -30,6 +30,10 @@ Cmd+Enter also submits on macOS. The [composer tests](../../crates/feather-ui/sr
 
 Drop an image, MP4 or WebM into a conversation or select it with the upload button. Feather reads the file in the background. Videos skip image optimization. With BBCode wrapping enabled, the draft link reads “Image” or “Video”. Check that a video dropped with [video support](settings.md#uploader) disabled shows a dismissible warning and leaves the draft unchanged.
 
+Right-click the upload button on the **Aa** toolbar to open the [upload menu](../../crates/feather-ui/src/app/chat_view/upload_menu.rs). **Upload once with** selects a host for the next file picker only. Canceling it leaves your defaults unchanged. To check routing, choose a separate video host in Settings, drop an image and a video, and verify that each progress card names the intended host.
+
+**Upload history** holds the last 50 successful chat uploads across conversations in the current character tab. Test uploads and Visualiser captures are excluded. Logging out, closing the tab or quitting clears this list. **Copy link** copies the public URL. **Forget** and **Clear local history** leave hosted files, drafts and messages alone. **Delete on host…** appears when the host supplies a separate HTTPS deletion link, including ShareX `DeletionURL`. Confirm to open it in your browser. The host may delete the file immediately. Feather cannot verify deletion.
+
 ### Paste an image
 
 With image uploads enabled, copy a screenshot, focus a private or channel chat input and press Ctrl+V (Cmd+V on macOS) or right-click and choose Paste. Check that [the uploader](../../crates/feather-ui/src/app/chat_view/uploads.rs) sends one image to the configured host and inserts its link in the draft, just like a dropped picture. The message stays unsent. Console and modal dialogs do not accept image uploads.

@@ -4,6 +4,29 @@ All notable changes to **Feather** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+## [0.15.1] - 2026-12-31
+
+This update is being sent out earlier than usual mostly to support F-Chat's new limit allowing five simultaneous character connections.
+
+### Added
+
+- **Top tab display** — Appearance settings now let top character tabs show the profile picture and name, the picture only, or text only. Profile pictures fill the tab's height and hug its left edge.
+- **Settings → Uploader** now supports separate image and video destinations. New hosts include Litterbox, ImgBB, Chevereto, Freeimage.host, Pixeldrain, TmpFiles, Zipline, Bunny.net and Nextcloud. You can randomize file names across all hosts. ShareX imports now support regex captures, deletion links and custom error messages.
+- **Right-click the chat upload button** to choose a host for one upload or open the last 50 uploads in that character tab. Copy a link, forget a local entry or open a host-provided deletion link after confirmation.
+- **Automatic WebP conversion** — Still images uploaded with image optimization enabled now convert to WebP by default (preserving transparency and EXIF orientation), with configurable quality (including lossless at 100), an option to keep smaller originals when no resize is needed, and a per-host opt-out. Animated GIF, APNG and WebP files stay unchanged.
+- **Integrated title bar on Linux (X11/XWayland), Windows and macOS** — **Appearance → Integrate window controls into Feather's title bar** moves Settings, Manage Data, the four Tools entries and Logs beside the Feather label. Windows and X11/XWayland draw minimize, maximize and close in Feather's bar; macOS keeps its native traffic lights under a transparent title bar. It is on by default on supported platforms; native Wayland keeps its system controls.
+
+### Changed
+
+- **Five character tabs** — F-Chat now accepts five simultaneous character connections, so Feather raises its tab limit from three to five.
+- Open **Tools → Profile Metadata** to edit your character’s metadata. In Settings, **General** now holds automatic update checks and the idle timer. **Data & Storage** groups logging with shortcuts to Manage Data and Syncing. **Chat Display** holds layout, timestamps, system messages and reply indicators. Composer controls, drafts, spellcheck and embeds stay in **Chat & BBCode**.
+
+### Fixed
+
+- **Character profiles** — Gender, Dom/Sub Role, Position and other profile fields could show numbers if F-List failed to load their labels at startup. Feather now saves the last working labels and retries automatically. On a first launch, fields show **Loading…** until the labels arrive. Open profiles update without a restart.
+
 ## [0.15.0] - 2026-12-30
 
 ### Three ways to edit BBCode

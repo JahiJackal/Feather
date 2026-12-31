@@ -80,11 +80,20 @@ impl FeatherApp {
         }
     }
 
-    pub(super) fn prepare_frame(&mut self, ctx: &egui::Context) -> ThemePalette {
+    pub(super) fn prepare_frame(
+        &mut self,
+        ctx: &egui::Context,
+        frame: &eframe::Frame,
+    ) -> ThemePalette {
         // Intercept the OS window-close request and show a confirmation instead of quitting.
         if ctx.input(|i| i.viewport().close_requested()) && !self.suppress_close_confirm {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             self.request_quit();
+        }
+        let integrated_titlebar = crate::window_chrome::active(&self.general);
+        if integrated_titlebar != self.integrated_titlebar_active {
+            crate::window_chrome::apply(ctx, Some(frame), integrated_titlebar);
+            self.integrated_titlebar_active = integrated_titlebar;
         }
         // Handle system tray menu actions.
         for event in crate::tray::poll_events() {
@@ -368,6 +377,11 @@ impl FeatherApp {
         // A color slider can change on every repaint. Persist it once on release.
         if !self.modals.theme_editor.dragging_color(ctx) {
             self.general.autosave(&self.settings_store);
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        if self.integrated_titlebar_active {
+            crate::app::window_controls::handle_resize_edges(ctx, self.general.is_compact_ui());
         }
     }
 }

@@ -11,10 +11,7 @@ pub(in crate::app) enum Shutdown<'a> {
 
 impl FeatherApp {
     fn commit_open_settings(&mut self) {
-        if matches!(
-            self.modals.active,
-            ActiveModal::Settings | ActiveModal::ProfileMetadata
-        ) {
+        if self.modals.active == ActiveModal::Settings {
             self.modals.apply_settings_edits(&mut self.general);
             self.sync_log_store();
         }

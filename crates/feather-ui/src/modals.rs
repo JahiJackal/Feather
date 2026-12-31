@@ -216,15 +216,25 @@ pub fn render_modals(
             }
         }
         ActiveModal::Settings => {
-            crate::settings_modal::show_settings(ctx, modals, general, images, palette, &mut actions);
+            crate::settings_modal::show_settings(
+                ctx,
+                modals,
+                general,
+                images,
+                palette,
+                &mut actions,
+            );
         }
         ActiveModal::ProfileMetadata => {
             let name = session.as_deref().map(|s| s.own_character.as_str());
             let key = name.map(str::to_lowercase);
             let profile = key.as_deref().and_then(|k| profiles.get(k));
             let loading = key.as_ref().is_some_and(|k| loading_profiles.contains(k));
-            if !modals.fpm_ui.show(ctx, name, profile, loading, images, palette, &mut actions) {
-                modals.active = ActiveModal::Settings;
+            if !modals
+                .fpm_ui
+                .show(ctx, name, profile, loading, images, palette, &mut actions)
+            {
+                modals.dismiss();
             }
         }
         ActiveModal::QuickJump => {
@@ -380,7 +390,7 @@ fn dismiss_topmost(ctx: &egui::Context, modals: &mut ModalStates) {
         modals.dismiss();
     } else if modals.active == ActiveModal::ProfileMetadata {
         if !modals.fpm_ui.close_gallery() {
-            modals.active = ActiveModal::Settings;
+            modals.dismiss();
         }
     } else if modals.friend_modal.open {
         modals.friend_modal.close();
@@ -403,7 +413,8 @@ fn dismiss_topmost(ctx: &egui::Context, modals: &mut ModalStates) {
 
 fn release_unused_media(ctx: &egui::Context, modals: &mut ModalStates) {
     if modals.active != ActiveModal::VisualizeMeasurement
-        && !(modals.active == ActiveModal::Settings && modals.settings_tab == 5)
+        && !(modals.active == ActiveModal::Settings
+            && modals.settings_tab == crate::settings::SettingsTab::Visualiser)
     {
         crate::visualiser::model::clear_cache(ctx);
     }

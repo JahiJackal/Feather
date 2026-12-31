@@ -92,6 +92,7 @@ pub(in crate::app) enum BgResult {
         tab_id: usize,
         conv_key: String,
         file: PathBuf,
+        settings: Box<fchat_storage::ImageUploaderSettings>,
     },
     BackupInspected(Result<BackupInspection, String>),
     BackupImported {
@@ -224,7 +225,8 @@ impl FeatherApp {
                     tab_id,
                     conv_key,
                     file,
-                } => self.upload_picked(ctx, tab_id, conv_key, file),
+                    settings,
+                } => self.upload_picked(ctx, tab_id, conv_key, file, *settings),
                 BgResult::BackupInspected(res) => self.backup_inspected(res),
                 BgResult::BackupImported {
                     result,

@@ -10,6 +10,8 @@ A successful fetch updates remembered appearance and the shared [profile cache](
 
 ## Which view owns the issue?
 
+The sidebar and Info tab [resolve list values](../../crates/feather-ui/src/profile/viewer/info.rs) using [shared F-List mappings](../architecture/caching.md#profiles-and-appearance). With no cache, the sidebar shows **Loading…** for numeric choices while keeping age and species readable. The Info tab waits for field names. Once the table arrives, both views update from the open profile. An unknown choice or one from a different list shows **Unavailable**.
+
 | Area | Entry point and behavior |
 | --- | --- |
 | Dialog frame and sidebar | [Viewer](../../crates/feather-ui/src/profile/viewer/mod.rs) coordinates the surface and nested overlays. Check backdrop clicks while a child dialog is open. |

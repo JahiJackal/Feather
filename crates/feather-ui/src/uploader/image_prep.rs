@@ -1,10 +1,9 @@
 use fchat_storage::ImageUploaderSettings;
+use image::codecs::{png::PngDecoder, webp::WebPDecoder};
 use image::imageops::FilterType;
-use image::{DynamicImage, GenericImageView, ImageFormat};
+use image::{DynamicImage, GenericImageView, ImageDecoder, ImageFormat, ImageReader, Limits};
 use std::io::Cursor;
 use std::path::Path;
-
-const ALPHA_THRESHOLD: u8 = 30;
 
 pub fn mime_for_filename(filename: &str) -> &'static str {
     let ext = Path::new(filename)
@@ -34,41 +33,103 @@ pub fn generate_test_png() -> Vec<u8> {
     out.into_inner()
 }
 
-fn is_gif_bytes(bytes: &[u8]) -> bool {
-    bytes.len() >= 6 && (&bytes[..6] == b"GIF87a" || &bytes[..6] == b"GIF89a")
+/// Inspect animation before decoding. A still-image decoder would silently
+/// replace an animation with its first frame.
+fn decode_still(bytes: &[u8], max_dim: u32, webp: bool) -> Option<DynamicImage> {
+    let reader = Cursor::new(bytes);
+    let mut limits = Limits::default();
+    let mut decoder: Box<dyn ImageDecoder + '_> = match image::guess_format(bytes).ok()? {
+        ImageFormat::Png => {
+            let png = PngDecoder::with_limits(reader, limits.clone()).ok()?;
+            if png.is_apng().ok()? {
+                return None;
+            }
+            Box::new(png)
+        }
+        ImageFormat::WebP => {
+            let decoder = WebPDecoder::new(reader).ok()?;
+            let (width, height) = decoder.dimensions();
+            if decoder.has_animation() || (webp && width.max(height) <= max_dim) {
+                return None;
+            }
+            Box::new(decoder)
+        }
+        format @ (ImageFormat::Jpeg | ImageFormat::Bmp) => Box::new(
+            ImageReader::with_format(reader, format)
+                .into_decoder()
+                .ok()?,
+        ),
+        // Preserve GIFs and any unsupported format byte-for-byte.
+        _ => return None,
+    };
+    limits.reserve(decoder.total_bytes()).ok()?;
+    decoder.set_limits(limits).ok()?;
+    let orientation = decoder.orientation().ok()?;
+    let mut image = DynamicImage::from_decoder(decoder).ok()?;
+    image.apply_orientation(orientation);
+    Some(image)
 }
 
-/// Optimize image following AutoUploader's strategy:
-/// - Keep animated GIFs untouched.
-/// - Downscale images larger than `max_dimension` using Lanczos3.
-/// - Preserve PNG when alpha channel has pixels below `ALPHA_THRESHOLD`, otherwise encode as JPEG.
+fn encode_webp(image: &DynamicImage, quality: u8) -> Option<Vec<u8>> {
+    let (width, height) = image.dimensions();
+    let quality = quality.clamp(1, 100);
+    let rgba;
+    let encoder = match image {
+        DynamicImage::ImageRgb8(rgb) => webp::Encoder::from_rgb(rgb, width, height),
+        DynamicImage::ImageRgba8(pixels) => webp::Encoder::from_rgba(pixels, width, height),
+        _ => {
+            rgba = image.to_rgba8();
+            webp::Encoder::from_rgba(&rgba, width, height)
+        }
+    };
+    // WebP preserves the alpha channel even when RGB is compressed.
+    let mut config = webp::WebPConfig::new().ok()?;
+    config.quality = quality.into();
+    if quality == 100 {
+        config.lossless = 1;
+        config.exact = 1; // Keep RGB values even at fully transparent pixels.
+    }
+    let encoded = encoder.encode_advanced(&config).ok()?;
+    Some(encoded.to_vec())
+}
+
+fn fallback(image: DynamicImage, quality: u8) -> Option<(&'static str, Vec<u8>)> {
+    let mut out = Cursor::new(Vec::new());
+    if image.color().has_alpha() && image.pixels().any(|(_, _, p)| p[3] != 255) {
+        image.write_to(&mut out, ImageFormat::Png).ok()?;
+        Some(("png", out.into_inner()))
+    } else {
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality.clamp(50, 100))
+            .encode_image(&image.into_rgb8())
+            .ok()?;
+        Some(("jpg", out.into_inner()))
+    }
+}
+
 pub fn optimize_image_bytes(
     filename: &str,
     raw_bytes: Vec<u8>,
     settings: &ImageUploaderSettings,
 ) -> (String, String, Vec<u8>) {
-    if !settings.optimize_images || is_gif_bytes(&raw_bytes) {
-        let mime = mime_for_filename(filename).to_string();
-        return (filename.to_string(), mime, raw_bytes);
-    }
-
-    let Ok(mut img) = image::load_from_memory(&raw_bytes) else {
-        let mime = mime_for_filename(filename).to_string();
-        return (filename.to_string(), mime, raw_bytes);
+    let original = |bytes| {
+        (
+            filename.to_owned(),
+            mime_for_filename(filename).to_owned(),
+            bytes,
+        )
     };
-
-    let max_dim = settings.max_dimension.max(256);
-    let (w, h) = img.dimensions();
-    if w > max_dim || h > max_dim {
-        img = img.resize(max_dim, max_dim, FilterType::Lanczos3);
+    if !settings.optimize_images {
+        return original(raw_bytes);
     }
-
-    let is_transparent = if img.color().has_alpha() {
-        let rgba = img.to_rgba8();
-        rgba.pixels().any(|p| p.0[3] < ALPHA_THRESHOLD)
-    } else {
-        false
+    let webp = settings.use_webp_for(&settings.active_provider);
+    let max_dim = settings.max_dimension.clamp(256, 8192);
+    let Some(mut image) = decode_still(&raw_bytes, max_dim, webp) else {
+        return original(raw_bytes);
     };
+    let resized = image.width().max(image.height()) > max_dim;
+    if resized {
+        image = image.resize(max_dim, max_dim, FilterType::Lanczos3);
+    }
 
     let stem = Path::new(filename)
         .file_stem()
@@ -76,23 +137,21 @@ pub fn optimize_image_bytes(
         .filter(|s| !s.is_empty())
         .unwrap_or("image");
 
-    if is_transparent {
-        let mut buf = Cursor::new(Vec::new());
-        if img.write_to(&mut buf, ImageFormat::Png).is_ok() {
-            return (format!("{stem}.png"), "image/png".into(), buf.into_inner());
-        }
-    } else {
-        let rgb = img.to_rgb8();
-        let mut buf = Cursor::new(Vec::new());
-        let quality = settings.jpeg_quality.clamp(50, 100);
-        let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, quality);
-        if enc.encode_image(&rgb).is_ok() {
-            return (format!("{stem}.jpg"), "image/jpeg".into(), buf.into_inner());
+    if webp {
+        if let Some(encoded) = encode_webp(&image, settings.webp_quality) {
+            // The user's maximum dimension takes priority over keeping the source.
+            if !resized && settings.webp_only_if_smaller && encoded.len() >= raw_bytes.len() {
+                return original(raw_bytes);
+            }
+            return (format!("{stem}.webp"), "image/webp".into(), encoded);
         }
     }
-
-    let mime = mime_for_filename(filename).to_string();
-    (filename.to_string(), mime, raw_bytes)
+    if let Some((extension, bytes)) = fallback(image, settings.jpeg_quality) {
+        let name = format!("{stem}.{extension}");
+        let mime = mime_for_filename(&name).to_owned();
+        return (name, mime, bytes);
+    }
+    original(raw_bytes)
 }
 
 fn unique_clipboard_filename(ext: &str) -> String {
@@ -111,11 +170,8 @@ pub fn read_clipboard_image() -> Option<(String, Vec<u8>)> {
 
     let mut cb = arboard::Clipboard::new().ok()?;
     let img = cb.get_image().ok()?;
-    let rgba = image::RgbaImage::from_raw(
-        img.width as u32,
-        img.height as u32,
-        img.bytes.into_owned(),
-    )?;
+    let rgba =
+        image::RgbaImage::from_raw(img.width as u32, img.height as u32, img.bytes.into_owned())?;
     let mut out = Cursor::new(Vec::new());
     DynamicImage::ImageRgba8(rgba)
         .write_to(&mut out, ImageFormat::Png)
@@ -154,12 +210,4 @@ fn read_wayland_clipboard_image() -> Option<(String, Vec<u8>)> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_generate_test_png() {
-        let png = generate_test_png();
-        assert!(png.starts_with(&[0x89, b'P', b'N', b'G']));
-    }
-}
+mod tests;

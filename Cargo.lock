@@ -1501,7 +1501,7 @@ checksum = "caf1079563223d5d59d83c85886a56e586cfd5c1a26292e971a0fa266531ac5a"
 
 [[package]]
 name = "fchat-bbcode"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "regex",
  "serde",
@@ -1509,7 +1509,7 @@ dependencies = [
 
 [[package]]
 name = "fchat-core"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "chrono",
  "fchat-bbcode",
@@ -1530,7 +1530,7 @@ dependencies = [
 
 [[package]]
 name = "fchat-protocol"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "hex",
  "regex",
@@ -1546,7 +1546,7 @@ dependencies = [
 
 [[package]]
 name = "fchat-storage"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "chrono",
  "directories",
@@ -1573,7 +1573,7 @@ dependencies = [
 
 [[package]]
 name = "feather-ui"
-version = "0.15.0"
+version = "0.15.1"
 dependencies = [
  "arboard",
  "chrono",
@@ -1595,8 +1595,12 @@ dependencies = [
  "mdns-sd",
  "mimalloc",
  "notify-rust",
+ "objc2 0.5.3",
+ "objc2-app-kit 0.2.2",
  "open",
+ "png 0.18.1",
  "rand 0.8.8",
+ "raw-window-handle",
  "regex",
  "reqwest",
  "resvg",
@@ -1617,6 +1621,7 @@ dependencies = [
  "tray-icon",
  "url",
  "uuid",
+ "webp",
  "windows 0.62.2",
  "windows-sys 0.61.2",
  "winit",
@@ -2698,6 +2703,16 @@ dependencies = [
  "libc",
  "plain",
  "redox_syscall 0.9.5",
+]
+
+[[package]]
+name = "libwebp-sys"
+version = "0.9.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54cd30df7c7165ce74a456e4ca9732c603e8dc5e60784558c1c6dc047f876733"
+dependencies = [
+ "cc",
+ "glob",
 ]
 
 [[package]]
@@ -5642,6 +5657,15 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "url",
  "web-sys",
+]
+
+[[package]]
+name = "webp"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c071456adef4aca59bf6a583c46b90ff5eb0b4f758fc347cea81290288f37ce1"
+dependencies = [
+ "libwebp-sys",
 ]
 
 [[package]]

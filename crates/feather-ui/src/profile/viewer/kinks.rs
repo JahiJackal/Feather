@@ -11,6 +11,11 @@ impl ProfileView<'_> {
         let prof = self.prof;
         let actions = &mut *self.actions;
         let mappings = self.mappings;
+        let missing_name = if mappings.is_none() {
+            "Loading…"
+        } else {
+            "Unknown kink"
+        };
         let own_prof = self.own_prof;
         let is_self_profile = self.is_self_profile;
         let modals = &mut *self.modals;
@@ -129,7 +134,7 @@ impl ProfileView<'_> {
                                         .and_then(|m| m.kinks.iter().find(|kk| kk.id == *cid));
                                     let name = mk
                                         .map(|m| m.name.clone())
-                                        .unwrap_or_else(|| format!("Kink #{cid}"));
+                                        .unwrap_or_else(|| missing_name.to_owned());
                                     let description =
                                         mk.map(|m| m.description.clone()).unwrap_or_default();
                                     // A subkink usually keeps its own choice in
@@ -183,7 +188,7 @@ impl ProfileView<'_> {
                             }) {
                                 (key, mk.name.clone(), mk.description.clone(), highlight)
                             } else {
-                                (key, format!("Kink #{kid}"), String::new(), highlight)
+                                (key, missing_name.to_owned(), String::new(), highlight)
                             }
                         })
                         .collect();

@@ -2,6 +2,7 @@ use super::image_prep::optimize_image_bytes;
 use fchat_storage::ImageUploaderSettings;
 use std::path::{Path, PathBuf};
 
+pub const IMAGES: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp"];
 pub const EXTENSIONS: &[&str] = &["png", "jpg", "jpeg", "gif", "webp", "bmp", "mp4", "webm"];
 
 pub fn video_mime(name: &str) -> Option<&'static str> {
@@ -15,6 +16,16 @@ pub fn video_mime(name: &str) -> Option<&'static str> {
         "webm" => Some("video/webm"),
         _ => None,
     }
+}
+
+/// Only the upload copy gets a new name, after any image format conversion.
+pub(super) fn random_filename(filename: &str) -> String {
+    let mut name = uuid::Uuid::new_v4().simple().to_string();
+    if let Some(ext) = Path::new(filename).extension().and_then(|s| s.to_str()) {
+        name.push('.');
+        name.push_str(ext);
+    }
+    name
 }
 
 pub enum UploadFile {
@@ -31,6 +42,10 @@ impl UploadFile {
                 name.to_string_lossy().into_owned()
             } else {
                 match file.mime.as_str() {
+                    "image/webp" => "dropped.webp",
+                    "image/gif" => "dropped.gif",
+                    "image/jpeg" => "dropped.jpg",
+                    "image/bmp" => "dropped.bmp",
                     "video/mp4" => "dropped.mp4",
                     "video/webm" => "dropped.webm",
                     _ => "dropped.png",
@@ -91,6 +106,16 @@ impl UploadFile {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn random_names_keep_only_the_final_extension() {
+        for ext in ["jpg", "MP4", "webm"] {
+            let original = format!("private.photo.{ext}");
+            let name = random_filename(&original);
+            assert!(uuid::Uuid::parse_str(name.strip_suffix(&format!(".{ext}")).unwrap()).is_ok());
+            assert_ne!(name, random_filename(&original));
+        }
+    }
 
     #[test]
     fn disabled_video_is_rejected_before_reading_the_file() {

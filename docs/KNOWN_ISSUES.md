@@ -19,3 +19,9 @@ Check the [complete asset list](development/releasing.md#verify-the-published-as
 ## Draft autosave interval
 
 **Low priority · Known limitation.** [Draft checks](../crates/fchat-core/src/session/drafts.rs) run at one-second intervals during session ticks. An abrupt process exit can lose input since the last successful save. Normal close and disconnect have explicit flush paths. See [draft recovery](features/drafts.md) for existing tests and expected behavior.
+
+## Five character tabs can crowd the top bar
+
+**Low priority · UI limitation.** The [top tab bar](../crates/feather-ui/src/app/tab_bar.rs) lays out every character tab, the new-tab button and the right-side controls in one horizontal row with no horizontal scrolling or label truncation. With F-Chat now allowing five simultaneous characters, five tabs with long names can overflow the bar on narrow windows, leaving tabs or controls clipped or hard to reach. **Picture Only** and **Text Only** tabs are narrower, but text-visible modes can still overflow.
+
+To check a fix, open five characters with long names in a narrow window and confirm every tab, the new-tab button and the right-side controls stay visible and clickable. Test both UI densities and a range of window widths.

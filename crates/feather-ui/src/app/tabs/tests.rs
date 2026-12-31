@@ -14,6 +14,11 @@ use uuid::Uuid;
 
 use fchat_core::{Conversation, SharedServerState};
 
+#[test]
+fn character_tab_limit_supports_five_simultaneous_characters() {
+    assert!(crate::app::MAX_TABS >= 5);
+}
+
 fn tab(id: usize, name: &str) -> AppTab {
     let dir = std::env::temp_dir().join(Uuid::new_v4().to_string());
     let mut sess = ChatSession::new(

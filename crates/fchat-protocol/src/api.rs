@@ -1,9 +1,11 @@
 mod eicons;
+mod mappings;
 mod profile_friends;
 mod profile_kinks;
 mod profile_settings;
 
 pub use eicons::*;
+pub use mappings::*;
 
 use crate::{decode_html, API_BASE_URL, CLIENT_VERSION, JSON_BASE_URL};
 use serde::{Deserialize, Serialize};
@@ -370,39 +372,6 @@ pub fn parse_profile_images_json(val: &Value) -> (Vec<CharacterGallery>, Vec<Cha
     }
 
     (galleries, images)
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
-pub struct MappingList {
-    pub kinks: Vec<MappingKink>,
-    pub kink_groups: HashMap<u64, String>,
-    pub infotags: HashMap<u64, MappingInfotag>,
-    pub infotag_groups: HashMap<u64, String>,
-    pub listitems: HashMap<u64, MappingListItem>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MappingKink {
-    pub id: u64,
-    pub name: String,
-    pub description: String,
-    pub group_id: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MappingInfotag {
-    pub id: u64,
-    pub name: String,
-    pub kind: String,
-    pub list: Option<String>,
-    pub group_id: u64,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MappingListItem {
-    pub id: u64,
-    pub name: String,
-    pub value: String,
 }
 
 /// Shared F-List HTTP API client with Horizon-compatible ticket caching and 2-way concurrency cap.
@@ -1127,134 +1096,6 @@ impl ApiClient {
             .query_api(account, password, "report-submit.php", &params)
             .await?;
         Ok(val.get("log_id").and_then(Value::as_u64))
-    }
-
-    /// Fetch unauthenticated F-List kink/infotag/search mappings (`GET /json/api/mapping-list.php`).
-    pub async fn get_mapping_list(&self) -> Result<MappingList, ApiError> {
-        let url = format!("{API_BASE_URL}mapping-list.php");
-        let val: Value = self.http.get(url).send().await?.json().await?;
-        let mut out = MappingList::default();
-
-        if let Some(arr) = val.get("kinks").and_then(Value::as_array) {
-            for item in arr {
-                let id = item
-                    .get("id")
-                    .and_then(|v| {
-                        v.as_u64()
-                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                    })
-                    .unwrap_or(0);
-                let group_id = item
-                    .get("group_id")
-                    .or_else(|| item.get("kink_group"))
-                    .and_then(|v| {
-                        v.as_u64()
-                            .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                    })
-                    .unwrap_or(0);
-                out.kinks.push(MappingKink {
-                    id,
-                    name: decode_html(item.get("name").and_then(Value::as_str).unwrap_or_default()),
-                    description: decode_html(
-                        item.get("description")
-                            .and_then(Value::as_str)
-                            .unwrap_or_default(),
-                    ),
-                    group_id,
-                });
-            }
-        }
-
-        if let Some(arr) = val.get("kink_groups").and_then(Value::as_array) {
-            for item in arr {
-                if let Some(id) = item.get("id").and_then(|v| {
-                    v.as_u64()
-                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                }) {
-                    let name =
-                        decode_html(item.get("name").and_then(Value::as_str).unwrap_or_default());
-                    out.kink_groups.insert(id, name);
-                }
-            }
-        }
-
-        if let Some(arr) = val.get("infotags").and_then(Value::as_array) {
-            for item in arr {
-                if let Some(id) = item.get("id").and_then(|v| {
-                    v.as_u64()
-                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                }) {
-                    let group_id = item
-                        .get("group_id")
-                        .and_then(|v| {
-                            v.as_u64()
-                                .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                        })
-                        .unwrap_or(0);
-                    out.infotags.insert(
-                        id,
-                        MappingInfotag {
-                            id,
-                            name: decode_html(
-                                item.get("name").and_then(Value::as_str).unwrap_or_default(),
-                            ),
-                            kind: item
-                                .get("type")
-                                .and_then(Value::as_str)
-                                .unwrap_or("text")
-                                .to_string(),
-                            list: item
-                                .get("list")
-                                .and_then(Value::as_str)
-                                .filter(|s| !s.is_empty())
-                                .map(String::from),
-                            group_id,
-                        },
-                    );
-                }
-            }
-        }
-
-        if let Some(arr) = val.get("infotag_groups").and_then(Value::as_array) {
-            for item in arr {
-                if let Some(id) = item.get("id").and_then(|v| {
-                    v.as_u64()
-                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                }) {
-                    let name =
-                        decode_html(item.get("name").and_then(Value::as_str).unwrap_or_default());
-                    out.infotag_groups.insert(id, name);
-                }
-            }
-        }
-
-        if let Some(arr) = val.get("listitems").and_then(Value::as_array) {
-            for item in arr {
-                if let Some(id) = item.get("id").and_then(|v| {
-                    v.as_u64()
-                        .or_else(|| v.as_str().and_then(|s| s.parse().ok()))
-                }) {
-                    out.listitems.insert(
-                        id,
-                        MappingListItem {
-                            id,
-                            name: item
-                                .get("name")
-                                .and_then(Value::as_str)
-                                .unwrap_or_default()
-                                .to_string(),
-                            value: decode_html(
-                                item.get("value")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or_default(),
-                            ),
-                        },
-                    );
-                }
-            }
-        }
-
-        Ok(out)
     }
 }
 

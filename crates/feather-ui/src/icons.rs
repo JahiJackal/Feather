@@ -47,6 +47,12 @@ pub enum IconKind {
     CollapseBox,
     HorizontalRule,
     CodeBrackets,
+    #[cfg(not(target_os = "macos"))]
+    Minimize,
+    #[cfg(not(target_os = "macos"))]
+    Maximize,
+    #[cfg(not(target_os = "macos"))]
+    Restore,
 }
 
 /// Paint a crisp, minimalist Lucide-style 24x24 vector icon centered exactly on `center`.
@@ -538,6 +544,22 @@ pub fn paint_icon(painter: &Painter, center: Pos2, size: f32, kind: IconKind, co
             painter.add(egui::Shape::line(left, stroke));
             painter.add(egui::Shape::line(right, stroke));
             painter.line_segment([pt(13.8, 7.0), pt(10.2, 17.0)], stroke);
+        }
+        #[cfg(not(target_os = "macos"))]
+        IconKind::Minimize => {
+            painter.line_segment([pt(5.0, 12.0), pt(19.0, 12.0)], stroke);
+        }
+        #[cfg(not(target_os = "macos"))]
+        IconKind::Maximize => {
+            let rect = Rect::from_min_max(pt(6.0, 6.0), pt(18.0, 18.0));
+            painter.rect_stroke(rect, 1.0 * s, stroke, egui::StrokeKind::Inside);
+        }
+        #[cfg(not(target_os = "macos"))]
+        IconKind::Restore => {
+            let back = Rect::from_min_max(pt(8.0, 5.0), pt(19.0, 16.0));
+            let front = Rect::from_min_max(pt(5.0, 9.0), pt(16.0, 20.0));
+            painter.rect_stroke(back, 1.0 * s, stroke, egui::StrokeKind::Inside);
+            painter.rect_stroke(front, 1.0 * s, stroke, egui::StrokeKind::Inside);
         }
     }
 }

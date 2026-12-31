@@ -294,7 +294,7 @@ pub(super) fn get_or_load_saved_char_image(
     slot.ready()
 }
 
-/// Render the **Visualiser** tab inside Settings (`settings_tab == 5`): manages saved characters.
+/// Render the **Visualiser** tab inside Settings: manages saved characters.
 pub fn render_saved_characters_settings_tab(
     ui: &mut Ui,
     general: &mut GeneralSettings,

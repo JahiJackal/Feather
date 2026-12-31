@@ -14,6 +14,8 @@ mod horizon;
 mod restore;
 pub(crate) use horizon::HorizonImport;
 
+pub(crate) const SYNC_TAB: usize = 4;
+
 impl ModalStates {
     pub(crate) fn importing_data(&self) -> bool {
         self.backup_in_progress || self.horizon.running()
@@ -87,7 +89,7 @@ pub fn show_backup_center_modal(
                     }
                     1 => restore::render_import_tab(ui, modals, palette, actions),
                     2 => export::render_export_tab(ui, modals, palette, actions),
-                    4 => crate::syncing::tab(ui),
+                    SYNC_TAB => crate::syncing::tab(ui),
                     _ => automatic::render_auto_backup_tab(ui, modals, general, palette, actions),
                 }
             });

@@ -3,8 +3,7 @@ use crate::app::tabs::ChatUi;
 use crate::bbcode::editor::{completion, eicon, view_selector, Action, Input};
 use crate::bbcode_render::BBCodeRenderCtx;
 use crate::icons::{toolbar_glyph_button, toolbar_icon_button, IconKind};
-use crate::modals::{ActiveModal, ModalAction};
-use crate::uploader::ImageUploadManager;
+use crate::modals::ActiveModal;
 use egui::{Color32, RichText, ScrollArea, Stroke, Vec2};
 use fchat_bbcode::{BBCodeNode, BBCodeParser};
 use fchat_core::{Conversation, ConversationKind};
@@ -42,6 +41,7 @@ impl ChatView<'_> {
         let actions = &mut self.actions;
         let ChatUi {
             show_bbcode_toolbar,
+            uploader,
             chat_toolbar,
             revealed_spoilers,
             ..
@@ -119,23 +119,9 @@ impl ChatView<'_> {
                     modals.active = ActiveModal::CommandHelp;
                 }
                 if general.image_uploader.enabled && conv_kind != ConversationKind::Console {
-                    if toolbar_icon_button(
-                        ui,
-                        IconKind::ImageUpload,
-                        &format!(
-                            "Upload an image or video via {} (drop files or paste images)",
-                            ImageUploadManager::active_provider_label(&general.image_uploader)
-                        ),
-                        false,
-                        rest,
-                        hov_bg,
-                        palette.accent,
-                        hov_fg,
-                    )
-                    .clicked()
-                    {
-                        actions.push(ModalAction::PickImageToUpload(conv_key.clone()));
-                    }
+                    super::upload_menu::button(
+                        ui, &general.image_uploader, &mut uploader.history, &conv_key, palette, actions,
+                    );
                 }
                 if conv_kind == ConversationKind::Private
                     && sess

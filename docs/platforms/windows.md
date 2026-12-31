@@ -11,6 +11,12 @@
 
 Keep the editions in separate folders. A sibling `feather-data` can change where a regular build saves data. [Updater selection](../../crates/feather-ui/src/updater/windows_zip.rs) follows the compiled edition. Check paths and installation status in Settings → Installation.
 
+## Window controls
+
+**Appearance → Integrate window controls into Feather's title bar** hides the system frame and draws minimize, maximize/restore and close in the top bar. Settings, Manage Data, Tools and Logs move into a menu beside the Feather label. The first-run setup window always keeps its native frame.
+
+Test the toggle, the menu and all four Tools entries, tab reordering, title-bar drag and double-click, every edge and corner, minimize, maximize/restore, and the quit confirmation. Restart to check that the setting persists. Windows 11 Snap Layouts and the system title-bar context menu are not yet part of the custom bar; use the keyboard shortcuts or drag a window to a screen edge instead.
+
 ## Alt codes
 
 With Num Lock on, focus a text field, hold left Alt, type decimal digits on the numeric keypad and release Alt. Windows chooses the character using the system code pages. Keep any leading zero. The number row above the letters does not start a code.

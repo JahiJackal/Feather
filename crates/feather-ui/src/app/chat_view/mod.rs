@@ -19,6 +19,7 @@ mod member_controls;
 mod members;
 mod private;
 mod sidebar;
+mod upload_menu;
 mod uploads;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn render_chat_view(

@@ -64,7 +64,7 @@ fn render_with_density(
     });
     let mut modals = ModalStates::default();
     modals.active = modal;
-    modals.settings_tab = 2; // The update action should be available outside Appearance.
+    modals.settings_tab = crate::settings::SettingsTab::Notifications;
     if modal == ActiveModal::Settings && font_size == 16. {
         modals.settings_search = "updates".into();
     }
@@ -319,7 +319,12 @@ fn ad_launcher_with_active_campaigns_and_error_fits_inside_modal() {
     run();
     let output = run();
 
-    for label in ["💾 Update Campaign", "Save as New", "▶ Start Campaign", "Close"] {
+    for label in [
+        "💾 Update Campaign",
+        "Save as New",
+        "▶ Start Campaign",
+        "Close",
+    ] {
         let (rect, clip) = control(&output, label);
         assert!(
             clip.contains_rect(rect.expand(1.)),
@@ -330,4 +335,96 @@ fn ad_launcher_with_active_campaigns_and_error_fits_inside_modal() {
             "AdLauncher active+error {label} should stay at the bottom"
         );
     }
+}
+
+#[test]
+fn settings_sidebar_routes_to_chat_display_and_syncing_commits_edits() {
+    let ctx = egui::Context::default();
+    crate::fonts::apply_fonts(&ctx, None).unwrap();
+    let palette = ThemePalette::for_theme(ThemeKind::DefaultNavy);
+    palette.apply_to_egui_with_density(&ctx, 14., fchat_storage::UiDensity::Basic);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mut images = ImageCache::new(
+        reqwest::Client::new(),
+        runtime.handle().clone(),
+        dir.path().into(),
+    );
+    let mut modals = ModalStates::default();
+    modals.active = ActiveModal::Settings;
+    modals.hl_words_buf = "sample".into();
+    let mut general = fchat_storage::GeneralSettings::default();
+    let updates = general.check_for_updates;
+    let seconds = general.show_seconds;
+    let mut actions = vec![];
+    let mut frame = |events| {
+        ctx.run(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1280., 850.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                crate::settings_modal::show_settings(
+                    ctx,
+                    &mut modals,
+                    &mut general,
+                    &mut images,
+                    &palette,
+                    &mut actions,
+                );
+            },
+        )
+    };
+    let mut click = |label: &str| {
+        frame(vec![]);
+        let output = frame(vec![]);
+        let pos = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == label => {
+                    let center = t.pos + t.galley.size() * 0.5;
+                    assert!(s.clip_rect.contains(center), "clipped {label}");
+                    Some(center)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("missing {label}"));
+        frame(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            }]);
+        }
+    };
+    click("Automatically check for updates");
+    click("Chat Display");
+    click("Show seconds in timestamps");
+    click("Data & Storage");
+    click("Syncing…");
+    assert_ne!(general.check_for_updates, updates);
+    assert_ne!(general.show_seconds, seconds);
+    assert_eq!(modals.active, ActiveModal::ImportBackup);
+    assert_eq!(modals.backup_tab, crate::backup_modal::SYNC_TAB);
+    assert_eq!(general.highlight_words, ["sample"]);
+    assert!(actions
+        .iter()
+        .any(|a| matches!(a, ModalAction::SaveGeneralSettings)));
+}
+
+#[test]
+fn profile_metadata_escape_closes_the_tool() {
+    let mut modals = ModalStates::default();
+    modals.active = ActiveModal::ProfileMetadata;
+    dismiss_topmost(&egui::Context::default(), &mut modals);
+    assert_eq!(modals.active, ActiveModal::None);
 }

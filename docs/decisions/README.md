@@ -19,3 +19,4 @@ These records capture the reasons behind existing behavior. Follow a record when
 | [0011](0011-incremental-sync.md) | Skip unchanged histories between monthly checks |
 | [0012](0012-draft-sync.md) | Preserve independent draft edits across devices |
 | [0013](0013-eicon-usage.md) | Count each device’s eicon uses once |
+| [0014](0014-window-controls.md) | Use integrated window controls on Windows, macOS and X11/XWayland |

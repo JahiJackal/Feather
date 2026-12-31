@@ -1,6 +1,7 @@
 pub(crate) mod persistence;
 mod uploader;
 pub use uploader::{ImageUploaderSettings, ShareXUploaderConfig};
+mod mappings;
 mod matching;
 pub use matching::{MatchCategory, MatchingSettings};
 mod eicons;
@@ -121,6 +122,30 @@ impl UiDensity {
         match self {
             Self::Basic => "Basic",
             Self::Compact => "Compact",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
+pub enum TopTabDisplay {
+    #[default]
+    PictureAndName,
+    PictureOnly,
+    TextOnly,
+}
+
+impl TopTabDisplay {
+    pub const ALL: [TopTabDisplay; 3] = [
+        TopTabDisplay::PictureAndName,
+        TopTabDisplay::PictureOnly,
+        TopTabDisplay::TextOnly,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::PictureAndName => "Picture & Name",
+            Self::PictureOnly => "Picture Only",
+            Self::TextOnly => "Text Only",
         }
     }
 }
@@ -396,6 +421,9 @@ pub struct GeneralSettings {
     pub emoji_style: EmojiStyle,
     pub colorblind_mode: ColorblindMode,
     pub ui_density: UiDensity,
+    pub top_tab_display: TopTabDisplay,
+    /// Linux X11/XWayland: draw Feather's own window controls in the top bar.
+    pub integrated_titlebar: bool,
     pub layout_mode: ChatLayoutMode,
     pub message_grouping: bool,
     pub show_user_message_dividers: bool,
@@ -489,6 +517,8 @@ impl Default for GeneralSettings {
             emoji_style: EmojiStyle::default(),
             colorblind_mode: ColorblindMode::None,
             ui_density: UiDensity::Basic,
+            top_tab_display: TopTabDisplay::PictureAndName,
+            integrated_titlebar: true,
             layout_mode: ChatLayoutMode::Modern,
             message_grouping: true,
             show_user_message_dividers: false,
@@ -1098,5 +1128,39 @@ mod tests {
         let loaded: GeneralSettings = serde_json::from_str(&json).unwrap();
         assert_eq!(loaded.ui_density, UiDensity::Compact);
         assert!(loaded.compact_friends_as_names);
+    }
+
+    #[test]
+    fn test_top_tab_display_defaults_to_picture_and_name_and_roundtrips() {
+        assert_eq!(
+            GeneralSettings::default().top_tab_display,
+            TopTabDisplay::PictureAndName
+        );
+
+        // Older settings files without `top_tab_display` keep the existing picture + name tabs.
+        let legacy: GeneralSettings = serde_json::from_str(r#"{"ui_density":"Compact"}"#).unwrap();
+        assert_eq!(legacy.top_tab_display, TopTabDisplay::PictureAndName);
+
+        for mode in TopTabDisplay::ALL {
+            let mut settings = GeneralSettings::default();
+            settings.top_tab_display = mode;
+            let json = serde_json::to_string(&settings).unwrap();
+            let loaded: GeneralSettings = serde_json::from_str(&json).unwrap();
+            assert_eq!(loaded.top_tab_display, mode);
+        }
+    }
+
+    #[test]
+    fn test_integrated_titlebar_defaults_on_and_roundtrips() {
+        assert!(GeneralSettings::default().integrated_titlebar);
+
+        let legacy: GeneralSettings = serde_json::from_str(r#"{"ui_density":"Compact"}"#).unwrap();
+        assert!(legacy.integrated_titlebar);
+
+        let mut settings = GeneralSettings::default();
+        settings.integrated_titlebar = false;
+        let json = serde_json::to_string(&settings).unwrap();
+        let loaded: GeneralSettings = serde_json::from_str(&json).unwrap();
+        assert!(!loaded.integrated_titlebar);
     }
 }

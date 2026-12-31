@@ -9,6 +9,7 @@ The [Tools dropdown](../../crates/feather-ui/src/app/tools_menu.rs) in the [top 
 - **Visualiser** — opens the Measurement Visualiser (`open_general_visualiser`).
 - **Eicon Studio** — opens the centered Eicon Studio modal (`ActiveModal::EiconMaker`), available whether signed in or on the login/character-select screens.
 - **BBCode Editor** — opens the centered Profile & Guestbook BBCode Editor modal (`ActiveModal::BbcodeEditor`), available whether signed in or on the login/character-select screens. See [BBCode Editor](bbcode.md#profile-and-guestbook-bbcode-editor).
+- **Profile Metadata** — opens the [metadata editor](profile-metadata.md) for the active character or an offline draft.
 
 ## Creating eicons and grids
 

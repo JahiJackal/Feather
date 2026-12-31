@@ -150,11 +150,7 @@ impl FpmSettingsUiState {
                 ui.separator();
                 ui.horizontal(|ui| {
                     if ui
-                        .button(if self.step == 0 {
-                            "Back to Settings"
-                        } else {
-                            "Back"
-                        })
+                        .button(if self.step == 0 { "Close" } else { "Back" })
                         .clicked()
                     {
                         if self.step == 0 {
@@ -168,7 +164,7 @@ impl FpmSettingsUiState {
                             0 => "Next  ·  Images",
                             1 => "Next  ·  Measurements",
                             2 => "Review BBCode",
-                            _ => "Back to Settings",
+                            _ => "Done",
                         };
                         if self.step == 3 {
                             leave = ui.button(next).clicked();

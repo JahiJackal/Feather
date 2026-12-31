@@ -12,7 +12,7 @@ use std::path::PathBuf;
 pub struct ModalStates {
     pub character: CharacterDialogs,
     // Settings
-    pub settings_tab: usize,
+    pub settings_tab: crate::settings::SettingsTab,
     pub settings_search: String,
     pub settings_search_focus_req: bool,
     pub settings_search_target: Option<&'static str>,
@@ -36,7 +36,7 @@ pub struct ModalStates {
 
     // Import, Export & Automated Backups modal
     pub horizon: crate::backup_modal::HorizonImport,
-    pub backup_tab: usize, // Horizon, restore ZIP, export ZIP, automatic backups
+    pub backup_tab: usize, // Horizon, restore ZIP, export ZIP, automatic backups, syncing
     pub backup_inventory_loaded: bool,
     pub backup_path_input: String,
     pub backup_inspection: Option<BackupInspection>,
@@ -100,7 +100,6 @@ pub struct CharacterDialogs {
     pub search_show_history: bool,
     pub search_results_filter: String,
     pub search_looking_only: bool,
-    pub search_mappings_requested: bool,
 
     pub fpm_ui: crate::settings::fpm_tab::FpmSettingsUiState,
 

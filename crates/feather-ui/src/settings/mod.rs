@@ -7,5 +7,7 @@ pub mod installation;
 pub mod matching;
 pub mod preferences;
 pub mod search;
+mod tabs;
+pub use tabs::SettingsTab;
 pub mod theme;
 pub mod uploader;

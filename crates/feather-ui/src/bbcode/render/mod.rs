@@ -305,7 +305,7 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
         }
         for (index, item) in items.iter().enumerate() {
             if let Some((_, pad)) = rows.next_if(|(start, _)| *start == index) {
-                self.flush_text(ui, &mut run);
+                self.flush_text(ui, &mut run, false);
                 if index > 0 {
                     ui.end_row();
                 }
@@ -323,19 +323,25 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
                     run.push((text, style));
                 }
                 Item::Widget(node, style) => {
-                    self.flush_text(ui, &mut run);
+                    let icon = matches!(node, BBCodeNode::Icon(_) | BBCodeNode::EIcon(_));
+                    self.flush_text(ui, &mut run, icon);
                     self.widget(ui, node, self.style(*style), groups);
                 }
                 Item::Container(kind, body, style) => {
-                    self.flush_text(ui, &mut run);
+                    self.flush_text(ui, &mut run, false);
                     self.container(ui, kind, body, self.style(*style));
                 }
             }
         }
-        self.flush_text(ui, &mut run);
+        self.flush_text(ui, &mut run, false);
     }
 
-    fn flush_text(&mut self, ui: &mut Ui, run: &mut Vec<(&str, TextStyleState)>) {
+    fn flush_text(
+        &mut self,
+        ui: &mut Ui,
+        run: &mut Vec<(&str, TextStyleState)>,
+        followed_by_icon: bool,
+    ) {
         if run.is_empty() {
             return;
         }
@@ -345,6 +351,7 @@ impl<'a, 'ctx> Renderer<'a, 'ctx> {
             run,
             self.ctx.palette,
             self.ctx.base_font_size,
+            followed_by_icon,
             &mut self.atoms,
         );
         menus::text_menu(

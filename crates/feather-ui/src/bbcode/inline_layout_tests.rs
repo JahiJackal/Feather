@@ -104,7 +104,7 @@ fn test_wrapped_subtext_keeps_full_line_height_and_bottom_alignment() {
             }
             let mut galley = ui.fonts(|f| f.layout_job(job));
             assert!(galley.rows.len() >= 2, "expected wrapped subscript rows");
-            normalize_script_rows(&mut galley, base_row_h, &is_sub, &is_sup);
+            wrapping::normalize_rows(&mut galley, base_row_h, &is_sub, &is_sup, 0.);
             for row in &galley.rows {
                 assert!(
                     row.rect.height() >= base_row_h - 0.5,
@@ -155,7 +155,7 @@ fn shaky_moves_only_marked_letters_and_preserves_selection() {
             };
             let _ = ctx.run(input, |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
-                    render_styled_text_run(ui, &run, &palette, 16., &mut atoms);
+                    render_styled_text_run(ui, &run, &palette, 16., false, &mut atoms);
                 });
             });
             let expected = if italic {

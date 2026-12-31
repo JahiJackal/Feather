@@ -6,6 +6,7 @@ mod backup;
 mod files;
 mod friends;
 mod horizon;
+mod mappings;
 mod profile;
 mod results;
 mod session;

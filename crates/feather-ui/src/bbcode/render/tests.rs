@@ -1,3 +1,6 @@
+#[path = "icon_wrap_tests.rs"]
+mod icon_wrap_tests;
+
 use super::*;
 use fchat_bbcode::BBCodeParser;
 use fchat_storage::ThemeKind;

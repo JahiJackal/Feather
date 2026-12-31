@@ -1,7 +1,7 @@
 use crate::modals::{ModalAction, ModalStates};
 use crate::theme::ThemePalette;
 use egui::RichText;
-use fchat_storage::{GeneralSettings, MediaEmbedPolicy};
+use fchat_storage::{ChatLayoutMode, GeneralSettings, MediaEmbedPolicy};
 
 pub(crate) fn render_chat_bbcode_tab(
     ui: &mut egui::Ui,
@@ -10,6 +10,7 @@ pub(crate) fn render_chat_bbcode_tab(
     palette: &ThemePalette,
     actions: &mut Vec<ModalAction>,
 ) {
+    ui.strong("Composer");
     ui.checkbox(
         &mut general.enter_send,
         "Press Enter to send (Shift+Enter for newline)",
@@ -128,29 +129,8 @@ pub(crate) fn render_chat_bbcode_tab(
             });
         ui.add_space(4.0);
     }
-    ui.checkbox(&mut general.use_12_hour_time, "Use 12-hour clock");
-    ui.checkbox(&mut general.show_seconds, "Show seconds in timestamps");
-    ui.checkbox(
-        &mut general.event_messages_in_active_tab,
-        "Mirror Console events to active conversation",
-    );
-    ui.checkbox(
-        &mut general.show_signin_notifications,
-        "Show friend/bookmark sign-in & status updates on Console",
-    );
-    ui.checkbox(
-        &mut general.pm_status_messages,
-        "Show status, sign-in & sign-out messages in PM conversations (not logged)",
-    );
-    ui.checkbox(
-        &mut general.mark_awaiting_reply,
-        "Mark private conversations awaiting your reply (last message sent by the other person)",
-    );
-    ui.checkbox(
-        &mut general.show_join_messages,
-        "Show channel join/leave messages",
-    );
-    ui.add_space(6.0);
+    ui.separator();
+    ui.strong("Media and BBCode");
     ui.horizontal(|ui| {
         ui.label("Inline media embeds:");
         egui::ComboBox::from_id_salt("media_embed_policy_combo")
@@ -173,5 +153,65 @@ pub(crate) fn render_chat_bbcode_tab(
     ui.label("Disallowed BBCode tags (comma-separated, e.g. eicon,color):");
     ui.add(
         egui::TextEdit::singleline(&mut modals.disallowed_tags_buf).desired_width(f32::INFINITY),
+    );
+}
+
+pub(crate) fn render_chat_display_tab(ui: &mut egui::Ui, general: &mut GeneralSettings) {
+    ui.strong("Messages");
+    ui.horizontal(|ui| {
+        ui.label("Message Layout:");
+        ui.selectable_value(&mut general.layout_mode, ChatLayoutMode::Modern, "Modern");
+        ui.selectable_value(&mut general.layout_mode, ChatLayoutMode::Classic, "Classic");
+    });
+    ui.checkbox(
+        &mut general.message_grouping,
+        "Group consecutive messages (Modern layout)",
+    );
+    ui.checkbox(
+        &mut general.show_user_message_dividers,
+        "Show dividers between messages from different users",
+    );
+    if general.is_compact_ui() {
+        let mut included = true;
+        ui.add_enabled(
+            false,
+            egui::Checkbox::new(
+                &mut included,
+                "Compact chat line break spacing (included in Compact mode)",
+            ),
+        );
+    } else {
+        ui.checkbox(
+            &mut general.compact_chat_line_breaks,
+            "Compact chat line break spacing (tighter spacing between lines and messages)",
+        );
+    }
+    ui.separator();
+    ui.strong("Timestamps");
+    ui.checkbox(&mut general.use_12_hour_time, "Use 12-hour clock");
+    ui.checkbox(&mut general.show_seconds, "Show seconds in timestamps");
+    ui.separator();
+    ui.strong("System messages");
+    ui.checkbox(
+        &mut general.event_messages_in_active_tab,
+        "Mirror Console events to active conversation",
+    );
+    ui.checkbox(
+        &mut general.show_signin_notifications,
+        "Show friend/bookmark sign-in & status updates on Console",
+    );
+    ui.checkbox(
+        &mut general.pm_status_messages,
+        "Show status, sign-in & sign-out messages in PM conversations (not logged)",
+    );
+    ui.checkbox(
+        &mut general.show_join_messages,
+        "Show channel join/leave messages",
+    );
+    ui.separator();
+    ui.strong("Conversation list");
+    ui.checkbox(
+        &mut general.mark_awaiting_reply,
+        "Mark private conversations awaiting your reply (last message sent by the other person)",
     );
 }

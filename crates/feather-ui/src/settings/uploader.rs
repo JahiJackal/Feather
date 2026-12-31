@@ -1,5 +1,6 @@
 use crate::modals::{ModalAction, ModalStates};
 use crate::theme::ThemePalette;
+mod destinations;
 use egui::{RichText, Stroke};
 use fchat_storage::GeneralSettings;
 
@@ -17,48 +18,7 @@ pub fn render(
     );
     ui.add_space(4.0);
 
-    let active_label = match up.active_provider.as_str() {
-        "catbox" => "Catbox (catbox.moe)".to_string(),
-        "imgchest" => "ImgChest (api.imgchest.com)".to_string(),
-        other => format!("ShareX: {}", other.strip_prefix("sharex:").unwrap_or(other)),
-    };
-    ui.horizontal(|ui| {
-        ui.label("Active Uploader:");
-        egui::ComboBox::from_id_salt("img_uploader_provider_cb")
-            .width(280.0)
-            .selected_text(active_label)
-            .show_ui(ui, |ui| {
-                ui.selectable_value(
-                    &mut up.active_provider,
-                    "catbox".to_string(),
-                    "Catbox (catbox.moe)",
-                );
-                ui.selectable_value(
-                    &mut up.active_provider,
-                    "imgchest".to_string(),
-                    "ImgChest (api.imgchest.com)",
-                );
-                for sx in &up.sharex_uploaders {
-                    let name = sx.display_name();
-                    let key = format!("sharex:{name}");
-                    ui.selectable_value(&mut up.active_provider, key, format!("ShareX: {name}"));
-                }
-            });
-        if ui
-            .add_enabled(!modals.uploader_test_busy, egui::Button::new("Test Active"))
-            .clicked()
-        {
-            actions.push(ModalAction::TestImageUploader(None));
-        }
-    });
-
-    let mut video = up.supports_video();
-    if ui
-        .checkbox(&mut video, "Supports video (MP4 and WebM)")
-        .changed()
-    {
-        up.video_support.insert(up.active_provider.clone(), video);
-    }
+    destinations::render(ui, up, modals, actions, palette);
 
     if modals.uploader_test_busy {
         ui.horizontal(|ui| {
@@ -94,27 +54,7 @@ pub fn render(
     }
 
     ui.separator();
-    ui.label(RichText::new("Built-in Providers").strong());
-    ui.horizontal(|ui| {
-        ui.label("Catbox Userhash (optional):");
-        ui.add(
-            egui::TextEdit::singleline(&mut up.catbox_userhash)
-                .hint_text("Leave empty for anonymous Catbox uploads")
-                .desired_width(280.0),
-        );
-    });
-    ui.horizontal(|ui| {
-        ui.label("ImgChest API Key:");
-        ui.add(
-            egui::TextEdit::singleline(&mut up.imgchest_api_key)
-                .password(true)
-                .hint_text("Bearer token from imgchest.com")
-                .desired_width(280.0),
-        );
-    });
-
-    ui.separator();
-    ui.horizontal(|ui| {
+    ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("ShareX Custom Uploaders (.sxcu)").strong());
         if ui.button("📂 Import .sxcu File...").clicked() {
             actions.push(ModalAction::PickSxcuFile);
@@ -122,7 +62,7 @@ pub fn render(
     });
     ui.label(
         RichText::new(
-            "Supports ShareX .sxcu JSON configs with RequestMethod, RequestURL, Headers, Arguments, FileFormName, and $json:...$ / {json:...} URL patterns.",
+            "Import only trusted configs. URL and ErrorMessage support {response}, {header:Location}, {json:data.url} and {regex:pattern|group}.",
         )
         .small()
         .color(palette.text_muted),
@@ -197,6 +137,7 @@ pub fn render(
         }
     }
     if let Some(k) = activate_key {
+        modals.uploader_test_result = None;
         up.active_provider = k;
     }
     if let Some(k) = test_key {
@@ -205,7 +146,9 @@ pub fn render(
     if let Some(idx) = remove_idx {
         let removed_key = format!("sharex:{}", up.sharex_uploaders[idx].display_name());
         up.sharex_uploaders.remove(idx);
+        modals.uploader_test_result = None;
         up.video_support.remove(&removed_key);
+        up.webp_disabled_hosts.remove(&removed_key);
         if up.active_provider == removed_key {
             up.active_provider = "catbox".into();
         }
@@ -229,6 +172,7 @@ pub fn render(
                             .retain(|u| !u.display_name().eq_ignore_ascii_case(&name));
                         up.sharex_uploaders.push(cfg);
                         up.active_provider = format!("sharex:{name}");
+                        modals.uploader_test_result = None;
                         modals.sxcu_paste_buf.clear();
                         modals.sxcu_status =
                             Some((format!("Imported ShareX uploader '{name}'."), false));
@@ -241,26 +185,126 @@ pub fn render(
         });
 
     ui.separator();
-    ui.label(RichText::new("Image Optimization & Link Format").strong());
+    ui.label(RichText::new("File Names, Image Optimization & Links").strong());
     ui.checkbox(
-        &mut up.optimize_images,
-        "Smart optimize before upload (resize large images, opaque PNG → JPEG, preserve GIFs & alpha)",
+        &mut up.randomize_filename,
+        "Randomize file names before uploading",
+    )
+    .on_hover_text(
+        "Hide the original name from the host. File contents and metadata may still identify you.",
     );
+    ui.checkbox(&mut up.optimize_images, "Optimize images before upload");
     if up.optimize_images {
-        ui.horizontal(|ui| {
-            ui.label("Max dimension (px):");
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Max dimension (px)");
             ui.add(
                 egui::DragValue::new(&mut up.max_dimension)
                     .range(256..=8192)
                     .speed(16),
             );
-            ui.add_space(12.0);
-            ui.label("JPEG Quality:");
+        });
+        ui.checkbox(&mut up.prefer_webp, "Prefer WebP for still images");
+        if up.prefer_webp {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("WebP quality");
+                ui.add(egui::Slider::new(&mut up.webp_quality, 1..=100));
+                ui.small("100 = lossless");
+            });
+            ui.checkbox(&mut up.webp_only_if_smaller, "Keep the original if WebP is larger")
+                .on_hover_text("When no resize is needed, keep smaller or equal-sized originals, including their metadata.");
+            ui.small("WebP preserves transparency. Disable it above for hosts that reject it.");
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(if up.prefer_webp {
+                "Fallback JPEG quality"
+            } else {
+                "JPEG quality"
+            });
             ui.add(egui::Slider::new(&mut up.jpeg_quality, 50..=100));
         });
+        ui.small("The fallback uses JPEG for opaque images and PNG for transparency. GIFs and animations stay unchanged.");
     }
     ui.checkbox(
         &mut up.wrap_in_url_tag,
         "Wrap uploaded links in BBCode with an Image or Video label",
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use egui::{Event, Pos2, Rect, Shape};
+
+    #[test]
+    fn active_host_controls_and_validation_follow_the_selection() {
+        let ctx = egui::Context::default();
+        let palette = ThemePalette::for_theme(fchat_storage::ThemeKind::DefaultNavy);
+        let mut modals = ModalStates::default();
+        let mut settings = GeneralSettings::default();
+        let mut frame = |provider: &str, key: &str, events| {
+            settings.image_uploader.active_provider = provider.into();
+            settings.image_uploader.imgbb_api_key = key.into();
+            let mut actions = Vec::new();
+            let out = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(350., 950.))),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| {
+                        render(ui, &mut modals, &mut settings, &palette, &mut actions);
+                    });
+                },
+            );
+            let labels = out
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    Shape::Text(t) => {
+                        Some((t.galley.text().to_owned(), t.pos + t.galley.size() * 0.5))
+                    }
+                    _ => None,
+                })
+                .collect::<std::collections::HashMap<_, _>>();
+            (labels, actions)
+        };
+        for (id, control) in [
+            ("litterbox", "24 hours"),
+            ("chevereto", "Chevereto upload URL"),
+            ("imgbb", "No expiration"),
+        ] {
+            let (labels, _) = frame(id, "", vec![]);
+            assert!(labels.contains_key(control), "{id}: {labels:?}");
+            assert_eq!(labels.contains_key("ImgBB API key"), id == "imgbb");
+        }
+        for key in ["", "secret-test-value"] {
+            let (labels, _) = frame("imgbb", key, vec![]);
+            assert!(!labels.contains_key("secret-test-value"));
+            let pos = labels["Test Active"];
+            assert!(pos.x < 350.);
+            frame("imgbb", key, vec![Event::PointerMoved(pos)]);
+            let mut click = |pressed| {
+                frame(
+                    "imgbb",
+                    key,
+                    vec![Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    }],
+                )
+                .1
+            };
+            click(true);
+            assert_eq!(
+                matches!(
+                    click(false).as_slice(),
+                    [ModalAction::TestImageUploader(None)]
+                ),
+                !key.is_empty()
+            );
+        }
+    }
 }
