@@ -2,6 +2,8 @@
 
 [Developer index](../INDEX.md) · [Profile navigation](profiles.md) · [Cache invalidation](../architecture/caching.md#profiles-and-appearance)
 
+The [Android comparison](../../crates/feather-android/src/live/profile/comparison.rs) uses the same core report. Each session caches one viewer and target pair. Replacing a profile or the mapping snapshot clears the pair. A change to matching preferences triggers a fresh comparison. See [Android discovery](../platforms/android.md#discovery-and-compatibility) for the controls.
+
 ## Trace the report
 
 [Overview](../../crates/feather-ui/src/profile/viewer/overview.rs) invokes the panel in `profile/viewer/matching.rs`. It skips self profiles and needs the viewer's profile. Check the enabled and summary settings, available evidence and [report cache](../../crates/feather-ui/src/profile/cache.rs) if the panel is absent. General kink scoring requires the F-List mappings. Other categories can still produce findings.

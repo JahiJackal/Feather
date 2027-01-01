@@ -9,7 +9,7 @@ use crate::theme::{gender_marker, status_glyph, ThemePalette};
 use egui::{Color32, RichText, ScrollArea, Vec2};
 use fchat_bbcode::BBCodeParser;
 use fchat_core::ChatSession;
-use fchat_protocol::{ClientCommand, FksRequest, Gender, MappingList, Status};
+use fchat_protocol::{FksRequest, Gender, MappingList, Status};
 use fchat_storage::{GeneralSettings, SavedSearch};
 use std::collections::HashSet;
 
@@ -391,15 +391,6 @@ fn render_search_filters_view(
                 roles: roles.clone(),
                 positions: positions.clone(),
             };
-            if !saved.is_empty() {
-                general.search_history.retain(|h| h != &saved);
-                general.search_history.insert(0, saved);
-                general.search_history.truncate(20);
-            }
-
-            sess.search_in_progress = true;
-            sess.search_error = None;
-            sess.search_results.clear();
             let req = FksRequest {
                 kinks: modals
                     .search_selected_kinks
@@ -413,7 +404,15 @@ fn render_search_filters_view(
                 roles,
                 positions,
             };
-            sess.send_protocol(ClientCommand::Fks(req));
+            if sess.start_search(req) {
+                if !saved.is_empty() {
+                    general.search_history.retain(|h| h != &saved);
+                    general.search_history.insert(0, saved);
+                    general.search_history.truncate(20);
+                }
+            } else if !sess.search_in_progress {
+                sess.search_error = Some("Search unavailable. Check your connection and retry.".into());
+            }
             modals.search_results_filter.clear();
             modals.search_show_results = true;
         }

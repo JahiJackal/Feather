@@ -137,12 +137,12 @@ mod android {
             self.connection = next;
         }
 
-        fn poll(&self) -> jni::errors::Result<Option<String>> {
+        fn poll(&self, retire: bool) -> jni::errors::Result<Option<String>> {
             self.with_activity(|env, activity| {
                 let value = env
                     .call_method(
                         activity,
-                        "takeInput",
+                        if retire { "retireInput" } else { "takeInput" },
                         "(I)Ljava/lang/String;",
                         &[JValue::Int(self.generation)],
                     )?
@@ -174,6 +174,11 @@ mod android {
                 .unwrap_or_default();
             if !same || bounds != self.bounds {
                 if !same {
+                    if let Some(previous) = &self.editing {
+                        if let Some(value) = self.poll(true)? {
+                            self.client.retire_input(previous, &value);
+                        }
+                    }
                     self.generation = self.generation.wrapping_add(1);
                 }
                 self.with_activity(|env, activity| {
@@ -271,7 +276,7 @@ mod android {
             // Drain edits against the original session before handling a notification tap.
             let mut submitted = None;
             if let Some(target) = &self.editing {
-                match self.poll() {
+                match self.poll(false) {
                     Ok(Some(value)) if value == "I" => {
                         let image = self.with_activity(|env, activity| {
                             let bytes = env
@@ -324,7 +329,19 @@ mod android {
                     Err(_) => self.error = true,
                 }
             }
-            if let Ok(Some(key)) = self.poll_open_conversation() {
+            if self
+                .with_activity(|env, activity| {
+                    env.call_method(activity, "takeBack", "()Z", &[])?.z()
+                })
+                .unwrap_or(false)
+            {
+                if !self.client.back(ctx) {
+                    let _ = self.with_activity(|env, activity| {
+                        env.call_method(activity, "backgroundTask", "()V", &[])?;
+                        Ok(())
+                    });
+                }
+            } else if let Ok(Some(key)) = self.poll_open_conversation() {
                 self.client.open_conversation(&key);
             }
             let field = self.client.show(ctx);

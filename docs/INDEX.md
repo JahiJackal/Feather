@@ -10,6 +10,9 @@ For a bug, check nearby tests for the expected behavior before following calls i
 | --- | --- |
 | Understand why a constraint exists | [Architecture decisions](decisions/README.md) |
 | Explore proposals or possible future features | [Roadmap](ROADMAP.md) |
+| Plan Android parity with desktop | [Release map and 22 feature gaps](platforms/android/README.md) · [0.20.1 Foundations](platforms/android/0.20.1-foundations.md) · [When to ask the maintainer](platforms/android/delivery.md#when-to-ask-the-maintainer) · [Shared checks](platforms/android/delivery.md) |
+| Plan Android discovery, campaigns, history or social features | [0.21 Discovery](platforms/android/0.21-discovery.md) · [0.22 Advertising](platforms/android/0.22-advertising.md) · [0.23 Chat and safety](platforms/android/0.23-chat.md) · [0.24 Social and rooms](platforms/android/0.24-social.md) |
+| Plan Android preferences, media, data or creative tools | [0.25 Settings](platforms/android/0.25-settings.md) · [0.26 Media](platforms/android/0.26-media.md) · [0.27 Data and updates](platforms/android/0.27-data.md) · [0.28+ Creative tools](platforms/android/0.28-tools.md) |
 | Plan a refactor | [Technical debt](TECHNICAL_DEBT.md) |
 | Check a known failure or limitation | [Known issues](KNOWN_ISSUES.md) |
 | Add a guide, record a decision or hand off unfinished work | [Maintaining documentation](development/documentation.md) |

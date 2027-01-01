@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Android 0.21 preview
+
+- Search for online characters from Friends, reuse recent filters and open a profile or PM without losing your results.
+- Compare profiles in About and see mutual favorites and disagreements in Kinks. Saved profile labels remain available when a refresh fails.
+- Keep up to five characters open. Search requests and drafts stay with the character that started them. Android Back closes nested views and backgrounds the app at the chat root.
+
 ### BBCode editing in chat, statuses and ads
 
 Use the **eye** button on the formatting toolbar to switch views without losing your draft or undo history. In chat, click **Aa** to open the toolbar. Your choice applies to all three editors until you close Feather.

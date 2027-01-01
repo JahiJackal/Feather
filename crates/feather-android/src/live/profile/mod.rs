@@ -1,4 +1,10 @@
+mod comparison;
 mod icons;
+mod refresh;
+use refresh::track_pull_to_refresh;
+mod kinks;
+mod mappings;
+pub(super) use mappings::Mappings;
 mod state;
 mod tabs;
 pub(super) mod viewer;
@@ -49,7 +55,12 @@ impl Live {
         self.screen = Screen::Profile;
     }
 
-    pub(super) fn profile_screen(&mut self, ui: &mut Ui, chat: &mut ChatSession) -> Option<Field> {
+    pub(super) fn profile_screen(
+        &mut self,
+        ui: &mut Ui,
+        chat: &mut ChatSession,
+        settings: &mut fchat_storage::GeneralSettings,
+    ) -> Option<Field> {
         // Full-screen in-app Image Visualiser overlay
         if let Some(viewer) = &mut self.profile.viewer {
             let (closed, open_url) = viewer.show(ui, &mut self.media);
@@ -80,8 +91,9 @@ impl Live {
         let left_rect =
             Rect::from_center_size(pos2(bar.left() + 22.0, bar.center().y), vec2(44.0, 44.0));
         if back_arrow(ui, left_rect, "profile-back") {
-            self.profile.editing_memo = false;
-            self.profile.viewer = None;
+            if self.profile.dismiss_overlay() {
+                return None;
+            }
             let ctx = ui.ctx().clone();
             self.go_back(chat, &ctx);
             return None;
@@ -89,7 +101,10 @@ impl Live {
         let side_pad = 54.0;
         let center_rect = Rect::from_min_max(
             pos2(bar.left() + side_pad, bar.top()),
-            pos2((bar.right() - side_pad).max(bar.left() + side_pad + 1.0), bar.bottom()),
+            pos2(
+                (bar.right() - side_pad).max(bar.left() + side_pad + 1.0),
+                bar.bottom(),
+            ),
         );
         let avatar_side = 34.0;
         let avatar_gap = 8.0;
@@ -158,7 +173,12 @@ impl Live {
                     is_bookmarked,
                     !self.profile.bookmark_busy,
                 );
-                draw_star_icon(&c[idx], r.center(), is_bookmarked, !self.profile.bookmark_busy);
+                draw_star_icon(
+                    &c[idx],
+                    r.center(),
+                    is_bookmarked,
+                    !self.profile.bookmark_busy,
+                );
                 toggle_bookmark = clicked;
                 idx += 1;
             }
@@ -267,7 +287,39 @@ impl Live {
 
         let mut doc_action: Option<DocAction> = None;
         let mut new_viewer: Option<ImageViewer> = None;
+        self.profile.label_notice(ui);
         let mappings = self.profile.mappings.clone();
+        let viewer = &chat.own_character;
+        let other = !name.eq_ignore_ascii_case(viewer)
+            && !matches!(self.profile.entries.get(&key), Some(Entry::Loaded(p)) if p.is_self);
+        let mut preferences = self
+            .profile
+            .pending_settings
+            .clone()
+            .unwrap_or_else(|| settings.matching.clone());
+        let before = preferences.clone();
+        let retry_settings = self.profile.pending_settings.is_some()
+            && crate::client::button(ui, "Matching preferences not saved · Retry");
+        if other && matches!(self.profile.tab, ProfileTab::About | ProfileTab::Kinks) {
+            if preferences.enabled && self.profile.pair.is_none() {
+                match self.profile.entries.get(&viewer.to_lowercase()) {
+                    Some(Entry::Error(_)) => {
+                        if crate::client::button(ui, format!("Could not load {viewer} · Retry")) {
+                            self.profile.fetch(viewer, true, ui.ctx().clone());
+                        }
+                    }
+                    Some(Entry::Loading) => {
+                        ui.colored_label(MUTED, format!("Loading {viewer} for comparison…"));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        if matches!(self.profile.entries.get(&key), Some(Entry::Error(_)))
+            && crate::client::button(ui, "Retry profile")
+        {
+            self.profile.fetch(&name, true, ui.ctx().clone());
+        }
         let body_area = ui.available_rect_before_wrap();
 
         let refresh = if self.profile.tab == ProfileTab::Kinks {
@@ -284,10 +336,27 @@ impl Live {
                     ui.colored_label(CORAL, format!("Could not load profile: {err}"));
                 }
                 Some(Entry::Loaded(profile)) => {
+                    let pair = self
+                        .profile
+                        .pair
+                        .as_ref()
+                        .filter(|_| other && preferences.enabled);
+                    if pair.is_some() {
+                        ui.visuals_mut().override_text_color = Some(TEXT);
+                        ui.checkbox(&mut self.profile.compare, format!("Compare with {viewer}"));
+                        if self.profile.compare {
+                            ui.colored_label(
+                                MUTED,
+                                "Green · mutual favorite    Red · disagreement",
+                            );
+                        }
+                    }
                     render_kinks_area(
                         ui,
                         profile,
                         mappings.as_deref(),
+                        pair.filter(|_| self.profile.compare)
+                            .map(|p| (&p.mine, preferences.complementary)),
                         &mut self.profile.kink_level,
                         &mut self.profile.kink_swipe_start,
                         &key,
@@ -320,6 +389,14 @@ impl Live {
                     }
                     Some(Entry::Loaded(profile)) => match self.profile.tab {
                         ProfileTab::About => {
+                            if other {
+                                comparison::about(
+                                    ui,
+                                    viewer,
+                                    self.profile.pair.as_ref(),
+                                    &mut preferences,
+                                );
+                            }
                             if profile.description.trim().is_empty() {
                                 ui.colored_label(MUTED, "No description.");
                             } else {
@@ -387,6 +464,12 @@ impl Live {
             self.profile
                 .send_friend_request(&own, &name, ui.ctx().clone());
         }
+        if preferences != before || retry_settings {
+            let saved = self
+                .library
+                .edit(settings, |s| s.matching = preferences.clone());
+            self.profile.pending_settings = (!saved).then_some(preferences);
+        }
         if refresh {
             self.profile.fetch(&name, true, ui.ctx().clone());
         }
@@ -395,43 +478,4 @@ impl Live {
         }
         prompt
     }
-}
-
-fn track_pull_to_refresh(
-    ui: &Ui,
-    area: Rect,
-    at_top: bool,
-    start: &mut Option<egui::Pos2>,
-    offset: &mut f32,
-) -> bool {
-    let (pressed, down, released, pos) = ui.input(|i| {
-        (
-            i.pointer.primary_pressed(),
-            i.pointer.primary_down(),
-            i.pointer.primary_released(),
-            i.pointer.interact_pos(),
-        )
-    });
-    if pressed && at_top {
-        *start = pos.filter(|p| area.contains(*p));
-        *offset = 0.0;
-    } else if down && at_top {
-        if let (Some(origin), Some(now)) = (*start, pos) {
-            let delta = now - origin;
-            if delta.y > 0.0 && delta.y > delta.x.abs() * 1.2 {
-                *offset = delta.y.min(100.0);
-            } else {
-                *offset = 0.0;
-            }
-        }
-    } else if released {
-        let triggered = *offset >= PULL_REFRESH_THRESHOLD;
-        *start = None;
-        *offset = 0.0;
-        return triggered;
-    } else if !down {
-        *start = None;
-        *offset = 0.0;
-    }
-    false
 }

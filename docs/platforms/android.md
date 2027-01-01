@@ -2,6 +2,8 @@
 
 [Developer index](../INDEX.md) · [Build script](../../scripts/build-android.sh) · [Preview source](../../crates/feather-android/src/lib.rs)
 
+This guide describes the 0.21 development preview (version code 21). See the [Android implementation roadmap](android/README.md) for verification progress and proposed releases through 0.28+.
+
 The ARM64 preview runs eframe in a NativeActivity on Android 7.0 or newer with OpenGL ES 3. The [offline room](../../crates/feather-android/src/chat.rs) keeps up to 100 messages in memory, including the sample conversation. The [Android renderer](../../crates/feather-android/src/rich.rs) uses Feather’s chat and standard BBCode parsers and bundled fonts. It supports inline styling, clickable `[url]` links (opening in Android’s browser), clickable `[user]` / `[icon]` profile links, clickable `[channel]` / `[session]` room links, message-level spoiler toggles, timestamps, highlights, `/me` styling, copy text/BBCode actions and a local animated wave. Choose **Try offline chat** on the login screen to use the sample room without an account.
 
 [FeatherActivity](../../crates/feather-android/FeatherActivity.java) mounts a single [inline Android editor](../../crates/feather-android/InlineEditor.java) at the [field bounds](../../crates/feather-android/src/input.rs) supplied by egui. A nonmodal application panel gives the real text control its own input queue within the native surface. The original control keeps keyboard composition, touch selection and focus as the layout moves. Filtering updates as you type. New PM expands in place. The chat composer supports multiline input, wrapping selected text in formatting tags and sending without closing the keyboard. Offline drafts and messages reset when the session ends.
@@ -15,6 +17,8 @@ The native [login screen](../../crates/feather-android/LoginScreen.java) opens o
 **Sign out** stops the session and its runtime. The saved login remains until **Forget saved login**, a successful sign-in with remembering turned off, or a replacement login. Changing a restored account clears its password field. The [client](../../crates/feather-android/src/client.rs) uses the desktop [API client](../../crates/fchat-protocol/src/api.rs) for tickets and retains credentials in memory during the session for reconnects.
 
 The [character grid](../../crates/feather-android/src/chooser.rs) follows desktop ordering. The default character is preselected, followed by pinned characters and then the remaining names alphabetically. Use **Filter characters** to narrow the grid. Tap a portrait to select it, then **Pin**, **Unpin** or **Connect as**. Double-tapping a portrait connects directly. Pin changes use the desktop settings format on this device.
+
+You can keep up to five characters open, including those connecting or reconnecting. At the limit, select an open character and tap **Switch to**, or double-tap its portrait. To free a slot, switch to the character you want to disconnect and use **Disconnect** in **Settings**.
 
 [Avatars](../../crates/feather-android/src/media.rs) use the shared F-List avatar URL and HTTP client. Visible characters, friends, bookmarks, private conversations and chat senders share a session cache of up to 160 entries. At most four requests run concurrently. Initials occupy the portrait area while loading and after errors. A [status dot](../../crates/feather-android/src/live/avatar.rs) at the lower right of each live portrait uses the latest character presence, even on older messages and initials. Green covers online, looking and crown. Amber covers away, idle and busy. Red indicates Do Not Disturb and gray indicates offline. The character chooser shows dots for open sessions only. This preview uses standard avatars only.
 
@@ -41,6 +45,18 @@ The [live session](../../crates/feather-android/src/live/mod.rs) delegates WebSo
 While online, [ConnectionService](../../crates/feather-android/ConnectionService.java) runs a `remoteMessaging` foreground service (API 34+; untyped on API 24–33) with a `PARTIAL_WAKE_LOCK` and `WifiLock` so switching apps or locking the screen keeps the connection alive. Sign-out, activity destruction and swiping Feather from Recents stop the service and release both locks. [Message notifications](../../crates/feather-android/Notifications.java) use `VISIBILITY_PRIVATE` and identify the receiving character. Tapping one resumes the `singleTask` activity and opens that character’s conversation. If the character or conversation is gone, the tap leaves the current chat alone. Reading a chat clears only its own alert. Disconnecting one character clears that character’s alerts. On aggressive OEM battery managers (Samsung OneUI, Xiaomi MIUI/HyperOS), setting Feather’s battery mode to **Unrestricted** helps preserve multi-hour screen-off connections.
 
 Recent conversations, drafts and local chat history use the app's private data directory and survive sign-out. PM and channel messages save by default in the desktop binary log format under the app's `logs` directory (ads stay unlogged). Scrolling to the top of a conversation loads earlier pages automatically when available. Android backup is disabled in the manifest.
+
+## Discovery and compatibility
+
+From **Friends**, tap **Search online** beside **New PM**. The [search page](../../crates/feather-android/src/live/search/mod.rs) is independent of the local contacts filter. Select up to five kinks and any combination of genders, orientations, languages, furry preferences, roles and positions. Tap a selected option to remove it. **Reset** clears the form. **History** shows up to 20 recent nonempty searches shared with paired devices. Loading an entry fills the form for review. Only **Search** submits it.
+
+**Results** shows Looking characters first. Filter locally by name or status text, or turn on **Looking only**. Tap a row for a profile or **PM** for a conversation. Back returns to the same search. Each open character has separate filters, results and pending work. One search can run per connection. If the connection drops, review the filters and submit again. Retrying a failed history save only writes the history.
+
+**About** on another character's profile shows compatibility from both perspectives when both profiles are available. Tap the compatibility header to expand or collapse it. **Matching preferences** controls the summary, complementary choices and nine categories. On **Kinks**, enable **Compare** to see mutual favorites and disagreements beside individual choices. [Matching](../features/matching.md) runs locally.
+
+Profile and search labels share a validated [mapping cache](../../crates/feather-android/src/live/profile/mappings.rs) in private app storage. A failed refresh keeps the last valid labels and offers a retry. Search results, unsent filters and comparison reports stay in memory.
+
+Android Back dismisses the keyboard, then overlays and nested pages. At the chat root it backgrounds Feather. If a settings write fails, keep the session open and use **Retry** after correcting the storage problem.
 
 ## Local network syncing
 

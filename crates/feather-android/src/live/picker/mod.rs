@@ -361,3 +361,12 @@ impl Live {
         field
     }
 }
+
+impl Picker {
+    pub(super) fn back(&mut self) -> bool {
+        self.notice.clear();
+        self.edit.take().is_some()
+            || std::mem::take(&mut self.organize)
+            || self.manage.take().is_some()
+    }
+}

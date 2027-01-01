@@ -18,6 +18,7 @@ pub(crate) fn service_name(name: &str, count: usize) -> String {
 pub struct SharedSessions {
     ads: GlobalAdCoordinator,
     library: picker::SharedLibrary,
+    mappings: profile::Mappings,
     servers: HashMap<String, SharedServerState>,
 }
 
@@ -38,8 +39,13 @@ impl SharedSessions {
             auto_login: false,
             ..store.load_general()
         };
-        let profile = profile::ProfileState::new(account.clone(), password.clone());
-        let chat = ChatSession::new(
+        let profile = profile::ProfileState::new(
+            account.clone(),
+            password.clone(),
+            self.mappings.clone(),
+            store.clone(),
+        );
+        let mut chat = ChatSession::new(
             account,
             password,
             character,
@@ -52,7 +58,10 @@ impl SharedSessions {
                 .or_default()
                 .clone(),
         );
+        chat.track_character_saves();
+        static NEXT_SESSION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Live {
+            session_id: NEXT_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             media: Default::default(),
             session: Arc::new(Mutex::new(Session {
                 chat,
@@ -78,6 +87,7 @@ impl SharedSessions {
             new_pm: false,
             people_query: String::new(),
             group: directory::Group::default(),
+            search: Default::default(),
             refreshed: Instant::now(),
             pending: None,
             query: String::new(),

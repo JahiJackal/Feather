@@ -1,8 +1,9 @@
 mod channel_lists;
 mod drafts;
 mod eicons;
-mod horizon;
 mod history;
+mod horizon;
+mod search;
 mod sync;
 
 use super::conversations::{merge_saved_order, move_item_relative};
@@ -257,12 +258,16 @@ fn test_reconnect_restores_status_and_rejoins_channels() {
     assert_eq!(h.session.joined_before_disconnect.len(), 2);
 
     // Reconnect via self NLN -> restores STA and queues both channels.
+    h.evt_tx.send(WsEvent::SocketOpened(2)).unwrap();
     h.evt_tx
-        .send(WsEvent::ServerCmd(ServerCommand::Nln {
-            identity: "Alice".into(),
-            gender: Gender::Female,
-            status: Status::Online,
-        }))
+        .send(WsEvent::SocketCommand(
+            2,
+            ServerCommand::Nln {
+                identity: "Alice".into(),
+                gender: Gender::Female,
+                status: Status::Online,
+            },
+        ))
         .unwrap();
     assert!(h.session.tick(&h.general, true));
 

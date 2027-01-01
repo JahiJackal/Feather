@@ -1,6 +1,7 @@
 pub(crate) mod persistence;
 mod uploader;
 pub use uploader::{ImageUploaderSettings, ShareXUploaderConfig};
+mod mappings;
 mod matching;
 pub use matching::{MatchCategory, MatchingSettings};
 mod eicons;
@@ -733,7 +734,7 @@ impl Default for ConversationSettings {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct CharacterSettings {
     pub pinned_channels: Vec<String>,

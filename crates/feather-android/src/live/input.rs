@@ -76,6 +76,11 @@ impl Live {
                     self.select(chat, &key);
                 }
             }
+            Prompt::Search(index, _) => {
+                if let Some(text) = value.strip_prefix('S') {
+                    self.search.queries[index] = text.into();
+                }
+            }
             Prompt::People(_) => {
                 if let Some(query) = value.strip_prefix('S') {
                     self.people_query = query.trim().to_lowercase();

@@ -93,7 +93,9 @@ impl ChatSession {
                 character,
                 title,
             } => self.handle_jch(channel, character, title, general),
-            ServerCommand::Lch { channel, character } => self.handle_lch(channel, character, general),
+            ServerCommand::Lch { channel, character } => {
+                self.handle_lch(channel, character, general)
+            }
             ServerCommand::Ich {
                 users,
                 channel,
@@ -201,6 +203,9 @@ impl ChatSession {
                 self.add_console_event(formatted, false, general);
             }
             ServerCommand::Fks { characters, .. } => {
+                if !self.search_in_progress {
+                    return;
+                }
                 self.search_in_progress = false;
                 self.search_error = None;
                 self.search_results = characters;
@@ -313,12 +318,7 @@ impl ChatSession {
         );
     }
 
-    fn handle_rtb(
-        &mut self,
-        payload: RtbPayload,
-        general: &GeneralSettings,
-        window_focused: bool,
-    ) {
+    fn handle_rtb(&mut self, payload: RtbPayload, general: &GeneralSettings, window_focused: bool) {
         match payload {
             RtbPayload::Note {
                 sender, subject, ..
@@ -370,8 +370,7 @@ impl ChatSession {
                 );
             }
             RtbPayload::FriendRemove { name } => {
-                self.friend_list
-                    .retain(|f| !f.eq_ignore_ascii_case(&name));
+                self.friend_list.retain(|f| !f.eq_ignore_ascii_case(&name));
                 self.with_character_mut(&name, |ch| ch.is_friend = false);
             }
             RtbPayload::FriendRequest { name } => {
@@ -399,12 +398,7 @@ impl ChatSession {
         }
     }
 
-    fn handle_sfc(
-        &mut self,
-        payload: SfcPayload,
-        general: &GeneralSettings,
-        window_focused: bool,
-    ) {
+    fn handle_sfc(&mut self, payload: SfcPayload, general: &GeneralSettings, window_focused: bool) {
         match payload {
             SfcPayload::Report {
                 callid,

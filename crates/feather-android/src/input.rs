@@ -12,6 +12,7 @@ pub enum Prompt {
     Login,
     Filter(String),
     People(String),
+    Search(usize, String),
     Characters(String),
     Private,
     IconSearch(String),
@@ -46,6 +47,8 @@ impl Prompt {
             Self::Login => ("login", "", ""),
             Self::Characters(query) => ("filter", "Filter characters", query),
             Self::Filter(query) => ("filter", "Search channels and rooms", query),
+            Self::Search(7, query) => ("filter", "Filter by name or status", query),
+            Self::Search(_, query) => ("filter", "Find an option", query),
             Self::People(query) => ("filter", "Search by name", query),
             Self::Members { query, .. } => ("filter", "Find a member", query),
             Self::Highlights { users, text, .. } => (
@@ -76,6 +79,7 @@ impl Prompt {
 
     pub fn same_target(&self, other: &Self) -> bool {
         match (self, other) {
+            (Self::Search(a, _), Self::Search(b, _)) => a == b,
             (Self::IconEdit { mosaic, .. }, Self::IconEdit { mosaic: other, .. }) => {
                 mosaic == other
             }
@@ -129,7 +133,7 @@ impl Prompt {
 }
 
 pub struct Field {
-    pub owner: Option<String>,
+    pub owner: Option<u64>,
     pub prompt: Prompt,
     pub rect: Rect,
     pub choice: Option<(String, i32)>,

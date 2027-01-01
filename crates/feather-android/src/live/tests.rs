@@ -159,12 +159,7 @@ fn channel_search_keeps_room_ids_and_filters_official_names_on_both_layouts() {
 #[test]
 fn live_input_uses_the_core_command_parser_and_enables_history() {
     let dir = tempfile::tempdir().unwrap();
-    let mut live = Live::new(
-        dir.path(),
-        "account".into(),
-        String::new(),
-        "Alice".into(),
-    );
+    let mut live = Live::new(dir.path(), "account".into(), String::new(), "Alice".into());
     live.finish(Prompt::Private, "SBob");
     live.session.lock().unwrap().chat.status = ConnectionStatus::Connected;
     live.finish(input("bob"), "S/close");
@@ -174,7 +169,7 @@ fn live_input_uses_the_core_command_parser_and_enables_history() {
     assert_eq!(state.chat.selected_key, CONSOLE_KEY);
 }
 
-fn frame(
+pub(super) fn frame(
     live: &mut Live,
     ctx: &egui::Context,
     rect: egui::Rect,
@@ -190,7 +185,7 @@ fn frame(
     })
 }
 
-fn tap(live: &mut Live, ctx: &egui::Context, rect: egui::Rect, text: &str) {
+pub(super) fn tap(live: &mut Live, ctx: &egui::Context, rect: egui::Rect, text: &str) {
     let output = frame(live, ctx, rect, vec![]);
     let pos = output
         .shapes

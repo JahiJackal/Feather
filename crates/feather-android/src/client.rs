@@ -1,7 +1,7 @@
 //! One account at a time. UI state is local, protocol and conversation state live in ChatSession.
 use crate::{
     chat::{Chat, NAVY, PANEL},
-    chooser::{Action, Chooser},
+    chooser::{Action, Chooser, MAX_CHARACTERS},
     live::Live,
     media::Media,
     rich::{bold, SKY, TEXT},
@@ -68,6 +68,25 @@ impl Account {
         live.connect(rt, self.api.clone(), ctx.clone(), bg.clone());
         live
     }
+}
+
+// A slot belongs to the session until removal, including during reconnects.
+fn select_or_start(
+    sessions: &mut Vec<Live>,
+    character: String,
+    start: impl FnOnce(String) -> Option<Live>,
+) -> Option<usize> {
+    if let Some(index) = sessions
+        .iter()
+        .position(|live| live.own_character().eq_ignore_ascii_case(&character))
+    {
+        return Some(index);
+    }
+    if sessions.len() >= MAX_CHARACTERS {
+        return None;
+    }
+    sessions.push(start(character)?);
+    Some(sessions.len() - 1)
 }
 
 type Reply = Result<Account, &'static str>;
@@ -313,19 +332,16 @@ impl Client {
                         return None;
                     }
                     if let Some(character) = next_char {
-                        if let Some(existing) = sessions
-                            .iter()
-                            .position(|s| s.own_character().eq_ignore_ascii_case(&character))
-                        {
-                            *active = existing;
-                            *choosing = false;
-                            ctx.request_repaint();
-                            return None;
-                        }
-                        if let (Some(root), Some(rt)) = (&self.root, &self.runtime) {
-                            let live = account.start(root, character, rt, ctx, &self.bg);
-                            sessions.push(live);
-                            *active = sessions.len() - 1;
+                        if let Some(index) = select_or_start(sessions, character, |name| {
+                            Some(account.start(
+                                self.root.as_ref()?,
+                                name,
+                                self.runtime.as_ref()?,
+                                ctx,
+                                &self.bg,
+                            ))
+                        }) {
+                            *active = index;
                             *choosing = false;
                             ctx.request_repaint();
                             return None;

@@ -4,6 +4,10 @@
 
 These are proposed priorities for discussion. No release date or implementation commitment is implied. Promote an item to planned work when the maintainer selects it. Record completed work in the [changelog](../CHANGELOG.md).
 
+## Android desktop feature parity
+
+**0.21 in development.** The [Android release map](platforms/android/README.md) assigns 22 gaps between Android 0.20 and desktop 0.15.1 to milestones from 0.21 through 0.28+. Each plan describes the user flows, shared desktop dependencies, mobile adaptations, persistence and acceptance cases. Start with the [shared implementation and verification plan](platforms/android/delivery.md). See the [Android platform guide](platforms/android.md) for what the preview already supports.
+
 ## High priority · Cross-client compatibility fixtures
 
 **Proposed.** Add a small, synthetic set of messages, profile descriptions and log pairs with expected Feather and Horizon results. Include invisible metadata, readable visualiser summaries, Unicode, an unknown formatting extension and overlapping log imports.

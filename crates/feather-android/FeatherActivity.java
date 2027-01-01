@@ -33,6 +33,7 @@ public final class FeatherActivity extends NativeActivity {
     }
     private int generation;
     private String result;
+    private boolean retiring;
     private volatile int keyboard;
     volatile boolean editorFocused;
     volatile int caret = -1;
@@ -42,11 +43,38 @@ public final class FeatherActivity extends NativeActivity {
     private String connectionCharacter = "";
     private String connectionStatus = "";
     private String pendingConversation;
+    private int backEvents;
+
+    // Android 7–12 deliver Back here. Newer versions use the dispatcher below.
+    @SuppressWarnings("deprecation")
+    @Override public void onBackPressed() { requestBack(); }
+
+    synchronized void requestBack() {
+        if (keyboard > 0 && editor != null) {
+            editor.hideKeyboard();
+            return;
+        }
+        backEvents++;
+    }
+
+    public synchronized boolean takeBack() {
+        if (backEvents == 0 || result != null) return false;
+        backEvents--;
+        return true;
+    }
+
+    public void backgroundTask() {
+        runOnUiThread(() -> moveTaskToBack(true));
+    }
 
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
         captureConversation(getIntent());
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::requestBack);
+        }
         View root = getWindow().getDecorView();
         root.getViewTreeObserver().addOnGlobalLayoutListener(() -> {
             WindowInsets insets = root.getRootWindowInsets();
@@ -134,6 +162,8 @@ public final class FeatherActivity extends NativeActivity {
     }
 
     public synchronized String takeOpenConversation() {
+        // A final IME snapshot can arrive between the render thread's two polls.
+        if (result != null) return null;
         String key = pendingConversation;
         pendingConversation = null;
         return key;
@@ -173,9 +203,16 @@ public final class FeatherActivity extends NativeActivity {
     void loginResult(String value) { publish(generation, value); }
 
     synchronized void publish(int id, String value) {
-        if (generation != id) return;
+        if (generation != id || retiring) return;
         // Coalesce edits, preserving an explicit send until the render thread reads it.
         if (result == null || result.startsWith("D") || value.startsWith("Q")) result = value;
+    }
+
+    // Seal the old generation before the replacement is posted to the UI queue.
+    public synchronized String retireInput(int id) {
+        if (generation != id) return null;
+        retiring = true;
+        return takeInput(id);
     }
 
     public synchronized String takeInput(int id) {
@@ -197,6 +234,7 @@ public final class FeatherActivity extends NativeActivity {
                 synchronized (this) {
                     selectedImage = null;
                     generation = id;
+                    retiring = false;
                     result = null;
                 }
                 if (kind.equals("login")) new LoginScreen(this);

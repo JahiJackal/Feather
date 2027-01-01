@@ -7,6 +7,8 @@ use crate::{
 use egui::{vec2, Align2, Color32, Rect, RichText, Sense, Stroke, Ui};
 use fchat_storage::SettingsStore;
 
+pub(crate) const MAX_CHARACTERS: usize = 5;
+
 pub enum Action {
     Cancel,
     Sync,
@@ -62,18 +64,18 @@ impl Chooser {
     }
 
     fn toggle(&mut self, name: &str) {
-        let result = self.store.try_load_general().and_then(|mut settings| {
+        let result = self.store.edit_general(|settings| {
             let pins = &mut settings.pinned_characters;
             if pins.iter().any(|n| n == name) {
                 pins.retain(|n| n != name);
             } else {
                 pins.push(name.to_owned());
             }
-            self.store.save_general(&settings)?;
-            self.pinned = settings.pinned_characters;
-            Ok(())
         });
         self.failed = result.is_err();
+        if let Ok(settings) = result {
+            self.pinned = settings.pinned_characters;
+        }
     }
 
     fn ordered(&self) -> Vec<&String> {
@@ -122,14 +124,31 @@ impl Chooser {
         if self.failed {
             ui.colored_label(SKY, "Could not save the pin.");
         }
+        let full = connected.len() >= MAX_CHARACTERS;
+        if full {
+            ui.colored_label(
+                SKY,
+                format!(
+                    "{MAX_CHARACTERS} characters open. Disconnect one in Settings to add another."
+                ),
+            );
+        }
         let mut area = ui.available_rect_before_wrap();
         let footer_height = 52.;
         area.min.y = (area.max.y - footer_height).max(area.min.y);
         let mut footer = ui.new_child(egui::UiBuilder::new().max_rect(area));
         let selected = self.selected.clone();
         footer.horizontal(|ui| {
-            if ui.add_sized([60.,48.], egui::Button::new(RichText::new("Sync").color(SKY).font(bold(15.))).fill(PANEL).corner_radius(14)).clicked() {
-                action=Action::Sync;
+            if ui
+                .add_sized(
+                    [60., 48.],
+                    egui::Button::new(RichText::new("Sync").color(SKY).font(bold(15.)))
+                        .fill(PANEL)
+                        .corner_radius(14),
+                )
+                .clicked()
+            {
+                action = Action::Sync;
             }
             if let Some(name) = &selected {
                 let label = if self.pinned.contains(name) {
@@ -149,7 +168,9 @@ impl Chooser {
                     self.toggle(name);
                 }
                 let is_open = connected.iter().any(|(c, _)| c.eq_ignore_ascii_case(name));
-                if ui
+                if full && !is_open {
+                    ui.colored_label(MUTED, "Limit reached");
+                } else if ui
                     .add_sized(
                         [ui.available_width(), 48.0],
                         egui::Button::new(
@@ -266,7 +287,7 @@ impl Chooser {
                             if resp.clicked() {
                                 self.selected = Some(name.clone());
                             }
-                            if resp.double_clicked() {
+                            if resp.double_clicked() && (!full || open.is_some()) {
                                 action = Action::Connect(name.clone());
                             }
                         }
@@ -338,5 +359,70 @@ mod tests {
                     "missing {label} at {size:?}");
             }
         }
+    }
+
+    #[test]
+    fn full_grid_blocks_new_character_and_allows_switch_by_double_tap() {
+        use fchat_protocol::Status;
+        let dir = tempfile::tempdir().unwrap();
+        let mut chooser = sample(dir.path());
+        let connected =
+            ["ALPHA", "B", "C", "D", "E"].map(|name| (name.to_owned(), Status::Offline));
+        let ctx = egui::Context::default();
+        crate::rich::install_fonts(&ctx);
+        let mut time = 0.0;
+        let mut frame = |events: Vec<egui::Event>| {
+            time += if events.is_empty() { 1.0 } else { 0.02 };
+            let mut action = None;
+            let output = ctx.run(
+                egui::RawInput {
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ctx| {
+                    crate::client::page(ctx, |ui| {
+                        action = Some(chooser.show_with_connected(ui, "acct", &connected));
+                    });
+                },
+            );
+            let labels: std::collections::HashMap<_, _> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => {
+                        Some((t.galley.text().to_owned(), t.pos + t.galley.size() * 0.5))
+                    }
+                    _ => None,
+                })
+                .collect();
+            (action.unwrap(), labels)
+        };
+        let (_, labels) = frame(vec![]);
+        assert!(labels.contains_key("Limit reached"));
+        assert!(!labels.contains_key("Connect as Zebra"));
+        for name in ["Zebra", "Alpha"] {
+            frame(vec![]);
+            let pos = labels[name];
+            for click in 1..=2 {
+                for pressed in [true, false] {
+                    let (action, _) = frame(vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: Default::default(),
+                        },
+                    ]);
+                    if name == "Alpha" && click == 2 && !pressed {
+                        assert!(matches!(action, Action::Connect(n) if n == "Alpha"));
+                    } else {
+                        assert!(matches!(action, Action::Filter(_)));
+                    }
+                }
+            }
+        }
+        assert!(frame(vec![]).1.contains_key("Switch to Alpha"));
     }
 }

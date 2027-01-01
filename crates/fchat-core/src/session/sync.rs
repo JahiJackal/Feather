@@ -7,6 +7,9 @@ impl ChatSession {
         if update.drafts_changed(&self.own_character) {
             self.refresh_synced_drafts();
         }
+        if let Some(state) = &mut self.preferences {
+            update.apply_character(&self.own_character, &mut state.get_mut().unwrap().saved);
+        }
         let old_modes = self.char_settings.channel_modes.clone();
         if !update.apply_character(&self.own_character, &mut self.char_settings) {
             return;

@@ -1,4 +1,5 @@
 pub(crate) mod avatar;
+mod back;
 mod chats;
 mod conv_menu;
 mod conversation;
@@ -10,6 +11,7 @@ mod input;
 mod picker;
 mod profile;
 mod reorder;
+mod search;
 mod session;
 #[cfg(test)]
 mod session_tests;
@@ -93,6 +95,7 @@ enum Screen {
     Channels,
     Rooms,
     Friends,
+    Search,
     Settings,
     Feed,
     Status,
@@ -115,6 +118,7 @@ struct Session {
 }
 
 pub struct Live {
+    pub(crate) session_id: u64,
     pub media: crate::media::Media,
     session: Arc<Mutex<Session>>,
     bg: Background,
@@ -134,6 +138,7 @@ pub struct Live {
     new_pm: bool,
     people_query: String,
     group: directory::Group,
+    search: search::Search,
     refreshed: Instant,
     pending: Option<(String, Instant)>,
     query: String,
@@ -201,6 +206,7 @@ impl Live {
             Screen::Chats
             | Screen::Channels
             | Screen::Rooms
+            | Screen::Search
             | Screen::Friends
             | Screen::Settings => NavEntry::Screen(self.screen),
             _ => return,
@@ -292,6 +298,19 @@ impl Live {
         let Session { chat, settings, .. } = &mut *guard;
         self.library.refresh(settings);
         self.profile.poll(chat);
+        if self.screen == Screen::Profile {
+            let viewer = chat.own_character.clone();
+            let prefs = self
+                .profile
+                .pending_settings
+                .clone()
+                .unwrap_or_else(|| settings.matching.clone());
+            drop(guard);
+            self.profile
+                .prepare_pair(&viewer, &self.profile.current.to_lowercase(), &prefs, ctx);
+            guard = session.lock().unwrap();
+        }
+        let Session { chat, settings, .. } = &mut *guard;
         if let Some((key, since)) = self.pending.clone() {
             if chat.conversation(&key).is_some() {
                 self.select(chat, &key);
@@ -310,6 +329,11 @@ impl Live {
                     .max_rect(ui.max_rect())
                     .id_salt(&chat.own_character),
             );
+            if chat.character_save_failed()
+                && crate::client::button(ui, "Character settings not saved · Retry")
+            {
+                chat.save_char_settings();
+            }
             if self.picker.is_some() {
                 prompt = self.picker_view(ui, chat, settings);
                 return;
@@ -324,6 +348,7 @@ impl Live {
                 self.navigation(ui, chat);
             }
             prompt = match self.screen {
+                Screen::Search => self.search_screen(ui, chat, settings),
                 Screen::Friends => self.friends(ui, chat),
                 Screen::Settings => {
                     self.settings_screen(ui, chat, settings);
@@ -332,7 +357,7 @@ impl Live {
                 Screen::Feed => self.conversation(ui, chat, settings),
                 Screen::Chats => self.chats(ui, chat),
                 Screen::Status => self.status_screen(ui, chat, settings),
-                Screen::Profile => self.profile_screen(ui, chat),
+                Screen::Profile => self.profile_screen(ui, chat, settings),
                 _ => self.directory(ui, chat),
             };
         });
@@ -341,7 +366,7 @@ impl Live {
             prompt = None;
         }
         if let Some(field) = &mut prompt {
-            field.owner = Some(chat.own_character.clone());
+            field.owner = Some(self.session_id);
             if matches!(
                 field.prompt,
                 Prompt::Message { .. } | Prompt::StatusMessage(_)

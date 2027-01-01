@@ -206,3 +206,21 @@ impl Live {
         }
     }
 }
+
+impl Tools {
+    pub(super) fn back(&mut self, ctx: &egui::Context) -> bool {
+        if self.viewer.take().is_some() {
+            return true;
+        }
+        if self.drawer.visible() {
+            self.drawer.close(ctx);
+            return true;
+        }
+        self.panel = match self.panel {
+            Panel::Chat => return false,
+            Panel::Highlights { .. } => Panel::Settings,
+            _ => Panel::Chat,
+        };
+        true
+    }
+}

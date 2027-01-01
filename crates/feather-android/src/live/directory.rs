@@ -46,18 +46,36 @@ impl Live {
         let names = people(chat, self.group, &self.people_query);
         let online = names.iter().filter(|(_, s)| *s != Status::Offline).count();
         let counts = format!("{online} online   ·   {} total", names.len());
-        if title(
-            ui,
-            "Friends",
-            if self.new_pm && !self.notice.is_empty() {
-                &self.notice
-            } else {
-                &counts
-            },
-            if self.new_pm { "Cancel" } else { "New PM" },
-        ) {
-            self.new_pm = !self.new_pm;
-            self.notice.clear();
+        if ui.available_height() > 240. {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("Friends").font(bold(20.)).color(TEXT));
+                ui.colored_label(
+                    MUTED,
+                    if self.new_pm && !self.notice.is_empty() {
+                        &self.notice
+                    } else {
+                        &counts
+                    },
+                );
+            });
+        }
+        ui.columns(2, |cols| {
+            if tab(
+                &mut cols[0],
+                if self.new_pm { "Cancel" } else { "New PM" },
+                self.new_pm,
+            ) {
+                self.new_pm = !self.new_pm;
+                self.notice.clear();
+            }
+            if tab(&mut cols[1], "Search online", false) {
+                self.push_nav(chat);
+                self.new_pm = false;
+                self.screen = Screen::Search;
+            }
+        });
+        if self.screen == Screen::Search {
+            return None;
         }
         let prompt = Some(
             if self.new_pm {
@@ -150,7 +168,13 @@ impl Live {
         p.line_segment([c + vec2(7.0, 0.0), c + vec2(-6.0, 0.0)], s);
         p.line_segment([c + vec2(-6.0, 0.0), c + vec2(0.5, -6.5)], s);
         p.line_segment([c + vec2(-6.0, 0.0), c + vec2(0.5, 6.5)], s);
-        p.text(bar.center(), Align2::CENTER_CENTER, "Channels", bold(19.0), TEXT);
+        p.text(
+            bar.center(),
+            Align2::CENTER_CENTER,
+            "Channels",
+            bold(19.0),
+            TEXT,
+        );
         let refresh_rect =
             Rect::from_center_size(pos2(bar.right() - 42.0, bar.center().y), vec2(84.0, 44.0));
         let refresh = ui
@@ -273,12 +297,7 @@ mod tests {
     #[test]
     fn friends_follow_desktop_presence_and_source_lists() {
         let dir = tempfile::tempdir().unwrap();
-        let live = Live::new(
-            dir.path(),
-            "acct".into(),
-            String::new(),
-            "Alice".into(),
-        );
+        let live = Live::new(dir.path(), "acct".into(), String::new(), "Alice".into());
         let mut s = live.session.lock().unwrap();
         let chat = &mut s.chat;
         chat.friend_list = vec!["Ari".into(), "Zari".into()];

@@ -55,7 +55,32 @@ impl Client {
             return None;
         };
         let live = sessions.get_mut(*active)?;
-        (field.owner.as_deref() == Some(live.own_character().as_str())).then_some(live)
+        (field.owner == Some(live.session_id)).then_some(live)
+    }
+
+    // Late text can update its original draft, but must never submit an action
+    // after the foreground character or conversation changed.
+    pub fn retire_input(&mut self, field: &Field, result: &str) {
+        let Stage::Online { sessions, .. } = &mut self.stage else {
+            return;
+        };
+        let Some(live) = sessions
+            .iter_mut()
+            .find(|s| Some(s.session_id) == field.owner)
+        else {
+            return;
+        };
+        match &field.prompt {
+            Prompt::Message { .. } | Prompt::StatusMessage(_) => {
+                if let Some(text) = result.strip_prefix(['S', 'D']) {
+                    live.finish(field.prompt.clone(), &format!("D{text}"));
+                }
+            }
+            Prompt::Search(..) | Prompt::People(_) | Prompt::Filter(_) => {
+                live.finish(field.prompt.clone(), result)
+            }
+            _ => {}
+        }
     }
 
     pub fn image(&mut self, field: &Field, bytes: Vec<u8>, ctx: &Context) {
@@ -63,6 +88,34 @@ impl Client {
             if let Some(live) = self.input_session(field) {
                 live.review_image(ctx, key, bytes);
             }
+        }
+    }
+}
+
+impl Client {
+    pub fn back(&mut self, ctx: &Context) -> bool {
+        ctx.request_repaint();
+        if self.sync.is_open() {
+            self.sync.close();
+            return true;
+        }
+        match &mut self.stage {
+            Stage::Online {
+                choosing,
+                sessions,
+                active,
+                ..
+            } => {
+                if std::mem::take(choosing) {
+                    return true;
+                }
+                sessions[*active].back(ctx)
+            }
+            Stage::Waiting(_) | Stage::Error(_) => {
+                self.reset();
+                true
+            }
+            Stage::Offline | Stage::Login | Stage::Choose(_) => false,
         }
     }
 }

@@ -18,7 +18,19 @@ impl ChatSession {
         window_focused: bool,
     ) {
         match evt {
+            WsEvent::SocketOpened(id) => {
+                self.retire_search();
+                self.socket = Some(id);
+            }
+            WsEvent::SocketCommand(id, cmd) => {
+                if self.socket == Some(id) {
+                    self.handle_server_command(cmd, general, window_focused);
+                }
+            }
             WsEvent::StatusChanged(new_status) => {
+                if new_status != ConnectionStatus::Connected {
+                    self.retire_search();
+                }
                 if self.status == ConnectionStatus::Connected && new_status != self.status {
                     self.pending_join = None;
                     self.flush_drafts();
@@ -96,9 +108,6 @@ impl ChatSession {
                         ch.is_bookmarked = true;
                     });
                 }
-            }
-            WsEvent::ServerCmd(cmd) => {
-                self.handle_server_command(cmd, general, window_focused);
             }
         }
     }
@@ -182,6 +191,10 @@ pub(super) async fn run_ws_loop(
             }
         }
 
+        // The control and event queues outlive individual sockets during automatic retries.
+        static NEXT_SOCKET: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let socket = NEXT_SOCKET.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let _ = evt_tx.send(WsEvent::SocketOpened(socket));
         let mut last_pin = Instant::now();
         let mut watchdog = tokio::time::interval(Duration::from_secs(10));
         let mut clean_disconnect = false;
@@ -201,6 +214,11 @@ pub(super) async fn run_ws_loop(
                             clean_disconnect = true;
                             let _ = write.close().await;
                             break;
+                        }
+                        Some(WsControl::Search(id, request)) => {
+                            if id != socket { continue; }
+                            let Ok(frame) = ClientCommand::Fks(request).encode() else { break };
+                            if write.send(WsMessage::Text(frame.into())).await.is_err() { break; }
                         }
                         Some(WsControl::Send(cmd)) => {
                             if let Ok(frame) = cmd.encode() {
@@ -236,15 +254,15 @@ pub(super) async fn run_ws_loop(
                                         }
                                         if DIE_ERRORS.contains(&number) {
                                             fatal_die = Some(format!("Error #{number}: {message}"));
-                                            let _ = evt_tx.send(WsEvent::ServerCmd(cmd));
+                                            let _ = evt_tx.send(WsEvent::SocketCommand(socket, cmd));
                                             break;
                                         }
                                         if FATAL_ERRORS.contains(&number) {
-                                            let _ = evt_tx.send(WsEvent::ServerCmd(cmd));
+                                            let _ = evt_tx.send(WsEvent::SocketCommand(socket, cmd));
                                             break;
                                         }
                                     }
-                                    let _ = evt_tx.send(WsEvent::ServerCmd(cmd));
+                                    let _ = evt_tx.send(WsEvent::SocketCommand(socket, cmd));
                                 }
                                 Err(e) => {
                                     debug!("Frame decode warning: {e}");

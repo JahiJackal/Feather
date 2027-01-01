@@ -62,6 +62,12 @@ final class InlineEditor {
                 activity.editorFocused = focused;
             }
         };
+        input.setOnKeyListener((view, code, event) -> {
+            if (code != android.view.KeyEvent.KEYCODE_BACK) return false;
+            if (event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled())
+                activity.requestBack();
+            return true;
+        });
         input.setHint(hint);
         input.setTextColor(Color.rgb(226,235,249));
         input.setHintTextColor(Color.rgb(162,184,213));
@@ -166,7 +172,7 @@ final class InlineEditor {
         activity.getSystemService(InputMethodManager.class).showSoftInput(input, 0);
     }
 
-    private void hideKeyboard() {
+    void hideKeyboard() {
         activity.getSystemService(InputMethodManager.class).hideSoftInputFromWindow(input.getWindowToken(), 0);
     }
 

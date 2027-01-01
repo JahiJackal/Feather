@@ -25,8 +25,7 @@ pub(super) enum Entry {
 }
 
 enum Msg {
-    Mappings(Result<Box<MappingList>, String>),
-    Profile(String, Result<Box<CharacterProfile>, String>),
+    Profile(String, u64, Result<Box<CharacterProfile>, String>),
     Bookmark {
         name: String,
         added: bool,
@@ -50,8 +49,14 @@ pub(in crate::live) struct ProfileState {
     runtime: Option<Handle>,
     tx: mpsc::Sender<Msg>,
     rx: mpsc::Receiver<Msg>,
-    pub(super) mappings: Option<Arc<MappingList>>,
-    mappings_loading: bool,
+    pub(in crate::live) mappings: Option<Arc<MappingList>>,
+    shared: super::Mappings,
+    store: fchat_storage::SettingsStore,
+    pub(super) pair: Option<super::comparison::Pair>,
+    pub(super) compare: bool,
+    pub(in crate::live) pending_settings: Option<fchat_storage::MatchingSettings>,
+    sequence: u64,
+    requests: HashMap<String, (u64, tokio::task::AbortHandle)>,
     pub(super) entries: HashMap<String, Entry>,
     pub(in crate::live) current: String,
     pub(super) tab: ProfileTab,
@@ -71,7 +76,12 @@ pub(in crate::live) struct ProfileState {
 }
 
 impl ProfileState {
-    pub(in crate::live) fn new(account: String, password: String) -> Self {
+    pub(in crate::live) fn new(
+        account: String,
+        password: String,
+        shared: super::Mappings,
+        store: fchat_storage::SettingsStore,
+    ) -> Self {
         let (tx, rx) = mpsc::channel();
         Self {
             account,
@@ -81,7 +91,13 @@ impl ProfileState {
             tx,
             rx,
             mappings: None,
-            mappings_loading: false,
+            pair: None,
+            compare: false,
+            pending_settings: None,
+            shared,
+            store,
+            sequence: 0,
+            requests: HashMap::new(),
             entries: HashMap::new(),
             current: String::new(),
             tab: ProfileTab::About,
@@ -104,28 +120,20 @@ impl ProfileState {
     pub(in crate::live) fn attach(&mut self, runtime: Handle, api: ApiClient, ctx: egui::Context) {
         self.runtime = Some(runtime);
         self.api = Some(api);
-        self.ensure_mappings(ctx);
+        self.refresh_labels(ctx, false);
     }
 
-    fn ensure_mappings(&mut self, ctx: egui::Context) {
-        if self.mappings.is_some() || self.mappings_loading {
-            return;
+    fn refresh_labels(&self, ctx: egui::Context, retry: bool) {
+        if let (Some(rt), Some(api)) = (&self.runtime, &self.api) {
+            self.shared
+                .refresh(rt, api.clone(), self.store.clone(), ctx, retry);
         }
-        let (Some(rt), Some(api)) = (&self.runtime, &self.api) else {
-            return;
-        };
-        self.mappings_loading = true;
-        let api = api.clone();
-        let tx = self.tx.clone();
-        rt.spawn(async move {
-            let res = api
-                .get_mapping_list()
-                .await
-                .map(Box::new)
-                .map_err(|e| e.to_string());
-            let _ = tx.send(Msg::Mappings(res));
-            ctx.request_repaint();
-        });
+    }
+
+    pub(in crate::live) fn label_notice(&self, ui: &mut egui::Ui) {
+        if self.shared.notice(ui) {
+            self.refresh_labels(ui.ctx().clone(), true);
+        }
     }
 
     pub(in crate::live) fn fetch(&mut self, name: &str, force: bool, ctx: egui::Context) {
@@ -139,47 +147,75 @@ impl ProfileState {
             return;
         }
         let (Some(rt), Some(api)) = (self.runtime.clone(), self.api.clone()) else {
+            if matches!(self.entries.get(&key), Some(Entry::Loaded(_))) {
+                self.notice = "Connect to refresh the profile.".into();
+                return;
+            }
             self.entries.insert(
                 key,
                 Entry::Error("Connect to F-List to load profiles.".into()),
             );
             return;
         };
-        self.ensure_mappings(ctx.clone());
-        self.entries.insert(key.clone(), Entry::Loading);
+        if self.current.to_lowercase() == key {
+            self.notice.clear();
+        }
+        if let Some((_, task)) = self.requests.remove(&key) {
+            task.abort();
+        }
+        self.sequence += 1;
+        let id = self.sequence;
+        if !matches!(self.entries.get(&key), Some(Entry::Loaded(_))) {
+            self.entries.insert(key.clone(), Entry::Loading);
+        }
         let account = self.account.clone();
         let password = self.password.clone();
         let target = name.to_owned();
         let tx = self.tx.clone();
-        rt.spawn(async move {
+        let owner = key.clone();
+        let task = rt.spawn(async move {
             let res = api
                 .get_character_profile(&account, &password, &target)
                 .await
                 .map(Box::new)
                 .map_err(|e| e.to_string());
-            let _ = tx.send(Msg::Profile(key, res));
+            let _ = tx.send(Msg::Profile(key, id, res));
             ctx.request_repaint();
         });
+        self.requests.insert(owner, (id, task.abort_handle()));
     }
 
     pub(in crate::live) fn poll(&mut self, chat: &mut ChatSession) {
+        if let Some(map) = self.shared.snapshot() {
+            if !self.mappings.as_ref().is_some_and(|m| Arc::ptr_eq(m, &map)) {
+                self.pair = None;
+                self.mappings = Some(map);
+            }
+        }
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
-                Msg::Mappings(Ok(list)) => {
-                    self.mappings = Some(Arc::new(*list));
-                    self.mappings_loading = false;
-                }
-                Msg::Mappings(Err(_)) => {
-                    self.mappings_loading = false;
-                }
-                Msg::Profile(key, Ok(profile)) => {
-                    if self.current.eq_ignore_ascii_case(&profile.name) {
-                        self.ast_cache = None;
+                Msg::Profile(key, id, result) => {
+                    if self.requests.get(&key).map(|r| r.0) != Some(id) {
+                        continue;
                     }
-                    self.entries.insert(key, Entry::Loaded(profile));
-                }
-                Msg::Profile(key, Err(err)) => {
-                    self.entries.insert(key, Entry::Error(err));
+                    self.requests.remove(&key);
+                    match result {
+                        Ok(profile) => {
+                            self.pair = None;
+                            if self.current.to_lowercase() == key {
+                                self.ast_cache = None;
+                            }
+                            self.entries.insert(key, Entry::Loaded(profile));
+                        }
+                        Err(_) if matches!(self.entries.get(&key), Some(Entry::Loaded(_))) => {
+                            if self.current.to_lowercase() == key {
+                                self.notice = "Refresh failed. Pull down to retry.".into();
+                            }
+                        }
+                        Err(err) => {
+                            self.entries.insert(key, Entry::Error(err));
+                        }
+                    }
                 }
                 Msg::Bookmark {
                     name,
@@ -202,17 +238,26 @@ impl ProfileState {
                                     .retain(|b| !b.eq_ignore_ascii_case(&name));
                             }
                             chat.with_character_mut(&name, |ch| ch.is_bookmarked = added);
+                            if !self.current.eq_ignore_ascii_case(&name) {
+                                continue;
+                            }
                             self.notice = if added {
                                 "Bookmarked.".into()
                             } else {
                                 "Removed bookmark.".into()
                             };
                         }
-                        Err(e) => self.notice = format!("Bookmark failed: {e}"),
+                        Err(e) if self.current.eq_ignore_ascii_case(&name) => {
+                            self.notice = format!("Bookmark failed: {e}")
+                        }
+                        Err(_) => {}
                     }
                 }
                 Msg::FriendRequest { name, result } => {
                     self.friend_busy = false;
+                    if !self.current.eq_ignore_ascii_case(&name) {
+                        continue;
+                    }
                     self.notice = match result {
                         Ok(()) => format!("Friend request sent to {name}."),
                         Err(e) => format!("Friend request failed: {e}"),
@@ -226,10 +271,16 @@ impl ProfileState {
                             if let Some(Entry::Loaded(profile)) = self.entries.get_mut(&key) {
                                 profile.memo = (!note.trim().is_empty()).then_some(note);
                             }
+                            if !self.current.eq_ignore_ascii_case(&name) {
+                                continue;
+                            }
                             self.editing_memo = false;
                             self.notice = "Memo saved.".into();
                         }
-                        Err(e) => self.notice = format!("Memo save failed: {e}"),
+                        Err(e) if self.current.eq_ignore_ascii_case(&name) => {
+                            self.notice = format!("Memo save failed: {e}")
+                        }
+                        Err(_) => {}
                     }
                 }
             }
@@ -339,7 +390,65 @@ impl ProfileState {
         mappings: MappingList,
     ) {
         self.mappings = Some(Arc::new(mappings));
-        self.entries
-            .insert(profile.name.to_lowercase(), Entry::Loaded(Box::new(profile)));
+        self.entries.insert(
+            profile.name.to_lowercase(),
+            Entry::Loaded(Box::new(profile)),
+        );
+    }
+}
+
+impl Drop for ProfileState {
+    fn drop(&mut self) {
+        for (_, task) in self.requests.values() {
+            task.abort();
+        }
+    }
+}
+
+impl ProfileState {
+    pub(in crate::live) fn dismiss_overlay(&mut self) -> bool {
+        self.viewer.take().is_some() || std::mem::take(&mut self.editing_memo)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::live::Live;
+
+    #[test]
+    fn reverse_profile_completions_keep_latest_and_failed_refresh_keeps_snapshot() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut live = Live::new(dir.path(), "acct".into(), String::new(), "Aster".into());
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let state = &mut live.profile;
+        let task = rt.spawn(std::future::pending::<()>());
+        state
+            .requests
+            .insert("cedar".into(), (2, task.abort_handle()));
+        for id in [2, 1] {
+            let profile = CharacterProfile {
+                name: "Cedar".into(),
+                description: id.to_string(),
+                ..Default::default()
+            };
+            state
+                .tx
+                .send(Msg::Profile("cedar".into(), id, Ok(Box::new(profile))))
+                .unwrap();
+        }
+        let mut guard = live.session.lock().unwrap();
+        state.poll(&mut guard.chat);
+        state
+            .requests
+            .insert("cedar".into(), (3, task.abort_handle()));
+        state
+            .tx
+            .send(Msg::Profile("cedar".into(), 3, Err("offline".into())))
+            .unwrap();
+        state.poll(&mut guard.chat);
+        assert!(matches!(state.entries.get("cedar"),Some(Entry::Loaded(p)) if p.description=="2"));
     }
 }

@@ -35,12 +35,14 @@ impl Library {
         }
     }
 
-    // Copy only picker and media preferences. Login and mobile log policy stay local.
+    // Copy only preferences edited through this shared path. Login and mobile log policy stay local.
     fn install(&mut self, current: &mut GeneralSettings, saved: GeneralSettings, revision: u64) {
         current.eicon_categories = saved.eicon_categories;
         current.eicon_mosaics = saved.eicon_mosaics;
         current.pinned_eicons = saved.pinned_eicons;
         current.media_embed_policy = saved.media_embed_policy;
+        current.search_history = saved.search_history;
+        current.matching = saved.matching;
         self.seen = revision;
     }
 
@@ -58,13 +60,9 @@ impl Library {
         current: &mut GeneralSettings,
         change: impl FnOnce(&mut GeneralSettings),
     ) -> bool {
-        let Ok(mut saved) = self.store.try_load_general() else {
+        let Ok(saved) = self.store.edit_general(change) else {
             return false;
         };
-        change(&mut saved);
-        if self.store.save_general(&saved).is_err() {
-            return false;
-        }
         let revision = self.shared.edits.fetch_add(1, Ordering::Relaxed) + 1;
         self.install(current, saved, revision);
         true

@@ -359,3 +359,9 @@ mod tests {
         mock.join().unwrap();
     }
 }
+
+impl Upload {
+    pub(super) fn dismissible(&self) -> bool {
+        !matches!(self.phase, Phase::Sending)
+    }
+}

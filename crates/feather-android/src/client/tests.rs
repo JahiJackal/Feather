@@ -88,6 +88,7 @@ fn client_reports_online_connection_and_opens_notified_conversation() {
     assert!(client.connection_info().is_none());
     let mut alice = Live::new(dir.path(), "acct".into(), String::new(), "Alice".into());
     alice.finish(Prompt::Private, "SBob");
+    let alice_id = alice.session_id;
     let mut nova = Live::new(dir.path(), "acct".into(), String::new(), "Nova".into());
     nova.finish(Prompt::Private, "SBob");
     let account = Box::new(Account {
@@ -144,19 +145,20 @@ fn client_reports_online_connection_and_opens_notified_conversation() {
         )
     };
     let stale = Field {
-        owner: Some("Alice".into()),
+        owner: Some(alice_id),
         prompt: Prompt::Private,
         ..Field::login()
     };
     client.finish(&stale, "SCarol");
     let stale_image = Field {
-        owner: Some("Alice".into()),
+        owner: Some(alice_id),
         prompt: Prompt::Message {
             key: "bob".into(),
             draft: String::new(),
         },
         ..Field::login()
     };
+    client.retire_input(&stale_image, "Dpending edit");
     client.image(
         &stale_image,
         crate::uploader::image_prep::generate_test_png(),
@@ -320,4 +322,46 @@ fn sync_opens_before_sign_in_and_returns_to_login_on_back() {
             ));
         },
     );
+}
+
+#[test]
+fn full_account_switches_without_starting_a_sixth_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut sessions = Vec::new();
+    let start = |name| Some(Live::new(dir.path(), "acct".into(), String::new(), name));
+    for (index, name) in ["Alice", "Bob", "Cedar", "Delta", "Echo"]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(
+            select_or_start(&mut sessions, name.into(), start),
+            Some(index)
+        );
+    }
+    for _ in 0..2 {
+        assert_eq!(
+            select_or_start(&mut sessions, "Fox".into(), |_| panic!(
+                "started sixth session"
+            )),
+            None
+        );
+    }
+    assert_eq!(
+        select_or_start(&mut sessions, "bOb".into(), |_| panic!("duplicate session")),
+        Some(1)
+    );
+    sessions.remove(1);
+    assert_eq!(select_or_start(&mut sessions, "Fox".into(), start), Some(4));
+    assert_eq!(sessions.len(), 5);
+}
+
+#[test]
+fn system_back_from_offline_root_backgrounds_without_signing_out() {
+    let mut client = Client::new(None);
+    client.finish(&Field::login(), "C");
+    client.sync.open();
+    let ctx = Context::default();
+    assert!(client.back(&ctx));
+    assert!(!client.back(&ctx));
+    assert!(matches!(client.stage, Stage::Offline));
 }

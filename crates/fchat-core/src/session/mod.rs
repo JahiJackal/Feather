@@ -5,6 +5,7 @@ mod history;
 mod incoming;
 mod logging;
 mod outgoing;
+mod preferences;
 mod sync;
 mod tick;
 mod ws;
@@ -39,7 +40,8 @@ pub enum ConnectionStatus {
 #[derive(Debug)]
 pub enum WsEvent {
     StatusChanged(ConnectionStatus),
-    ServerCmd(ServerCommand),
+    SocketOpened(u64),
+    SocketCommand(u64, ServerCommand),
     AccountCharacters(Vec<String>),
     FriendsLoaded(Vec<FriendPair>),
     BookmarksLoaded(Vec<String>),
@@ -57,6 +59,7 @@ pub struct UserAdEntry {
 #[derive(Debug)]
 pub(super) enum WsControl {
     Send(ClientCommand),
+    Search(u64, fchat_protocol::FksRequest),
     Disconnect,
 }
 
@@ -105,7 +108,9 @@ pub struct ChatSession {
     pub nav_history: Vec<String>,
     pub nav_index: usize,
     pub char_settings: CharacterSettings,
+    preferences: Option<std::sync::Mutex<preferences::Checkpoint>>,
     drafts: drafts::SessionDrafts,
+    socket: Option<u64>,
     pub search_results: Vec<String>,
     pub search_in_progress: bool,
     pub search_error: Option<String>,
@@ -173,7 +178,9 @@ impl ChatSession {
             nav_history: vec![CONSOLE_KEY.to_string()],
             nav_index: 0,
             char_settings,
+            preferences: None,
             drafts: Default::default(),
+            socket: None,
             search_results: Vec::new(),
             search_in_progress: false,
             search_error: None,
@@ -211,11 +218,6 @@ impl ChatSession {
         let id = self.next_msg_id;
         self.next_msg_id += 1;
         id
-    }
-
-    pub fn save_char_settings(&self) {
-        self.settings_store
-            .save_character(&self.own_character, &self.char_settings);
     }
 
     /// Seconds remaining until the next automatic reconnect attempt (0 if not waiting).
@@ -267,6 +269,7 @@ impl ChatSession {
     }
 
     pub fn disconnect(&mut self) {
+        self.retire_search();
         while let Some(pending) = self.pending_sends.pop_back() {
             self.recover_pending(pending);
         }
@@ -280,7 +283,34 @@ impl ChatSession {
         self.shared.mark_tab_disconnected(&self.own_character);
     }
 
+    pub fn start_search(&mut self, request: fchat_protocol::FksRequest) -> bool {
+        let (Some(socket), Some(tx)) = (self.socket, &self.ws_tx) else {
+            return false;
+        };
+        if self.status != ConnectionStatus::Connected
+            || self.search_in_progress
+            || tx.send(WsControl::Search(socket, request)).is_err()
+        {
+            return false;
+        }
+        self.search_in_progress = true;
+        self.search_error = None;
+        self.search_results.clear();
+        true
+    }
+
+    fn retire_search(&mut self) {
+        self.socket = None;
+        if std::mem::take(&mut self.search_in_progress) {
+            self.search_error = Some("Disconnected during search. Retry when connected.".into());
+        }
+    }
+
     pub fn send_protocol(&mut self, cmd: ClientCommand) {
+        if let ClientCommand::Fks(request) = cmd {
+            self.start_search(request);
+            return;
+        }
         self.try_send_protocol(cmd);
     }
 
@@ -417,10 +447,7 @@ impl ChatSession {
             .iter()
             .filter(|a| !a.disabled && !a.content.trim().is_empty())
             .filter(|a| {
-                tag_set.is_empty()
-                    || a.tags
-                        .iter()
-                        .any(|t| tag_set.contains(&t.to_lowercase()))
+                tag_set.is_empty() || a.tags.iter().any(|t| tag_set.contains(&t.to_lowercase()))
             })
             .map(|a| a.content.clone())
             .collect();
@@ -451,7 +478,9 @@ impl ChatSession {
     }
 
     pub fn is_ignored(&self, name: &str) -> bool {
-        self.ignore_list.iter().any(|n| n.eq_ignore_ascii_case(name))
+        self.ignore_list
+            .iter()
+            .any(|n| n.eq_ignore_ascii_case(name))
     }
 
     /// Return the names of your *other* characters (excluding the currently logged-in character)

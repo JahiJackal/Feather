@@ -132,7 +132,13 @@ fn same_pm_on_two_characters_has_distinct_editors_and_drafts() {
         field.unwrap()
     };
     let first = editor(&mut alice);
+    // The native field was bound while online. Its final edit arrives after a drop.
+    alice.session.lock().unwrap().chat.status = ConnectionStatus::Reconnecting {
+        attempt: 1,
+        wait_secs: 5,
+    };
     alice.finish(first.prompt.clone(), "Dfrom Alice");
+    alice.session.lock().unwrap().chat.status = ConnectionStatus::Connected;
     let second = editor(&mut nova);
     assert!(!first.same_target(&second));
     assert_eq!(second.prompt.fields().2, "");
@@ -172,4 +178,46 @@ fn simultaneous_campaigns_share_the_desktop_ad_cooldown() {
     };
     assert!(!still_due(&alice));
     assert!(still_due(&nova));
+}
+
+#[test]
+fn failed_saves_preserve_files_and_can_retry_the_same_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut live = Live::new(dir.path(), "acct".into(), String::new(), "Aster".into());
+    let mut guard = live.session.lock().unwrap();
+    let file = dir.path().join("general_settings.json");
+    std::fs::write(&file, b"{").unwrap();
+    assert!(!live
+        .library
+        .edit(&mut guard.settings, |s| s.matching.enabled = false));
+    assert!(guard.settings.matching.enabled);
+    assert_eq!(std::fs::read(&file).unwrap(), b"{");
+    std::fs::write(
+        &file,
+        br#"{"pinned_characters":["Birch"],"future":42,"matching":{"future":true}}"#,
+    )
+    .unwrap();
+    assert!(live
+        .library
+        .edit(&mut guard.settings, |s| s.matching.enabled = false));
+    let store = SettingsStore::new(dir.path());
+    assert_eq!(store.load_general().pinned_characters, ["Birch"]);
+    let raw = std::fs::read_to_string(&file).unwrap();
+    assert!(raw.contains(r#""future": 42"#) && raw.contains(r#""future": true"#));
+    let chat = &mut guard.chat;
+    use fchat_storage::sync_pins::{PinsSnapshot, SyncUpdate};
+    let before = PinsSnapshot::read(&store).unwrap();
+    let original = chat.char_settings.clone();
+    let mut changed = original.clone();
+    changed.status_pins.push("other".into());
+    store.save_character("Aster", &changed);
+    chat.char_settings.highlight_words.push("local".into());
+    chat.save_char_settings();
+    assert!(chat.character_save_failed());
+    assert_eq!(store.load_character("Aster"), changed);
+    let after = PinsSnapshot::read(&store).unwrap();
+    chat.apply_sync_update(&SyncUpdate { before, after });
+    assert_eq!(store.load_character("Aster").status_pins, ["other"]);
+    assert!(!chat.character_save_failed());
+    assert_eq!(store.load_character("Aster").highlight_words, ["local"]);
 }

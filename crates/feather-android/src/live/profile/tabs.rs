@@ -95,12 +95,18 @@ pub(super) fn render_kinks_area(
     ui: &mut Ui,
     profile: &CharacterProfile,
     mappings: Option<&MappingList>,
+    compare: Option<(&fchat_core::matching::Choices, bool)>,
     level: &mut usize,
     swipe_start: &mut Option<Pos2>,
     key: &str,
 ) {
     *level = (*level).min(KINK_LEVELS.len() - 1);
-    let buckets = collect_kink_buckets(profile, mappings);
+    let names: HashMap<_, _> = mappings
+        .into_iter()
+        .flat_map(|m| &m.kinks)
+        .map(|k| (k.id, k.name.as_str()))
+        .collect();
+    let buckets = super::kinks::buckets(profile, &names);
     let (title, color) = KINK_LEVELS[*level];
     let items = &buckets[*level];
 
@@ -165,7 +171,8 @@ pub(super) fn render_kinks_area(
                 ui.colored_label(MUTED, format!("No {title} kinks listed."));
                 return;
             }
-            for (name, detail) in items {
+            for card in items {
+                let (name, detail) = (&card.name, &card.detail);
                 Frame::new()
                     .fill(PANEL)
                     .corner_radius(10)
@@ -177,6 +184,7 @@ pub(super) fn render_kinks_area(
                     .show(ui, |ui| {
                         ui.set_width((ui.available_width() - 2.0).max(1.0));
                         ui.label(RichText::new(name).font(bold(14.0)).color(color));
+                        super::kinks::render_stock(ui, card, &names, compare);
                         if !detail.is_empty() {
                             ui.label(
                                 RichText::new(detail)
@@ -212,57 +220,6 @@ fn detect_kink_swipe(ui: &Ui, area: Rect, level: &mut usize, swipe_start: &mut O
             }
         }
     }
-}
-
-fn collect_kink_buckets(
-    profile: &CharacterProfile,
-    mappings: Option<&MappingList>,
-) -> [Vec<(String, String)>; 4] {
-    let kink_names: HashMap<u64, &str> = mappings
-        .map(|m| m.kinks.iter().map(|k| (k.id, k.name.as_str())).collect())
-        .unwrap_or_default();
-    let mut buckets: [Vec<(String, String)>; 4] = Default::default();
-    let slot = |choice: &str| match choice {
-        "fave" => Some(0),
-        "yes" => Some(1),
-        "maybe" => Some(2),
-        "no" => Some(3),
-        _ => None,
-    };
-    for (id_str, choice) in &profile.kinks {
-        if let Some(idx) = slot(choice) {
-            let name = id_str
-                .parse::<u64>()
-                .ok()
-                .and_then(|id| kink_names.get(&id).copied())
-                .map(str::to_owned)
-                .unwrap_or_else(|| format!("Kink #{id_str}"));
-            buckets[idx].push((name, String::new()));
-        }
-    }
-    for custom in &profile.custom_kinks {
-        if let Some(idx) = slot(&custom.choice) {
-            let mut detail = custom.description.trim().to_owned();
-            if !custom.children.is_empty() {
-                let subs: Vec<_> = custom
-                    .children
-                    .iter()
-                    .filter_map(|id| kink_names.get(id).copied())
-                    .collect();
-                if !subs.is_empty() {
-                    if !detail.is_empty() {
-                        detail.push_str(" · ");
-                    }
-                    detail.push_str(&subs.join(", "));
-                }
-            }
-            buckets[idx].push((custom.name.clone(), detail));
-        }
-    }
-    for bucket in &mut buckets {
-        bucket.sort_by_cached_key(|a| a.0.to_lowercase());
-    }
-    buckets
 }
 
 pub(super) fn render_images(
