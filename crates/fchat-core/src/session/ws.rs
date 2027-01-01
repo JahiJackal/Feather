@@ -33,6 +33,29 @@ impl ChatSession {
                 }
                 if self.status == ConnectionStatus::Connected && new_status != self.status {
                     self.pending_join = None;
+                    for conv in &mut self.channel_convs {
+                        conv.confirmed_socket = None;
+                        conv.mode_confirmed_socket = None;
+                        conv.authoritative_mode = None;
+                    }
+                    let mut remaining =
+                        std::collections::VecDeque::with_capacity(self.pending_sends.len());
+                    let mut cancelled = Vec::new();
+                    while let Some(pending) = self.pending_sends.pop_front() {
+                        if pending.is_ad {
+                            cancelled.push(pending);
+                        } else {
+                            remaining.push_back(pending);
+                        }
+                    }
+                    self.pending_sends = remaining;
+                    for pending in cancelled {
+                        if let Some(conv) = self.conversation_mut(&pending.conv_key) {
+                            conv.error_text =
+                                Some("Queued post was cancelled when disconnected.".into());
+                        }
+                        self.recover_pending(pending);
+                    }
                     self.flush_drafts();
                 }
                 if matches!(

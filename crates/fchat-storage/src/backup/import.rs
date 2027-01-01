@@ -209,6 +209,10 @@ pub fn import_horizon_backup(
                             }
                             if options.include_ads {
                                 cs.ads = src.ads;
+                                // Older native backups omit campaign presets entirely.
+                                if !src.ad_campaigns.is_empty() {
+                                    cs.ad_campaigns = src.ad_campaigns;
+                                }
                             }
                             if options.include_eicons {
                                 cs.favorite_eicons = src.favorite_eicons;

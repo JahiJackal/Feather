@@ -96,6 +96,14 @@ pub struct Conversation {
     pub info_text: Option<String>,
     pub indented_warning_text: Option<String>,
     pub ad_runner: ChannelAdRunner,
+    /// Monotonic membership counter incremented on each self-JCH for this channel.
+    pub membership_id: u64,
+    /// WebSocket connection ID on which self-JCH was confirmed.
+    pub confirmed_socket: Option<u64>,
+    /// WebSocket connection ID on which ICH or RMO confirmed the channel mode.
+    pub mode_confirmed_socket: Option<u64>,
+    /// Authoritative channel mode confirmed on `mode_confirmed_socket`.
+    pub authoritative_mode: Option<ChannelMode>,
     pub show_description: bool,
     /// For PMs: whether the custom status text below the name is expanded (collapsing it keeps a
     /// long status message from inflating the conversation header).
@@ -162,6 +170,10 @@ impl Conversation {
             info_text: None,
             indented_warning_text: None,
             ad_runner: ChannelAdRunner::default(),
+            membership_id: 0,
+            confirmed_socket: None,
+            mode_confirmed_socket: None,
+            authoritative_mode: None,
             show_description: false,
             show_status: true,
             last_activity: Utc::now(),

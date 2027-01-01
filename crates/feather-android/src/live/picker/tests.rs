@@ -7,19 +7,20 @@ const PAIR: &str = "[eicon]a[/eicon][eicon]b[/eicon]";
 
 #[test]
 fn unicode_selection_limits_and_mosaic_append_preserve_drafts() {
-    let p = Picker::open(Some("pm".into()), "2:5\n🪶cat!").unwrap();
+    let p = Picker::open(PickerTarget::Chat("pm".into()), "2:5\n🪶cat!").unwrap();
     let mut text = p.original.clone();
-    assert_eq!(p.insert(&Item::Icon("fox".into()), &mut text), Ok(20));
+    assert_eq!(p.insert(&Item::Icon("fox".into()), &mut text, 50000), Ok(20));
     assert_eq!(text, "🪶[eicon]fox[/eicon]!");
-    assert!(p.insert(&Item::Icon("dog".into()), &mut text).is_err());
-    assert!(Picker::open(None, "1:2\n🪶").is_none());
+    assert!(p.insert(&Item::Icon("dog".into()), &mut text, 50000).is_err());
+    assert!(Picker::open(PickerTarget::Status, "1:2\n🪶").is_none());
     let mut text = String::new();
-    let p = Picker::open(None, "0:0\n").unwrap();
-    p.insert(&Item::Mosaic(PAIR.into()), &mut text).unwrap();
+    let p = Picker::open(PickerTarget::Status, "0:0\n").unwrap();
+    p.insert(&Item::Mosaic(PAIR.into()), &mut text, 50000)
+        .unwrap();
     assert_eq!(text, format!("\n{PAIR}"));
     let mut text = "a".repeat(250);
-    let p = Picker::open(None, &format!("0:0\n{text}")).unwrap();
-    assert!(p.insert(&Item::Icon("fox".into()), &mut text).is_err());
+    let p = Picker::open(PickerTarget::Status, &format!("0:0\n{text}")).unwrap();
+    assert!(p.insert(&Item::Icon("fox".into()), &mut text, 50000).is_err());
     assert_eq!(text.len(), 250);
 }
 

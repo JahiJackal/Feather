@@ -265,6 +265,8 @@ impl ChatSession {
             }
         } else if let Some(pos) = self.channel_convs.iter().position(|c| c.key == key) {
             let conv = self.channel_convs.remove(pos);
+            self.pending_sends.retain(|p| p.conv_key != key);
+            self.prune_finished_campaigns();
             if let Some(chan_id) = conv.channel_id {
                 self.channels.remove(&chan_id.to_lowercase());
                 self.char_settings

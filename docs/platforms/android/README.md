@@ -2,7 +2,7 @@
 
 [Developer index](../../INDEX.md) · [Roadmap](../../ROADMAP.md) · [Current Android behavior and build guide](../android.md) · [Shared implementation and verification plan](delivery.md)
 
-**Status — 0.21 in development, later milestones proposed.** These plans cover 22 desktop features in seven numbered Android releases and a group of creative tools starting at 0.28. Version labels express sequence. Dates, effort estimates, release packaging and the proposed defaults below still need validation during implementation. Nothing here records a shipped change.
+**Status — 0.22 implemented (host-verified), later milestones proposed.** These plans cover 22 desktop features in seven numbered Android releases and a group of creative tools starting at 0.28. Version labels express sequence. Dates, effort estimates, release packaging and the proposed defaults below still need validation during implementation. Nothing here records a shipped change.
 
 The comparison uses Android `android-testing` at `a7b00a5` (manifest version 0.20, code 20) and desktop `main` at `dfb65f3` (0.15.1). Each product has its own version sequence. Relative source links refer to files in the Android checkout. Paths marked **desktop 0.15.1** refer to the pinned desktop revision, including files missing from this branch.
 

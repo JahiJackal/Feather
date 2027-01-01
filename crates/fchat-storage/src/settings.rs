@@ -546,6 +546,39 @@ pub struct AdEntry {
     pub content: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedAdCampaign {
+    pub id: String,
+    pub name: String,
+    /// When true, rotate only through `ad_ids` (enabled, non-empty ads).
+    /// When false, rotate through enabled ads matching `tags` (or all enabled ads when empty).
+    pub use_specific_ads: bool,
+    pub tags: Vec<String>,
+    pub ad_ids: Vec<String>,
+    /// Target channel IDs (e.g. `"Frontpage"`, `"ADH-..."`).
+    pub channels: Vec<String>,
+    pub random_order: bool,
+    pub timeout_mins: u64,
+    pub interval_mins: u64,
+}
+
+impl Default for SavedAdCampaign {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            use_specific_ads: false,
+            tags: Vec::new(),
+            ad_ids: Vec::new(),
+            channels: Vec::new(),
+            random_order: false,
+            timeout_mins: 180,
+            interval_mins: 10,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(default)]
 pub struct ChannelAdSettings {
@@ -755,6 +788,8 @@ pub struct CharacterSettings {
     pub recent_channels: Vec<(String, String)>,
     pub hidden_users: Vec<String>,
     pub ads: Vec<AdEntry>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ad_campaigns: Vec<SavedAdCampaign>,
     pub status_history: Vec<String>,
     pub status_pins: Vec<String>,
     pub favorite_eicons: Vec<String>,

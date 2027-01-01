@@ -211,43 +211,146 @@ impl Live {
             }
         }
 
-        let conv = chat.active_conversation();
-        let typing = if conv.kind == ConversationKind::Private {
-            conv.typing_status
-        } else {
-            TypingStatus::Clear
-        };
-        if !compact {
-            if let Some(info) = conv.error_text.as_ref().or(conv.info_text.as_ref()) {
-                ui.colored_label(SKY, info);
+        let is_channel = chat.active_conversation().kind == ConversationKind::Channel;
+        if is_channel {
+            let perm = super::feed_ads::room_mode(chat, &key);
+            if let Some(conv) = chat.conversation_mut(&key) {
+                if perm == fchat_protocol::ChannelMode::Chat
+                    || conv.view_mode == fchat_protocol::ChannelMode::Chat
+                {
+                    conv.is_sending_ads = false;
+                } else if perm == fchat_protocol::ChannelMode::Ads
+                    || conv.view_mode == fchat_protocol::ChannelMode::Ads
+                {
+                    conv.is_sending_ads = true;
+                }
             }
-            if !self.notice.is_empty() {
-                ui.colored_label(MUTED, &self.notice);
+            if !compact {
+                self.channel_running_banner(ui, chat, &key);
             }
         }
+        let show_mode_toggle = is_channel
+            && super::feed_ads::room_mode(chat, &key) == fchat_protocol::ChannelMode::Both
+            && chat.active_conversation().view_mode == fchat_protocol::ChannelMode::Both;
+        let (view_mode, typing, is_ad, draft, messages) = {
+            let conv = chat.active_conversation();
+            let typing = if conv.kind == ConversationKind::Private {
+                conv.typing_status
+            } else {
+                TypingStatus::Clear
+            };
+            if !compact {
+                if let Some(info) = conv.error_text.as_ref().or(conv.info_text.as_ref()) {
+                    ui.colored_label(SKY, info);
+                }
+                if !self.notice.is_empty() {
+                    ui.colored_label(MUTED, &self.notice);
+                }
+            }
+            let is_ad = conv.kind == ConversationKind::Channel && conv.is_sending_ads;
+            let draft = if is_ad {
+                conv.entered_ad.clone()
+            } else {
+                conv.entered_chat.clone()
+            };
+            let messages: Vec<_> = conv.visible_messages().iter().cloned().collect();
+            (conv.view_mode, typing, is_ad, draft, messages)
+        };
         let mut prompt = None;
         let mut pending_action = MessageAction::None;
         let mut load_older = false;
-        let messages = conv.visible_messages();
         if self.cache.len() > messages.len() + 32 {
             self.cache
                 .retain(|id, _| messages.iter().any(|m| m.id == *id));
         }
+        let mut toggle_ad_mode = false;
         ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            if !console && !conv.is_sending_ads && chat.status == ConnectionStatus::Connected {
-                let mut editor = Prompt::Message {
-                    key: key.clone(),
-                    draft: conv.entered_chat.clone(),
+            if !console && chat.status == ConnectionStatus::Connected {
+                if is_ad && self.channel_cmd_open {
+                    prompt = Some(
+                        Prompt::ChannelCommand {
+                            key: key.clone(),
+                            text: self.channel_cmd.clone(),
+                        }
+                        .place(ui),
+                    );
+                } else {
+                    let mut editor = if show_mode_toggle {
+                        let height = if ui.ctx().screen_rect().height() >= 310.0 {
+                            104.0
+                        } else {
+                            52.0
+                        };
+                        let (row_rect, _) = ui.allocate_exact_size(
+                            vec2(ui.available_width(), height),
+                            Sense::hover(),
+                        );
+                        let toggle_w = 46.0;
+                        let gap = 6.0;
+                        let btn_rect = Rect::from_min_size(row_rect.min, vec2(toggle_w, height));
+                        let label = if is_ad { "AD" } else { "M" };
+                        let fill = if is_ad { SKY } else { PANEL };
+                        let color = if is_ad { crate::chat::NAVY } else { TEXT };
+                        let btn = egui::Button::new(
+                            RichText::new(label).font(bold(15.0)).color(color),
+                        )
+                        .fill(fill)
+                        .corner_radius(14);
+                        if ui.put(btn_rect, btn).clicked() {
+                            toggle_ad_mode = true;
+                        }
+                        let input_rect = Rect::from_min_max(
+                            pos2(btn_rect.right() + gap, row_rect.top()),
+                            row_rect.max,
+                        );
+                        let mut input_ui = ui.new_child(
+                            egui::UiBuilder::new()
+                                .max_rect(input_rect)
+                                .layout(egui::Layout::top_down(egui::Align::Min)),
+                        );
+                        Prompt::Message {
+                            key: key.clone(),
+                            is_ad,
+                            draft: draft.clone(),
+                        }
+                        .place(&mut input_ui)
+                    } else {
+                        Prompt::Message {
+                            key: key.clone(),
+                            is_ad,
+                            draft: draft.clone(),
+                        }
+                        .place(ui)
+                    };
+                    crate::eicons::suggest(
+                        ui,
+                        &mut self.media,
+                        &chat.char_settings,
+                        settings,
+                        &mut editor,
+                    );
+                    prompt = Some(editor);
                 }
-                .place(ui);
-                crate::eicons::suggest(
-                    ui,
-                    &mut self.media,
-                    &chat.char_settings,
-                    settings,
-                    &mut editor,
-                );
-                prompt = Some(editor);
+                if is_channel {
+                    self.channel_composer_bar(ui, chat, &key);
+                } else if is_private {
+                    let bytes = fchat_bbcode::format_eicon_message(
+                        &chat.active_conversation().entered_chat,
+                    )
+                    .len();
+                    if bytes > 0 {
+                        let max = chat.vars.priv_max;
+                        ui.label(
+                            RichText::new(format!("{bytes} / {max} B"))
+                                .font(FontId::proportional(12.0))
+                                .color(if bytes > max {
+                                    crate::rich::CORAL
+                                } else {
+                                    MUTED
+                                }),
+                        );
+                    }
+                }
                 match typing {
                     TypingStatus::Typing => {
                         ui.label(
@@ -265,13 +368,11 @@ impl Live {
                     }
                     TypingStatus::Clear => {}
                 }
-            } else if conv.is_sending_ads {
-                ui.colored_label(MUTED, "Ads only · Read-only in this preview");
             }
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
                 let mut out = ScrollArea::vertical()
                     .min_scrolled_height(1.)
-                    .id_salt(("feed", &key))
+                    .id_salt(("feed", &key, view_mode))
                     .stick_to_bottom(true)
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
@@ -316,8 +417,8 @@ impl Live {
                         }
                     });
                 // Keep reading position anchored after prepending an older history page.
-                if let Some((saved_key, old_h, old_y)) = self.preserve_scroll.take() {
-                    if saved_key == key {
+                if let Some((saved_key, saved_mode, old_h, old_y)) = self.preserve_scroll.take() {
+                    if saved_key == key && saved_mode == view_mode {
                         let delta = (out.content_size.y - old_h).max(0.0);
                         if delta > 0.0 {
                             out.state.offset.y = old_y + delta;
@@ -334,12 +435,24 @@ impl Live {
                         && out.state.offset.y <= 1.0;
                     if (scrollable && out.state.offset.y <= 48.0) || pulling_down {
                         load_older = true;
-                        self.preserve_scroll =
-                            Some((key.clone(), out.content_size.y, out.state.offset.y));
+                        self.preserve_scroll = Some((
+                            key.clone(),
+                            view_mode,
+                            out.content_size.y,
+                            out.state.offset.y,
+                        ));
                     }
                 }
             });
         });
+        if toggle_ad_mode {
+            if let Some(conv) = chat.conversation_mut(&key) {
+                conv.is_sending_ads = !conv.is_sending_ads;
+                conv.error_text = None;
+            }
+            self.channel_cmd_open = false;
+            ui.ctx().request_repaint();
+        }
         if load_older {
             if chat.load_older_messages() {
                 ui.ctx().request_repaint();

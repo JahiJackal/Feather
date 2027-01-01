@@ -1,3 +1,4 @@
+pub(crate) mod ads;
 pub(crate) mod avatar;
 mod back;
 mod chats;
@@ -7,6 +8,7 @@ mod directory;
 #[cfg(test)]
 mod feature_tests;
 mod feed;
+mod feed_ads;
 mod input;
 mod picker;
 mod profile;
@@ -100,6 +102,7 @@ enum Screen {
     Feed,
     Status,
     Profile,
+    Ads,
 }
 
 #[derive(Clone, PartialEq)]
@@ -139,6 +142,9 @@ pub struct Live {
     people_query: String,
     group: directory::Group,
     search: search::Search,
+    ads: ads::AdsState,
+    channel_cmd_open: bool,
+    channel_cmd: String,
     refreshed: Instant,
     pending: Option<(String, Instant)>,
     query: String,
@@ -146,7 +152,7 @@ pub struct Live {
     cache: HashMap<u64, Message>,
     scroll: bool,
     scroll_settle: u8,
-    preserve_scroll: Option<(String, f32, f32)>,
+    preserve_scroll: Option<(String, fchat_protocol::ChannelMode, f32, f32)>,
     pub character_index: usize,
     pub character_count: usize,
     pub switch_character: isize,
@@ -166,6 +172,7 @@ impl Live {
         let mut session = self.session.lock().unwrap();
         update.apply_general(&mut session.settings);
         session.chat.apply_sync_update(update);
+        self.ads.note_sync_update(&session.chat);
     }
 
     pub fn own_presence(&self) -> (String, fchat_protocol::Status) {
@@ -208,7 +215,8 @@ impl Live {
             | Screen::Rooms
             | Screen::Search
             | Screen::Friends
-            | Screen::Settings => NavEntry::Screen(self.screen),
+            | Screen::Settings
+            | Screen::Ads => NavEntry::Screen(self.screen),
             _ => return,
         };
         if self.nav_stack.last() != Some(&entry) {
@@ -255,6 +263,8 @@ impl Live {
     fn select(&mut self, chat: &mut ChatSession, key: &str) {
         self.picker = None;
         self.resume_cursor = None;
+        self.channel_cmd_open = false;
+        self.channel_cmd.clear();
         self.tools = Default::default();
         if self.screen != Screen::Feed || chat.selected_key != key {
             self.push_nav(chat);
@@ -358,6 +368,7 @@ impl Live {
                 Screen::Chats => self.chats(ui, chat),
                 Screen::Status => self.status_screen(ui, chat, settings),
                 Screen::Profile => self.profile_screen(ui, chat, settings),
+                Screen::Ads => self.ads_view(ui, chat, settings),
                 _ => self.directory(ui, chat),
             };
         });
@@ -369,7 +380,7 @@ impl Live {
             field.owner = Some(self.session_id);
             if matches!(
                 field.prompt,
-                Prompt::Message { .. } | Prompt::StatusMessage(_)
+                Prompt::Message { .. } | Prompt::StatusMessage(_) | Prompt::AdBody(_)
             ) {
                 if let Some(cursor) = self.resume_cursor.take() {
                     field.choice = Some((field.prompt.fields().2.to_owned(), cursor));

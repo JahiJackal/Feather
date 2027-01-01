@@ -49,9 +49,18 @@ enum Tab {
     Mosaics,
 }
 
+#[derive(Default, Clone, PartialEq, Eq)]
+pub(super) enum PickerTarget {
+    #[default]
+    Status,
+    Chat(String),
+    Ad(String),
+    AdEditor,
+}
+
 #[derive(Default)]
 pub(super) struct Picker {
-    key: Option<String>,
+    target: PickerTarget,
     original: String,
     range: Range<usize>,
     tab: Tab,
@@ -82,7 +91,7 @@ fn byte_at(text: &str, units: usize) -> Option<usize> {
 }
 
 impl Picker {
-    fn open(key: Option<String>, payload: &str) -> Option<Self> {
+    fn open(target: PickerTarget, payload: &str) -> Option<Self> {
         let (range, draft) = payload.split_once('\n')?;
         let (start, end) = range.split_once(':')?;
         let start = byte_at(draft, start.parse().ok()?)?;
@@ -94,7 +103,7 @@ impl Picker {
             String::new()
         };
         Some(Self {
-            key,
+            target,
             original: draft.into(),
             range: start..end,
             query,
@@ -102,7 +111,7 @@ impl Picker {
         })
     }
 
-    fn insert(&self, item: &Item, draft: &mut String) -> Result<i32, &'static str> {
+    fn insert(&self, item: &Item, draft: &mut String, ad_max_bytes: usize) -> Result<i32, &'static str> {
         if *draft != self.original {
             return Err("The draft changed. Reopen the picker to insert here.");
         }
@@ -125,9 +134,22 @@ impl Picker {
                 next.len()
             }
         };
-        let limit = if self.key.is_some() { 2000 } else { 255 };
-        if next.encode_utf16().count() > limit {
-            return Err("That would exceed the editor limit.");
+        match self.target {
+            PickerTarget::Ad(_) | PickerTarget::AdEditor => {
+                if fchat_bbcode::format_eicon_message(&next).len() > ad_max_bytes {
+                    return Err("That would exceed the ad byte limit.");
+                }
+            }
+            PickerTarget::Chat(_) => {
+                if next.encode_utf16().count() > 2000 {
+                    return Err("That would exceed the editor limit.");
+                }
+            }
+            PickerTarget::Status => {
+                if next.encode_utf16().count() > 255 {
+                    return Err("That would exceed the editor limit.");
+                }
+            }
         }
         let caret = next[..cursor].encode_utf16().count() as i32;
         *draft = next;
@@ -135,13 +157,23 @@ impl Picker {
     }
 
     fn target_matches(&self, screen: Screen, chat: &ChatSession) -> bool {
-        match &self.key {
-            Some(key) => {
+        match &self.target {
+            PickerTarget::Chat(key) => {
                 screen == Screen::Feed
                     && chat.selected_key == *key
-                    && chat.conversation(key).is_some()
+                    && chat
+                        .conversation(key)
+                        .is_some_and(|conv| !conv.is_sending_ads)
             }
-            None => screen == Screen::Status,
+            PickerTarget::Ad(key) => {
+                screen == Screen::Feed
+                    && chat.selected_key == *key
+                    && chat
+                        .conversation(key)
+                        .is_some_and(|conv| conv.is_sending_ads)
+            }
+            PickerTarget::Status => screen == Screen::Status,
+            PickerTarget::AdEditor => screen == Screen::Ads,
         }
     }
 
@@ -271,10 +303,18 @@ impl Live {
         if self.screen != Screen::Feed || conv.key == fchat_core::CONSOLE_KEY {
             return;
         }
-        let end = conv.entered_chat.len();
+        let (target, draft) = if conv.is_sending_ads {
+            (PickerTarget::Ad(conv.key.clone()), conv.entered_ad.clone())
+        } else {
+            (
+                PickerTarget::Chat(conv.key.clone()),
+                conv.entered_chat.clone(),
+            )
+        };
+        let end = draft.len();
         self.picker = Some(Picker {
-            key: Some(conv.key.clone()),
-            original: conv.entered_chat.clone(),
+            target,
+            original: draft,
             range: end..end,
             manage: Some(if mosaic {
                 Item::Mosaic(value)
@@ -290,29 +330,45 @@ impl Live {
     }
 
     pub(super) fn start_picker(&mut self, chat: &mut ChatSession, prompt: &Prompt, payload: &str) {
-        let key = match prompt {
-            Prompt::Message { key, .. }
+        let target = match prompt {
+            Prompt::Message { key, is_ad, .. }
                 if self.screen == Screen::Feed
                     && self.tools.chat_visible()
                     && self.upload.is_none() =>
             {
-                Some(key.clone())
+                if *is_ad {
+                    PickerTarget::Ad(key.clone())
+                } else {
+                    PickerTarget::Chat(key.clone())
+                }
             }
-            Prompt::StatusMessage(_) if self.screen == Screen::Status => None,
+            Prompt::StatusMessage(_) if self.screen == Screen::Status => PickerTarget::Status,
+            Prompt::AdBody(_) if self.screen == Screen::Ads => PickerTarget::AdEditor,
             _ => return,
         };
-        let Some(picker) = Picker::open(key, payload) else {
+        let Some(picker) = Picker::open(target, payload) else {
             return;
         };
         if !picker.target_matches(self.screen, chat) {
             return;
         }
-        if let Some(key) = &picker.key {
-            if let Some(conv) = chat.conversation_mut(key) {
-                conv.entered_chat = picker.original.clone();
+        match &picker.target {
+            PickerTarget::Chat(key) => {
+                if let Some(conv) = chat.conversation_mut(key) {
+                    conv.entered_chat = picker.original.clone();
+                }
             }
-        } else {
-            self.status_editor.message = picker.original.clone();
+            PickerTarget::Ad(key) => {
+                if let Some(conv) = chat.conversation_mut(key) {
+                    conv.entered_ad = picker.original.clone();
+                }
+            }
+            PickerTarget::Status => {
+                self.status_editor.message = picker.original.clone();
+            }
+            PickerTarget::AdEditor => {
+                self.ads.set_editor_body(picker.original.clone());
+            }
         }
         self.picker = Some(picker);
     }
@@ -325,17 +381,40 @@ impl Live {
     ) -> Option<Field> {
         let mut picker = self.picker.take()?;
         if !picker.target_matches(self.screen, chat) {
+            self.notice = "Mode or screen changed before inserting from the eicon picker.".into();
             ui.ctx().request_repaint();
             return None;
         }
         let field = picker.draw(ui, &mut self.media, chat, settings, &mut self.library);
         if let Some(item) = picker.pending.take() {
-            let draft = if let Some(key) = &picker.key {
-                &mut chat.conversation_mut(key)?.entered_chat
-            } else {
-                &mut self.status_editor.message
+            let ad_max = chat.vars.lfrp_max;
+            let result = match &picker.target {
+                PickerTarget::Chat(key) => {
+                    let Some(conv) = chat.conversation_mut(key) else {
+                        self.notice = "Conversation closed. Eicon was not inserted.".into();
+                        return None;
+                    };
+                    picker.insert(&item, &mut conv.entered_chat, ad_max)
+                }
+                PickerTarget::Ad(key) => {
+                    let Some(conv) = chat.conversation_mut(key) else {
+                        self.notice = "Conversation closed. Eicon was not inserted.".into();
+                        return None;
+                    };
+                    picker.insert(&item, &mut conv.entered_ad, ad_max)
+                }
+                PickerTarget::Status => {
+                    picker.insert(&item, &mut self.status_editor.message, ad_max)
+                }
+                PickerTarget::AdEditor => {
+                    let Some(body) = self.ads.editor_body_mut() else {
+                        self.notice = "Ad editor closed. Eicon was not inserted.".into();
+                        return None;
+                    };
+                    picker.insert(&item, body, ad_max)
+                }
             };
-            match picker.insert(&item, draft) {
+            match result {
                 Ok(cursor) => {
                     self.resume_cursor = Some(cursor);
                     if let Item::Icon(name) = item {
@@ -345,7 +424,7 @@ impl Live {
                         recent.truncate(30);
                         chat.save_char_settings();
                     }
-                    if picker.key.is_some() {
+                    if matches!(picker.target, PickerTarget::Chat(_) | PickerTarget::Ad(_)) {
                         chat.flush_drafts();
                     }
                     picker.close = true;

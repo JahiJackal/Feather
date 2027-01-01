@@ -501,3 +501,92 @@ fn restored_counters_with_distinct_origins_outweigh_a_stale_pair_checkpoint() {
     assert_eq!(merged.eicon_usage[0].1, 6);
     assert_eq!(merged, CharacterPins::merge_settings(&right, &left, &left));
 }
+
+/// 22-D & 22-K: Legacy peer without ad_campaigns support preserves local presets across
+/// two syncs with matching checkpoint hashes; upgrading the peer propagates presets and
+/// later explicit deletion works between capable peers.
+#[test]
+fn acceptance_22k_legacy_peer_preserves_presets_and_upgrade_enables_explicit_delete() {
+    use crate::SavedAdCampaign;
+
+    let preset = SavedAdCampaign {
+        id: "preset-1".into(),
+        name: "Evening".into(),
+        use_specific_ads: true,
+        tags: vec![],
+        ad_ids: vec!["ad-1".into()],
+        channels: vec!["Frontpage".into()],
+        random_order: false,
+        timeout_mins: 180,
+        interval_mins: 15,
+    };
+
+    let mut modern = PinsSnapshot {
+        supports_ad_campaigns: true,
+        ..Default::default()
+    };
+    modern.characters.insert(
+        "Aster".into(),
+        CharacterPins {
+            pinned_channels: vec!["Frontpage".into()],
+            ads: vec![AdEntry {
+                id: "ad-1".into(),
+                disabled: false,
+                tags: vec!["rp".into()],
+                content: "My ad".into(),
+            }],
+            ad_campaigns: vec![preset.clone()],
+            ..Default::default()
+        },
+    );
+
+    // Legacy 0.20 peer has no supports_ad_campaigns and no ad_campaigns.
+    let mut legacy = PinsSnapshot::default();
+    legacy.characters.insert(
+        "Aster".into(),
+        CharacterPins {
+            pinned_channels: vec!["Frontpage".into()],
+            ..Default::default()
+        },
+    );
+
+    // Sync 1 with legacy peer: local preset preserved, campaigns_unsupported flagged,
+    // baseline omits ad_campaigns so both sides compute identical checkpoint hashes.
+    let base0 = SyncBaseline::default();
+    let m1 = base0.merge(&modern, &legacy, true);
+    assert!(m1.campaigns_unsupported);
+    assert_eq!(m1.desired.for_character("Aster").ad_campaigns, vec![preset.clone()]);
+
+    // Legacy side's baseline (without ad_campaigns support) matches modern's baseline hash.
+    let legacy_base1 = base0.merge(&legacy, &modern, false).baseline;
+    assert_eq!(m1.baseline.hash().unwrap(), legacy_base1.hash().unwrap());
+
+    // Sync 2 with the same legacy peer: still preserved, no false deletion.
+    let m2 = m1.baseline.merge(&m1.desired, &legacy, true);
+    assert!(m2.campaigns_unsupported);
+    assert_eq!(m2.desired.for_character("Aster").ad_campaigns, vec![preset.clone()]);
+
+    // Peer upgrades to 0.22+ (sets supports_ad_campaigns = true, still empty locally).
+    let mut upgraded = legacy.clone();
+    upgraded.supports_ad_campaigns = true;
+    let m3 = m2.baseline.merge(&m2.desired, &upgraded, true);
+    assert!(!m3.campaigns_unsupported);
+    assert_eq!(
+        m3.desired.for_character("Aster").ad_campaigns,
+        vec![preset.clone()],
+        "earlier omission by legacy peer must not delete preset after upgrade"
+    );
+
+    // Now both peers are capable and have preset-1 in the baseline.
+    // Modern explicitly deletes its last preset -> deletion propagates!
+    let mut deleted_local = m3.desired.clone();
+    deleted_local
+        .characters
+        .get_mut("Aster")
+        .unwrap()
+        .ad_campaigns
+        .clear();
+    let m4 = m3.baseline.merge(&deleted_local, &m3.desired, true);
+    assert!(!m4.campaigns_unsupported);
+    assert!(m4.desired.for_character("Aster").ad_campaigns.is_empty());
+}

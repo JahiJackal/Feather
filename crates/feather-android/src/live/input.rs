@@ -13,7 +13,7 @@ impl Live {
             return;
         }
         match prompt {
-            Prompt::Message { key, .. } => {
+            Prompt::Message { key, is_ad, .. } => {
                 let Some(text) = value.strip_prefix('S').or_else(|| value.strip_prefix('D')) else {
                     return;
                 };
@@ -22,21 +22,82 @@ impl Live {
                     self.notice = "Conversation closed. Nothing was sent.".into();
                     return;
                 };
-                conv.entered_chat = text.into();
+                if is_ad {
+                    conv.entered_ad = text.into();
+                } else {
+                    conv.entered_chat = text.into();
+                }
+                let mode_matches = conv.is_sending_ads == is_ad;
                 if value.starts_with('D') {
-                    if chat.status == ConnectionStatus::Connected {
+                    if !is_ad && chat.status == ConnectionStatus::Connected {
                         chat.notify_pm_input_changed(&key);
                     }
                 } else if value.starts_with('S')
                     && active
-                    && !conv.is_sending_ads
+                    && mode_matches
                     && chat.status == ConnectionStatus::Connected
                 {
-                    chat.send_input(&key, settings);
-                    self.scroll = true;
+                    if is_ad {
+                        match chat.post_ad(&key, settings) {
+                            fchat_core::AdPostOutcome::Sent => {
+                                self.notice = "Ad submitted.".into();
+                                self.scroll = true;
+                            }
+                            fchat_core::AdPostOutcome::Queued => {
+                                self.notice = "Ad queued for delivery.".into();
+                            }
+                            fchat_core::AdPostOutcome::Blocked(err) => {
+                                self.notice = err;
+                            }
+                            fchat_core::AdPostOutcome::Uncertain(err) => {
+                                self.notice = format!("Delivery uncertain: {err}");
+                            }
+                        }
+                    } else {
+                        chat.send_input(&key, settings);
+                        self.scroll = true;
+                    }
                 } else if value.starts_with('S') {
                     chat.flush_drafts();
                     self.notice = "Not sent. Your draft was kept.".into();
+                }
+            }
+            Prompt::ChannelCommand { key, .. } => {
+                if let Some(text) = value.strip_prefix('D') {
+                    self.channel_cmd = text.into();
+                } else if let Some(text) = value.strip_prefix('S') {
+                    self.channel_cmd = text.into();
+                    if chat.selected_key == key {
+                        match chat.run_channel_command(&key, text, settings) {
+                            Ok(()) => {
+                                self.channel_cmd.clear();
+                                self.channel_cmd_open = false;
+                            }
+                            Err(err) => {
+                                self.notice = err;
+                            }
+                        }
+                    }
+                }
+            }
+            Prompt::AdSearch(_) => {
+                if let Some(text) = value.strip_prefix('S').or_else(|| value.strip_prefix('D')) {
+                    self.ads.filter_query = text.into();
+                }
+            }
+            Prompt::AdBody(_) => {
+                if let Some(text) = value.strip_prefix('D').or_else(|| value.strip_prefix('S')) {
+                    self.ads.set_editor_body(text.into());
+                }
+            }
+            Prompt::AdTags(_) => {
+                if let Some(text) = value.strip_prefix('D').or_else(|| value.strip_prefix('S')) {
+                    self.ads.set_editor_tags(text.into());
+                }
+            }
+            Prompt::CampaignName(_) => {
+                if let Some(text) = value.strip_prefix('D').or_else(|| value.strip_prefix('S')) {
+                    self.ads.set_campaign_name(text.into());
                 }
             }
             prompt @ (Prompt::Members { .. } | Prompt::Highlights { .. }) => {

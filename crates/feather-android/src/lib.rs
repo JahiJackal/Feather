@@ -316,6 +316,10 @@ mod android {
                                 | Prompt::IconEdit { text: previous, .. }
                                 | Prompt::Highlights { text: previous, .. }
                                 | Prompt::Memo(previous)
+                                | Prompt::AdBody(previous)
+                                | Prompt::AdTags(previous)
+                                | Prompt::CampaignName(previous)
+                                | Prompt::ChannelCommand { text: previous, .. }
                                 | Prompt::Message {
                                     draft: previous, ..
                                 },

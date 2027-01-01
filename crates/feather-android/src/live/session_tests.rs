@@ -163,7 +163,12 @@ fn simultaneous_campaigns_share_the_desktop_ad_cooldown() {
         let mut session = live.session.lock().unwrap();
         let Session { chat, settings, .. } = &mut *session;
         let mut room = Conversation::channel("Test", "Test", ChannelMode::Both);
+        room.confirmed_socket = Some(1);
+        room.mode_confirmed_socket = Some(1);
+        room.authoritative_mode = Some(ChannelMode::Both);
         room.ad_runner.start(
+            Some("camp-1".into()),
+            Some("Campaign 1".into()),
             vec!["Test".into()],
             false,
             Duration::from_secs(600),
@@ -171,8 +176,13 @@ fn simultaneous_campaigns_share_the_desktop_ad_cooldown() {
             600,
         );
         room.ad_runner.next_post_due = Some(Instant::now());
+        chat.channels.insert(
+            "test".into(),
+            fchat_protocol::Channel::new("Test", "Test"),
+        );
         chat.channel_convs.push(room);
         chat.status = ConnectionStatus::Connected;
+        let _rx = chat.attach_test_transport(1);
         chat.tick(settings, false);
         chat.channel_convs.last().unwrap().ad_runner.is_due()
     };

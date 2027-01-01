@@ -7,6 +7,16 @@ use std::time::{Duration, Instant};
 impl ChatSession {
     /// Poll incoming WebSocket events, tick timers (typing pause, queued channel joins, automated ads).
     pub fn tick(&mut self, general: &GeneralSettings, window_focused: bool) -> bool {
+        self.tick_at(general, window_focused, Instant::now())
+    }
+
+    /// Tick with an explicit monotonic clock `now` (enables deterministic scheduler tests).
+    pub fn tick_at(
+        &mut self,
+        general: &GeneralSettings,
+        window_focused: bool,
+        now: Instant,
+    ) -> bool {
         self.autosave_drafts();
         let mut changed = false;
 
@@ -78,13 +88,26 @@ impl ChatSession {
         }
 
         // 4. Automated channel ad posting campaigns
+        let mut any_expired = false;
+        for conv in &mut self.channel_convs {
+            if conv.ad_runner.check_expired_at(now) {
+                changed = true;
+                any_expired = true;
+            }
+        }
+        if any_expired {
+            self.prune_finished_campaigns();
+        }
         if self.status == ConnectionStatus::Connected {
             let mut due_idx = None;
-            for (idx, conv) in self.channel_convs.iter_mut().enumerate() {
-                if conv.ad_runner.check_expired() {
-                    changed = true;
+            for (idx, conv) in self.channel_convs.iter().enumerate() {
+                if !conv.ad_runner.is_due_at(now) {
+                    continue;
                 }
-                if conv.ad_runner.is_due() {
+                if conv.ad_runner.remaining_manual_cooldown_secs_at(now) > 0 {
+                    continue;
+                }
+                if self.channel_allows_ads_now(&conv.key).is_ok() {
                     due_idx = Some(idx);
                     break;
                 }
@@ -92,11 +115,11 @@ impl ChatSession {
             if let Some(idx) = due_idx {
                 let post_ready = self
                     .last_post_at
-                    .map(|t| t.elapsed() >= Duration::from_millis(5000))
+                    .map(|t| now.saturating_duration_since(t) >= Duration::from_millis(5000))
                     .unwrap_or(true);
-                if post_ready && self.ad_coordinator.try_claim_slot() {
+                if post_ready {
                     let lfrp_flood = self.vars.lfrp_flood.max(600.0) as u64;
-                    let (chan_id, ad_text, desc) = {
+                    let (chan_id, raw_ad, desc) = {
                         let conv = &self.channel_convs[idx];
                         let cid = conv.channel_id.clone().unwrap_or_default();
                         let ad = conv.ad_runner.current_ad().unwrap_or("").to_string();
@@ -107,27 +130,57 @@ impl ChatSession {
                             .unwrap_or_default();
                         (cid, ad, d)
                     };
-                    if !chan_id.is_empty() && !ad_text.is_empty() {
-                        self.send_protocol(ClientCommand::Lrp {
-                            channel: chan_id.clone(),
-                            message: ad_text.clone(),
-                        });
-                        self.last_post_at = Some(Instant::now());
-                        let msg_id = self.alloc_msg_id();
-                        let msg = ChatMessage::new(
-                            msg_id,
-                            LogMessageType::Ad,
-                            self.own_character.clone(),
-                            ad_text,
-                            true,
-                        );
-                        let conv = &mut self.channel_convs[idx];
-                        conv.ad_runner.record_sent(&desc, lfrp_flood);
-                        conv.push_message(msg.clone());
-                        let key = conv.key.clone();
-                        let name = conv.name.clone();
-                        self.maybe_log(&key, &name, ConversationKind::Channel, &msg, general);
-                        changed = true;
+                    match self.validate_ad_body(&raw_ad) {
+                        Err(reason) => {
+                            let conv = &mut self.channel_convs[idx];
+                            conv.error_text = Some(format!("Auto-ad skipped: {reason}"));
+                            conv.ad_runner.skip_current();
+                            conv.ad_runner
+                                .backoff_after_reject_at(now, Duration::from_secs(30));
+                            changed = true;
+                        }
+                        Ok(formatted) if !chan_id.is_empty() => {
+                            if self.ad_coordinator.try_claim_slot_at(now) {
+                                if self.try_send_protocol(ClientCommand::Lrp {
+                                    channel: chan_id.clone(),
+                                    message: formatted.clone(),
+                                }) {
+                                    self.last_post_at = Some(now);
+                                    let msg_id = self.alloc_msg_id();
+                                    let msg = ChatMessage::new(
+                                        msg_id,
+                                        LogMessageType::Ad,
+                                        self.own_character.clone(),
+                                        formatted,
+                                        true,
+                                    );
+                                    let conv = &mut self.channel_convs[idx];
+                                    conv.error_text = None;
+                                    conv.ad_runner.record_sent_at(now, &desc, lfrp_flood);
+                                    conv.push_message(msg.clone());
+                                    let key = conv.key.clone();
+                                    let name = conv.name.clone();
+                                    self.maybe_log(
+                                        &key,
+                                        &name,
+                                        ConversationKind::Channel,
+                                        &msg,
+                                        general,
+                                    );
+                                    changed = true;
+                                } else {
+                                    let conv = &mut self.channel_convs[idx];
+                                    conv.error_text = Some(
+                                        "Failed to queue scheduled ad for transport; will retry later."
+                                            .into(),
+                                    );
+                                    conv.ad_runner
+                                        .backoff_after_reject_at(now, Duration::from_secs(30));
+                                    changed = true;
+                                }
+                            }
+                        }
+                        Ok(_) => {}
                     }
                 }
             }

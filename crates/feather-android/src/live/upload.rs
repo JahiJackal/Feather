@@ -27,6 +27,7 @@ enum Phase {
 
 pub(super) struct Upload {
     key: String,
+    is_ad: bool,
     phase: Phase,
     manager: ImageUploadManager,
     settings: ImageUploaderSettings,
@@ -76,32 +77,50 @@ fn link(url: &str, wrap: bool) -> Option<String> {
     })
 }
 
-fn insert(chat: &mut ChatSession, key: &str, link: &str) -> bool {
+fn insert(chat: &mut ChatSession, key: &str, is_ad: bool, link: &str) -> bool {
+    let ad_max = chat.vars.lfrp_max;
     let Some(conv) = chat.conversation_mut(key) else {
         return false;
     };
-    let draft = &mut conv.entered_chat;
-    let space = !draft.is_empty() && !draft.ends_with(char::is_whitespace);
-    if draft.encode_utf16().count() + link.encode_utf16().count() + usize::from(space) > 2000 {
+    if conv.is_sending_ads != is_ad {
         return false;
     }
+    let draft = if is_ad {
+        &mut conv.entered_ad
+    } else {
+        &mut conv.entered_chat
+    };
+    let space = !draft.is_empty() && !draft.ends_with(char::is_whitespace);
+    let mut candidate = draft.clone();
     if space {
-        draft.push(' ');
+        candidate.push(' ');
     }
-    draft.push_str(link);
+    candidate.push_str(link);
+    let ok = if is_ad {
+        fchat_bbcode::format_eicon_message(&candidate).len() <= ad_max
+    } else {
+        candidate.encode_utf16().count() <= 2000
+    };
+    if !ok {
+        return false;
+    }
+    *draft = candidate;
     chat.flush_drafts();
     true
 }
 
 impl Live {
-    pub(crate) fn review_image(&mut self, ctx: &Context, key: &str, bytes: Vec<u8>) {
+    pub(crate) fn review_image(&mut self, ctx: &Context, key: &str, is_ad: bool, bytes: Vec<u8>) {
         let session = self.session.lock().unwrap();
         if self.screen != Screen::Feed
             || !self.tools.chat_visible()
             || self.upload.is_some()
             || key == CONSOLE_KEY
             || session.chat.selected_key != key
-            || session.chat.conversation(key).is_none()
+            || session
+                .chat
+                .conversation(key)
+                .is_none_or(|c| c.is_sending_ads != is_ad)
         {
             return;
         }
@@ -114,6 +133,7 @@ impl Live {
         });
         self.upload = Some(Upload {
             key: key.to_owned(),
+            is_ad,
             phase: Phase::Reading(rx),
             manager: ImageUploadManager::new(),
             settings,
@@ -126,7 +146,7 @@ impl Live {
         };
         if let Some(done) = upload.manager.poll().pop() {
             if let Some(text) = link(&done.url, done.wrap_in_url_tag) {
-                if insert(chat, &done.target_conv_key, &text) {
+                if insert(chat, &done.target_conv_key, upload.is_ad, &text) {
                     self.upload = None;
                     ui.ctx().request_repaint();
                     return false;
@@ -251,9 +271,9 @@ mod tests {
         live.finish(Prompt::Private, "SBob");
         assert!(prepare(&ctx, b"not an image".to_vec()).is_none());
         assert!(prepare(&ctx, generate_test_png()).is_some());
-        live.review_image(&ctx, "carol", generate_test_png());
+        live.review_image(&ctx, "carol", false, generate_test_png());
         assert!(live.upload.is_none());
-        live.review_image(&ctx, "bob", generate_test_png());
+        live.review_image(&ctx, "bob", false, generate_test_png());
         assert!(live.upload.as_ref().unwrap().manager.uploads.is_empty());
         let Phase::Reading(rx) = &live.upload.as_ref().unwrap().phase else {
             panic!()
@@ -268,14 +288,14 @@ mod tests {
         assert!(link("https://example.org/]bad[/url]", true).is_none());
         assert!(link("not a URL", false).is_none());
         chat.conversation_mut("bob").unwrap().entered_chat = "my photo".into();
-        assert!(insert(chat, "bob", &text));
+        assert!(insert(chat, "bob", false, &text));
         assert_eq!(
             chat.conversation("bob").unwrap().entered_chat,
             format!("my photo {text}")
         );
         assert!(chat.active_conversation().entered_chat.is_empty());
         chat.close_conversation("bob");
-        assert!(!insert(chat, "bob", &text));
+        assert!(!insert(chat, "bob", false, &text));
     }
 
     #[test]

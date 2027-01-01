@@ -59,10 +59,13 @@ impl GlobalAdCoordinator {
     }
 
     pub fn try_claim_slot(&self) -> bool {
+        self.try_claim_slot_at(Instant::now())
+    }
+
+    pub fn try_claim_slot_at(&self, now: Instant) -> bool {
         if let Ok(mut guard) = self.last_post.try_lock() {
-            let now = Instant::now();
             if let Some(prev) = *guard {
-                if now.duration_since(prev) < Self::MIN_DISTANCE {
+                if now.saturating_duration_since(prev) < Self::MIN_DISTANCE {
                     return false;
                 }
             }

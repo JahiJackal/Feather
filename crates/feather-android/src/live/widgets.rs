@@ -127,6 +127,21 @@ pub(super) fn tab(ui: &mut Ui, label: &str, active: bool) -> bool {
     .clicked()
 }
 
+/// Compact pill button sized to its label (safe inside horizontal / wrapped rows).
+pub(super) fn pill(ui: &mut Ui, label: &str, active: bool) -> bool {
+    let fill = if active { SKY } else { PANEL };
+    let text = RichText::new(label)
+        .font(bold(13.5))
+        .color(if active { NAVY } else { TEXT });
+    ui.add(
+        egui::Button::new(text)
+            .fill(fill)
+            .corner_radius(10)
+            .min_size(vec2(0.0, 34.0)),
+    )
+    .clicked()
+}
+
 pub(crate) fn title(ui: &mut Ui, name: &str, sub: &str, action: &str) -> bool {
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), Sense::hover());
     let mut left = rect;

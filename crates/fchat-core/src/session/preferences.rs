@@ -21,18 +21,32 @@ impl ChatSession {
     }
 
     pub fn save_char_settings(&self) {
+        let _ = self.try_save_char_settings();
+    }
+
+    /// Persist character settings and report any I/O or stale-checkpoint failure.
+    pub fn try_save_char_settings(&self) -> Result<(), String> {
         let Some(state) = &self.preferences else {
-            self.settings_store
-                .save_character(&self.own_character, &self.char_settings);
-            return;
+            return self
+                .settings_store
+                .try_save_character(&self.own_character, &self.char_settings)
+                .map_err(|e| e.to_string());
         };
         let mut state = state.lock().unwrap();
-        state.failed = self
-            .settings_store
-            .save_character_if_current(&self.own_character, &state.saved, &self.char_settings)
-            .is_err();
-        if !state.failed {
-            state.saved.clone_from(&self.char_settings);
+        match self.settings_store.save_character_if_current(
+            &self.own_character,
+            &state.saved,
+            &self.char_settings,
+        ) {
+            Ok(()) => {
+                state.failed = false;
+                state.saved.clone_from(&self.char_settings);
+                Ok(())
+            }
+            Err(e) => {
+                state.failed = true;
+                Err(e.to_string())
+            }
         }
     }
 }

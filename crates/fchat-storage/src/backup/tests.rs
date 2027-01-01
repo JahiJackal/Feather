@@ -438,3 +438,66 @@ fn zip_restore_never_publishes_a_partial_log_or_index() {
         assert_eq!(std::fs::read(&idx).unwrap(), original_index);
     }
 }
+
+/// 22-D: ZIP export/import round-trip preserves saved ad IDs and campaign presets.
+#[test]
+fn acceptance_22d_zip_roundtrip_preserves_ad_campaigns() {
+    use crate::{AdEntry, CharacterSettings, SavedAdCampaign};
+
+    let src_dir = tempfile::tempdir().unwrap();
+    let dst_dir = tempfile::tempdir().unwrap();
+    let src_logs = LogStore::new(src_dir.path());
+    let src_settings = SettingsStore::new(src_dir.path());
+
+    let mut cs = CharacterSettings::default();
+    cs.ads.push(AdEntry {
+        id: "ad-stable-1".into(),
+        disabled: false,
+        tags: vec!["fantasy".into()],
+        content: "Looking for adventure".into(),
+    });
+    cs.ad_campaigns.push(SavedAdCampaign {
+        id: "camp-stable-1".into(),
+        name: "Night Shift".into(),
+        use_specific_ads: true,
+        tags: vec![],
+        ad_ids: vec!["ad-stable-1".into(), "ad-missing-2".into()],
+        channels: vec!["Frontpage".into()],
+        random_order: true,
+        timeout_mins: 120,
+        interval_mins: 20,
+    });
+    src_settings.save_character("Aster", &cs);
+
+    let inv = inspect_local_backup_data(&src_settings, &src_logs);
+    let zip_path = src_dir.path().join("campaigns.zip");
+    export_backup(
+        &zip_path,
+        &BackupExportOptions::all_from_inventory(&inv),
+        &src_logs,
+        &src_settings,
+        &GeneralSettings::default(),
+    )
+    .unwrap();
+
+    let dst_logs = LogStore::new(dst_dir.path());
+    let dst_settings = SettingsStore::new(dst_dir.path());
+    let info = inspect_horizon_backup(&zip_path).unwrap();
+    let opts = BackupImportOptions::all_from_inspection(&info);
+    import_horizon_backup(
+        &zip_path,
+        &opts,
+        &dst_logs,
+        &dst_settings,
+        &mut GeneralSettings::default(),
+    )
+    .unwrap();
+
+    let restored = dst_settings.load_character("Aster");
+    assert_eq!(restored.ads.len(), 1);
+    assert_eq!(restored.ads[0].id, "ad-stable-1");
+    assert_eq!(restored.ad_campaigns.len(), 1);
+    assert_eq!(restored.ad_campaigns[0].id, "camp-stable-1");
+    assert_eq!(restored.ad_campaigns[0].ad_ids, vec!["ad-stable-1", "ad-missing-2"]);
+    assert_eq!(restored.ad_campaigns[0].interval_mins, 20);
+}

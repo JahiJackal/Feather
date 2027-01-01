@@ -366,13 +366,17 @@ pub(super) fn render_ad_launcher_tab(
     if start_campaign {
         let tags: Vec<String> = modals.launcher_tags.iter().cloned().collect();
         let chans: Vec<String> = modals.launcher_channels.iter().cloned().collect();
-        sess.launch_ad_campaign(
-            &tags,
-            &chans,
-            modals.launcher_random,
-            modals.launcher_timeout_mins,
-            modals.launcher_interval_mins,
-        );
+        let _ = sess.launch_ad_campaign(fchat_core::AdCampaignLaunch {
+            name: String::new(),
+            preset_id: None,
+            use_specific_ads: false,
+            selected_tags: tags,
+            selected_ad_ids: Vec::new(),
+            target_channel_ids: chans,
+            random_order: modals.launcher_random,
+            timeout_mins: modals.launcher_timeout_mins,
+            interval_mins: modals.launcher_interval_mins,
+        });
         return true;
     }
     close_clicked

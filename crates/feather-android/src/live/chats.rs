@@ -212,13 +212,28 @@ impl Live {
                 ui.colored_label(SKY, &self.notice);
             }
         }
-        ui.columns(2, |cols| {
+        let running_ads = chat.active_ad_campaign_count();
+        let ads_label = if running_ads > 0 {
+            format!("Ads ({running_ads})")
+        } else {
+            "Ads".to_string()
+        };
+        ui.columns(3, |cols| {
             if button(&mut cols[0], "Channels") {
                 self.push_nav(chat);
                 self.screen = Screen::Channels;
                 self.new_pm = false;
             }
-            if button(&mut cols[1], if self.new_pm { "Cancel" } else { "New PM" }) {
+            if button(&mut cols[1], &ads_label) {
+                self.new_pm = false;
+                let tab = if running_ads > 0 {
+                    super::ads::AdsTab::Running
+                } else {
+                    super::ads::AdsTab::Library
+                };
+                self.open_ads(chat, tab);
+            }
+            if button(&mut cols[2], if self.new_pm { "Cancel" } else { "New PM" }) {
                 self.new_pm = !self.new_pm;
             }
         });

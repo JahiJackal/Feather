@@ -143,9 +143,17 @@ impl SettingsStore {
         write_json_atomic(&path, &raw)
     }
 
-    pub fn save_character(&self, character: &str, settings: &CharacterSettings) {
+    pub fn try_save_character(
+        &self,
+        character: &str,
+        settings: &CharacterSettings,
+    ) -> io::Result<()> {
         let _lock = SETTINGS_WRITES.lock().unwrap();
-        if let Err(e) = write_json_atomic(&self.char_settings_path(character), settings) {
+        write_json_atomic(&self.char_settings_path(character), settings)
+    }
+
+    pub fn save_character(&self, character: &str, settings: &CharacterSettings) {
+        if let Err(e) = self.try_save_character(character, settings) {
             tracing::warn!("Could not save character settings: {e}");
         }
     }

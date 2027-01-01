@@ -10,6 +10,7 @@ fn fixture(root: &Path) -> Live {
 fn input(key: &str) -> Prompt {
     Prompt::Message {
         key: key.into(),
+        is_ad: false,
         draft: String::new(),
     }
 }

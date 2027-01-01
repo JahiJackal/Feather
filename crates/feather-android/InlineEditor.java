@@ -142,6 +142,22 @@ final class InlineEditor {
             params.setFitInsetsTypes(0);
             params.layoutInDisplayCutoutMode = LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
         }
+        if (Build.VERSION.SDK_INT >= 33) {
+            final android.window.OnBackInvokedCallback backCallback = activity::requestBack;
+            root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View v) {
+                    android.window.OnBackInvokedDispatcher d = v.findOnBackInvokedDispatcher();
+                    if (d != null) {
+                        d.registerOnBackInvokedCallback(
+                            android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, backCallback);
+                    }
+                }
+                @Override public void onViewDetachedFromWindow(View v) {
+                    android.window.OnBackInvokedDispatcher d = v.findOnBackInvokedDispatcher();
+                    if (d != null) d.unregisterOnBackInvokedCallback(backCallback);
+                }
+            });
+        }
     }
 
     void place(int x, int y, int width, int height) {

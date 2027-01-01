@@ -145,6 +145,7 @@ impl CharacterPins {
         cs.status_pins = self.status_pins;
         cs.status_history = self.status_history;
         cs.ads = self.ads;
+        cs.ad_campaigns = self.ad_campaigns;
         cs.hidden_users = self.hidden_users;
         cs.highlight_words = self.highlight_words;
         cs.highlight_users = self.highlight_users;

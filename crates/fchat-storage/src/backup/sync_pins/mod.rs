@@ -18,7 +18,7 @@ use super::sync_logs::{check, valid};
 use crate::drafts::SyncDraft;
 use crate::{
     safe_path_component, AdEntry, ChannelGroup, ConversationSettings, CustomTheme, EiconCategory,
-    SavedSearch, SavedVisualiserCharacter, SettingsStore,
+    SavedAdCampaign, SavedSearch, SavedVisualiserCharacter, SettingsStore,
 };
 use fchat_protocol::ChannelMode;
 use merge::*;
@@ -50,6 +50,8 @@ pub struct CharacterPins {
     pub status_history: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub ads: Vec<AdEntry>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub ad_campaigns: Vec<SavedAdCampaign>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden_users: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -105,6 +107,7 @@ impl CharacterPins {
                 &b.status_history,
             ),
             ads: merge_ads(&p.ads, &s.ads, &b.ads),
+            ad_campaigns: merge_ad_campaigns(&p.ad_campaigns, &s.ad_campaigns, &b.ad_campaigns),
             hidden_users: merge_ordered_ci(&p.hidden_users, &s.hidden_users, &b.hidden_users),
             highlight_words: merge_ordered_ci(
                 &p.highlight_words,
@@ -140,6 +143,7 @@ impl CharacterPins {
             && self.status_pins.is_empty()
             && self.status_history.is_empty()
             && self.ads.is_empty()
+            && self.ad_campaigns.is_empty()
             && self.hidden_users.is_empty()
             && self.highlight_words.is_empty()
             && self.highlight_users.is_empty()
@@ -176,6 +180,10 @@ pub struct PinsSnapshot {
     pub custom_dictionary: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub search_history: Vec<SavedSearch>,
+    /// True when the sender supports syncing saved ad campaign presets.
+    /// Legacy peers omit this field, allowing capable peers to preserve local presets.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub supports_ad_campaigns: bool,
     /// Keyed by safe character folder name (`<data_dir>/<character>/character_settings.json`).
     pub characters: BTreeMap<String, CharacterPins>,
 }
@@ -212,7 +220,9 @@ impl PinsSnapshot {
         let mut characters = BTreeMap::new();
         let entries = match fs::read_dir(store.data_dir()) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                return Ok(Self::from_general(general, characters));
+                let mut snap = Self::from_general(general, characters);
+                snap.supports_ad_campaigns = true;
+                return Ok(snap);
             }
             entries => entries?,
         };
@@ -242,7 +252,9 @@ impl PinsSnapshot {
                 characters.insert(character, pins);
             }
         }
-        Ok(Self::from_general(general, characters))
+        let mut snap = Self::from_general(general, characters);
+        snap.supports_ad_campaigns = true;
+        Ok(snap)
     }
 
     fn from_character(
@@ -266,6 +278,7 @@ impl PinsSnapshot {
             status_pins: cs.status_pins,
             status_history: cs.status_history,
             ads: cs.ads,
+            ad_campaigns: cs.ad_campaigns,
             hidden_users: cs.hidden_users,
             highlight_words: cs.highlight_words,
             highlight_users: cs.highlight_users,
@@ -296,6 +309,7 @@ impl PinsSnapshot {
             saved_visualiser_characters: general.saved_visualiser_characters,
             custom_dictionary: general.custom_dictionary,
             search_history: general.search_history,
+            supports_ad_campaigns: false,
             characters,
         }
     }
@@ -411,6 +425,7 @@ impl PinsSnapshot {
             saved_visualiser_characters,
             custom_dictionary,
             search_history,
+            supports_ad_campaigns: false,
             characters,
         }
     }

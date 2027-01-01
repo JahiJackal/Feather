@@ -155,6 +155,57 @@ impl Live {
             .show(ui, |ui| {
                 dirty |= toggle(ui, "Mute conversation", &mut cur.muted);
                 ui.colored_label(MUTED, "Mute silences alerts and unread indicators.");
+                if channel {
+                    let perm = super::super::feed_ads::room_mode(chat, &tools.key);
+                    ui.add_space(5.);
+                    ui.label(RichText::new("Viewing mode").font(bold(15.)).color(TEXT));
+                    match perm {
+                        fchat_protocol::ChannelMode::Both => {
+                            let current_view = chat
+                                .conversation(&tools.key)
+                                .map(|c| c.view_mode)
+                                .unwrap_or(fchat_protocol::ChannelMode::Both);
+                            let mut next_view = current_view;
+                            ui.columns(3, |cols| {
+                                for (col, (label, mode)) in cols.iter_mut().zip([
+                                    ("Both", fchat_protocol::ChannelMode::Both),
+                                    ("Chat", fchat_protocol::ChannelMode::Chat),
+                                    ("Ads", fchat_protocol::ChannelMode::Ads),
+                                ]) {
+                                    if widgets::tab(col, label, current_view == mode) {
+                                        next_view = mode;
+                                    }
+                                }
+                            });
+                            if next_view != current_view {
+                                if let Some(c) = chat.conversation_mut(&tools.key) {
+                                    c.view_mode = next_view;
+                                    match next_view {
+                                        fchat_protocol::ChannelMode::Chat => {
+                                            c.is_sending_ads = false;
+                                        }
+                                        fchat_protocol::ChannelMode::Ads => {
+                                            c.is_sending_ads = true;
+                                        }
+                                        fchat_protocol::ChannelMode::Both => {}
+                                    }
+                                }
+                                chat.char_settings
+                                    .channel_modes
+                                    .insert(tools.key.clone(), next_view);
+                                chat.save_char_settings();
+                                self.preserve_scroll = None;
+                                ui.ctx().request_repaint();
+                            }
+                        }
+                        fchat_protocol::ChannelMode::Chat => {
+                            ui.colored_label(MUTED, "This channel only allows chat messages.");
+                        }
+                        fchat_protocol::ChannelMode::Ads => {
+                            ui.colored_label(MUTED, "This channel only allows RP ads.");
+                        }
+                    }
+                }
                 dirty |= choice(ui, "Notifications", &mut cur.notify, "Always", "Never");
                 if channel {
                     dirty |= choice(

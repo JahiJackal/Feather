@@ -154,6 +154,7 @@ fn client_reports_online_connection_and_opens_notified_conversation() {
         owner: Some(alice_id),
         prompt: Prompt::Message {
             key: "bob".into(),
+            is_ad: false,
             draft: String::new(),
         },
         ..Field::login()

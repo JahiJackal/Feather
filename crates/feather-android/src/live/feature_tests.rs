@@ -133,6 +133,7 @@ fn chat_links_typing_indicators_and_copy_actions_work() {
     live.finish(
         Prompt::Message {
             key: "bob".into(),
+            is_ad: false,
             draft: String::new(),
         },
         "DHello",

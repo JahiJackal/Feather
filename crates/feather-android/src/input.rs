@@ -32,8 +32,17 @@ pub enum Prompt {
     PairCode(String),
     StatusMessage(String),
     Memo(String),
+    ChannelCommand {
+        key: String,
+        text: String,
+    },
+    AdSearch(String),
+    AdBody(String),
+    AdTags(String),
+    CampaignName(String),
     Message {
         key: String,
+        is_ad: bool,
         draft: String,
     },
 }
@@ -41,9 +50,16 @@ pub enum Prompt {
 impl Prompt {
     pub fn fields(&self) -> (&str, &str, &str) {
         match self {
-            Self::Demo(draft) | Self::Message { draft, .. } => {
-                ("message", "Write a message…", draft)
-            }
+            Self::Demo(draft) => ("message", "Write a message…", draft),
+            Self::Message { is_ad, draft, .. } => (
+                "message",
+                if *is_ad {
+                    "Write an RP ad…"
+                } else {
+                    "Write a message…"
+                },
+                draft,
+            ),
             Self::Login => ("login", "", ""),
             Self::Characters(query) => ("filter", "Filter characters", query),
             Self::Filter(query) => ("filter", "Search channels and rooms", query),
@@ -74,6 +90,11 @@ impl Prompt {
             Self::PairCode(code) => ("pair", "Six-digit code", code),
             Self::StatusMessage(text) => ("status", "Status message (BBCode supported)", text),
             Self::Memo(text) => ("memo", "Private note about this character", text),
+            Self::ChannelCommand { text, .. } => ("filter", "Run /command…", text),
+            Self::AdSearch(query) => ("filter", "Filter ads by body or tag", query),
+            Self::AdBody(text) => ("message", "Write RP ad BBCode…", text),
+            Self::AdTags(text) => ("filter", "Tags separated by commas", text),
+            Self::CampaignName(text) => ("filter", "Campaign name", text),
         }
     }
 
@@ -92,7 +113,17 @@ impl Prompt {
                 },
             ) => key == other && users == kind,
             (Self::Members { key, .. }, Self::Members { key: other, .. })
-            | (Self::Message { key, .. }, Self::Message { key: other, .. }) => key == other,
+            | (Self::ChannelCommand { key, .. }, Self::ChannelCommand { key: other, .. }) => {
+                key == other
+            }
+            (
+                Self::Message { key, is_ad, .. },
+                Self::Message {
+                    key: other,
+                    is_ad: other_ad,
+                    ..
+                },
+            ) => key == other && is_ad == other_ad,
             _ => std::mem::discriminant(self) == std::mem::discriminant(other),
         }
     }
@@ -164,12 +195,14 @@ mod tests {
     use super::*;
     #[test]
     fn only_destination_changes_replace_the_native_editor() {
-        let message = |key: &str, text: &str| Prompt::Message {
+        let message = |key: &str, is_ad: bool, text: &str| Prompt::Message {
             key: key.into(),
+            is_ad,
             draft: text.into(),
         };
-        assert!(message("a", "").same_target(&message("a", "edited")));
-        assert!(!message("a", "").same_target(&message("b", "")));
+        assert!(message("a", false, "").same_target(&message("a", false, "edited")));
+        assert!(!message("a", false, "").same_target(&message("a", true, "")));
+        assert!(!message("a", false, "").same_target(&message("b", false, "")));
         assert!(!Prompt::People("".into()).same_target(&Prompt::Filter("".into())));
         assert_eq!(
             Field {

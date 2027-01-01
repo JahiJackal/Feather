@@ -21,6 +21,7 @@ pub struct MergedPins {
     pub desired: PinsSnapshot,
     pub baseline: SyncBaseline,
     pub conflicts: usize,
+    pub campaigns_unsupported: bool,
 }
 
 fn stamp(text: &str) -> Option<[u8; 32]> {
@@ -85,13 +86,61 @@ impl SyncBaseline {
     }
 
     pub fn merge(&self, local: &PinsSnapshot, remote: &PinsSnapshot, client: bool) -> MergedPins {
+        let local_supports = local.supports_ad_campaigns
+            || local
+                .characters
+                .values()
+                .any(|c| !c.ad_campaigns.is_empty());
+        let remote_supports = remote.supports_ad_campaigns
+            || remote
+                .characters
+                .values()
+                .any(|c| !c.ad_campaigns.is_empty());
+        let campaigns_supported = local_supports && remote_supports;
+
         let (first, second) = if client {
             (local, remote)
         } else {
             (remote, local)
         };
-        let settings = PinsSnapshot::merge_settings(first, second, &self.settings);
+        let mut settings = PinsSnapshot::merge_settings(first, second, &self.settings);
         let mut desired = settings.clone();
+        if campaigns_supported {
+            settings.supports_ad_campaigns = true;
+            desired.supports_ad_campaigns = local.supports_ad_campaigns;
+        } else {
+            // Preserve local presets without recording them in the shared baseline,
+            // so a legacy peer's omission never deletes presets and a later upgrade
+            // merges them cleanly.
+            settings.supports_ad_campaigns = false;
+            for pins in settings.characters.values_mut() {
+                pins.ad_campaigns.clear();
+            }
+            settings.characters.retain(|_, pins| !pins.is_empty());
+
+            desired.supports_ad_campaigns = local.supports_ad_campaigns;
+            let mut local_campaigns: BTreeMap<String, Vec<crate::SavedAdCampaign>> = BTreeMap::new();
+            for (name, pins) in &local.characters {
+                if !pins.ad_campaigns.is_empty() {
+                    local_campaigns.insert(name.to_ascii_lowercase(), pins.ad_campaigns.clone());
+                }
+            }
+            for (name, pins) in &mut desired.characters {
+                pins.ad_campaigns = local_campaigns
+                    .remove(&name.to_ascii_lowercase())
+                    .unwrap_or_default();
+            }
+            for name in local.characters.keys() {
+                if let Some(remaining) = local_campaigns.remove(&name.to_ascii_lowercase()) {
+                    desired
+                        .characters
+                        .entry(name.clone())
+                        .or_insert_with(CharacterPins::default)
+                        .ad_campaigns = remaining;
+                }
+            }
+            desired.characters.retain(|_, pins| !pins.is_empty());
+        }
         let mut baseline = Self {
             settings,
             drafts: BTreeMap::new(),
@@ -149,6 +198,7 @@ impl SyncBaseline {
             desired,
             baseline,
             conflicts,
+            campaigns_unsupported: local_supports && !campaigns_supported,
         }
     }
 }

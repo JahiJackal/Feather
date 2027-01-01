@@ -4,7 +4,7 @@
 use super::ordered::*;
 use crate::{
     AdEntry, ChannelAdSettings, ChannelGroup, ConversationSettings, CustomTheme, EiconCategory,
-    SavedVisualiserCharacter,
+    SavedAdCampaign, SavedVisualiserCharacter,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -128,6 +128,53 @@ pub(super) fn merge_ads(
                 || p.content.clone(),
                 |a| merge_scalar(&p.content, &s.content, &a.content),
             ),
+        },
+    )
+}
+
+pub(super) fn merge_ad_campaigns(
+    primary: &[SavedAdCampaign],
+    secondary: &[SavedAdCampaign],
+    base: &[SavedAdCampaign],
+) -> Vec<SavedAdCampaign> {
+    merge_records(
+        primary,
+        secondary,
+        base,
+        |c| c.id.as_str(),
+        |p, s, b| SavedAdCampaign {
+            id: p.id.clone(),
+            name: b.map_or_else(
+                || p.name.clone(),
+                |c| merge_scalar(&p.name, &s.name, &c.name),
+            ),
+            use_specific_ads: b.map_or(p.use_specific_ads, |c| {
+                merge_scalar(
+                    &p.use_specific_ads,
+                    &s.use_specific_ads,
+                    &c.use_specific_ads,
+                )
+            }),
+            tags: merge_ordered_ci(&p.tags, &s.tags, b.map_or(&[], |c| c.tags.as_slice())),
+            ad_ids: merge_ordered_exact(
+                &p.ad_ids,
+                &s.ad_ids,
+                b.map_or(&[], |c| c.ad_ids.as_slice()),
+            ),
+            channels: merge_ordered_ci(
+                &p.channels,
+                &s.channels,
+                b.map_or(&[], |c| c.channels.as_slice()),
+            ),
+            random_order: b.map_or(p.random_order, |c| {
+                merge_scalar(&p.random_order, &s.random_order, &c.random_order)
+            }),
+            timeout_mins: b.map_or(p.timeout_mins, |c| {
+                merge_scalar(&p.timeout_mins, &s.timeout_mins, &c.timeout_mins)
+            }),
+            interval_mins: b.map_or(p.interval_mins, |c| {
+                merge_scalar(&p.interval_mins, &s.interval_mins, &c.interval_mins)
+            }),
         },
     )
 }

@@ -58,7 +58,15 @@ impl ChatSession {
                 .or_insert_with(|| Channel::new(channel.clone(), title.clone()));
             chan.name = title.clone();
             let conv_key = channel_conv_key(&channel);
-            if !self.channel_convs.iter().any(|c| c.key == conv_key) {
+            let membership_id = self.next_membership_id;
+            self.next_membership_id = self.next_membership_id.wrapping_add(1).max(1);
+            if let Some(existing) = self.channel_convs.iter_mut().find(|c| c.key == conv_key) {
+                existing.name = title.clone();
+                existing.membership_id = membership_id;
+                existing.confirmed_socket = self.socket;
+                existing.mode_confirmed_socket = None;
+                existing.authoritative_mode = None;
+            } else {
                 let saved_mode = self
                     .char_settings
                     .channel_modes
@@ -66,6 +74,8 @@ impl ChatSession {
                     .copied()
                     .unwrap_or(ChannelMode::Both);
                 let mut conv = Conversation::channel(channel.clone(), title.clone(), saved_mode);
+                conv.membership_id = membership_id;
+                conv.confirmed_socket = self.socket;
                 self.drafts.restore(&mut conv);
                 self.restore_backlog(&mut conv);
                 self.channel_convs.push(conv);
@@ -126,8 +136,10 @@ impl ChatSession {
         let conv_key = channel_conv_key(&channel);
         if character.eq_ignore_ascii_case(&self.own_character) {
             self.channels.remove(&chan_lower);
+            self.pending_sends.retain(|p| p.conv_key != conv_key);
             self.flush_drafts();
             self.channel_convs.retain(|c| c.key != conv_key);
+            self.prune_finished_campaigns();
             if self.selected_key == conv_key {
                 self.selected_key = CONSOLE_KEY.to_string();
             }
@@ -175,11 +187,25 @@ impl ChatSession {
             }
         }
         let conv_key = channel_conv_key(&channel);
+        let mut stopped_runner = false;
         if let Some(conv) = self.channel_convs.iter_mut().find(|c| c.key == conv_key) {
+            conv.authoritative_mode = Some(mode);
+            conv.mode_confirmed_socket = self.socket;
             if mode != ChannelMode::Both {
                 conv.view_mode = mode;
                 conv.is_sending_ads = mode == ChannelMode::Ads;
             }
+            if mode == ChannelMode::Chat && conv.ad_runner.active {
+                conv.ad_runner.stop();
+                conv.info_text = Some("Auto-posting stopped: room only allows chat.".into());
+                stopped_runner = true;
+            }
+        }
+        if stopped_runner {
+            self.prune_finished_campaigns();
+        }
+        if mode == ChannelMode::Chat {
+            self.cancel_queued_channel_ads(&conv_key, "Channel switched to chat only.");
         }
     }
 
@@ -222,12 +248,48 @@ impl ChatSession {
             format!("Channel mode changed to {}.", mode.as_str()),
             false,
         );
+        let mut stopped_runner = false;
         if let Some(conv) = self.channel_convs.iter_mut().find(|c| c.key == conv_key) {
+            conv.authoritative_mode = Some(mode);
+            conv.mode_confirmed_socket = self.socket;
             if mode != ChannelMode::Both {
                 conv.view_mode = mode;
                 conv.is_sending_ads = mode == ChannelMode::Ads;
             }
+            if mode == ChannelMode::Chat && conv.ad_runner.active {
+                conv.ad_runner.stop();
+                conv.info_text = Some("Auto-posting stopped: room switched to chat only.".into());
+                stopped_runner = true;
+            }
             conv.push_message(ev);
+        }
+        if stopped_runner {
+            self.prune_finished_campaigns();
+        }
+        if mode == ChannelMode::Chat {
+            self.cancel_queued_channel_ads(&conv_key, "Channel switched to chat only.");
+        }
+    }
+
+    pub(super) fn cancel_queued_channel_ads(&mut self, conv_key: &str, reason: &str) {
+        let mut remaining = std::collections::VecDeque::with_capacity(self.pending_sends.len());
+        let mut cancelled = Vec::new();
+        while let Some(pending) = self.pending_sends.pop_front() {
+            if pending.conv_key == conv_key && pending.is_ad {
+                cancelled.push(pending);
+            } else {
+                remaining.push_back(pending);
+            }
+        }
+        self.pending_sends = remaining;
+        if !cancelled.is_empty() {
+            if let Some(conv) = self.conversation_mut(conv_key) {
+                conv.error_text = Some(reason.to_string());
+            }
+            for pending in cancelled {
+                self.recover_pending(pending);
+            }
+            self.flush_drafts();
         }
     }
 

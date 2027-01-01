@@ -1,11 +1,11 @@
-use super::{ChatSession, ConnectionStatus, PendingSend, POST_THROTTLE_MS};
+use super::{AdPostOutcome, ChatSession, ConnectionStatus, PendingSend, POST_THROTTLE_MS};
 use crate::commands::{
     indented_command_name, is_action_text, is_slash_command, is_warn_text, parse_slash_command,
     CommandContext, ParsedCommandAction,
 };
 use crate::conversation::{ChatMessage, ConversationKind};
 use fchat_bbcode::format_eicon_message;
-use fchat_protocol::{ClientCommand, Status, TypingStatus};
+use fchat_protocol::{ChannelMode, ClientCommand, Status, TypingStatus};
 use fchat_storage::{GeneralSettings, LogMessageType};
 use std::time::{Duration, Instant};
 
@@ -38,8 +38,211 @@ impl ChatSession {
 
     /// Send the current input text from the specified conversation (handles slash commands, `/me`, `/warn`, ads, throttling).
     pub fn send_input(&mut self, conv_key: &str, general: &GeneralSettings) {
+        let is_channel_ad = self
+            .conversation(conv_key)
+            .is_some_and(|c| c.kind == ConversationKind::Channel && c.is_sending_ads);
+        if is_channel_ad {
+            let _ = self.post_ad(conv_key, general);
+            return;
+        }
         self.submit_input(conv_key, general);
         self.flush_drafts();
+    }
+
+    /// Dedicated submission path for manual RP ads. Never interprets ad text as a
+    /// slash command; rejects leading slashes with the draft intact.
+    pub fn post_ad(&mut self, conv_key: &str, general: &GeneralSettings) -> AdPostOutcome {
+        let (raw_text, membership_id, active_runner, cooldown_rem) = {
+            let Some(conv) = self.conversation(conv_key) else {
+                return AdPostOutcome::Blocked("Channel is closed.".into());
+            };
+            if conv.kind != ConversationKind::Channel {
+                return AdPostOutcome::Blocked("RP ads can only be posted in channels.".into());
+            }
+            (
+                conv.entered_ad.clone(),
+                conv.membership_id,
+                conv.ad_runner.active,
+                conv.ad_runner.remaining_manual_cooldown_secs(),
+            )
+        };
+
+        if let Some(conv) = self.conversation_mut(conv_key) {
+            conv.indented_warning_text = None;
+            conv.error_text = None;
+            conv.info_text = None;
+        }
+
+        let formatted = match self.validate_ad_body(&raw_text) {
+            Ok(f) => f,
+            Err(err) => {
+                if let Some(conv) = self.conversation_mut(conv_key) {
+                    conv.error_text = Some(err.clone());
+                }
+                return AdPostOutcome::Blocked(err);
+            }
+        };
+
+        let cid = match self.channel_allows_ads_now(conv_key) {
+            Ok(cid) => cid,
+            Err(err) => {
+                if let Some(conv) = self.conversation_mut(conv_key) {
+                    conv.error_text = Some(err.clone());
+                }
+                return AdPostOutcome::Blocked(err);
+            }
+        };
+
+        if active_runner {
+            let err = "Stop auto-posting ads before manually posting an ad.".to_string();
+            if let Some(conv) = self.conversation_mut(conv_key) {
+                conv.error_text = Some(err.clone());
+            }
+            return AdPostOutcome::Blocked(err);
+        }
+        if cooldown_rem > 0 {
+            let err = format!(
+                "Please wait {cooldown_rem}s before posting another ad in this channel."
+            );
+            if let Some(conv) = self.conversation_mut(conv_key) {
+                conv.error_text = Some(err.clone());
+            }
+            return AdPostOutcome::Blocked(err);
+        }
+
+        let should_queue = !self.pending_sends.is_empty()
+            || self
+                .last_post_at
+                .map(|last| last.elapsed() < Duration::from_millis(POST_THROTTLE_MS))
+                .unwrap_or(false);
+        if should_queue {
+            self.pending_sends.push_back(PendingSend {
+                conv_key: conv_key.to_string(),
+                kind: ConversationKind::Channel,
+                channel_id: Some(cid),
+                partner: None,
+                raw_text,
+                formatted,
+                is_ad: true,
+                socket: self.socket,
+                membership_id,
+            });
+            if let Some(conv) = self.conversation_mut(conv_key) {
+                conv.entered_ad.clear();
+                conv.info_text = Some("Ad queued for delivery.".into());
+            }
+            self.flush_drafts();
+            return AdPostOutcome::Queued;
+        }
+
+        if self.send_formatted_message(
+            conv_key,
+            ConversationKind::Channel,
+            Some(&cid),
+            None,
+            &raw_text,
+            &formatted,
+            true,
+            general,
+        ) {
+            if let Some(conv) = self.conversation_mut(conv_key) {
+                conv.entered_ad.clear();
+            }
+            self.flush_drafts();
+            AdPostOutcome::Sent
+        } else {
+            let err = self
+                .conversation(conv_key)
+                .and_then(|c| c.error_text.clone())
+                .unwrap_or_else(|| "Could not send ad.".into());
+            AdPostOutcome::Uncertain(err)
+        }
+    }
+
+    /// Explicit slash-command execution path (usable even in ads-only rooms without posting an ad).
+    pub fn run_channel_command(
+        &mut self,
+        conv_key: &str,
+        raw_cmd: &str,
+        _general: &GeneralSettings,
+    ) -> Result<(), String> {
+        let trimmed = raw_cmd.trim();
+        if !is_slash_command(trimmed) {
+            return Err("Commands must start with '/'.".into());
+        }
+        let (kind, channel_id, partner) = {
+            let Some(conv) = self.conversation(conv_key) else {
+                return Err("Conversation is closed.".into());
+            };
+            (conv.kind, conv.channel_id.clone(), conv.partner.clone())
+        };
+        let ctx = match kind {
+            ConversationKind::Console => CommandContext::Console,
+            ConversationKind::Channel => CommandContext::Channel,
+            ConversationKind::Private => CommandContext::Private,
+        };
+        let action =
+            parse_slash_command(trimmed, ctx, channel_id.as_deref(), partner.as_deref());
+        match action {
+            ParsedCommandAction::SendProtocol(cmd) => {
+                if !self.send_from_composer(conv_key, cmd) {
+                    return Err("Not connected to F-Chat.".into());
+                }
+                Ok(())
+            }
+            ParsedCommandAction::OpenPrivate(target) => {
+                let key = self.ensure_private_conversation(&target);
+                self.select_conversation(&key);
+                Ok(())
+            }
+            ParsedCommandAction::CloseCurrent => {
+                self.close_conversation(conv_key);
+                Ok(())
+            }
+            ParsedCommandAction::ClearCurrent => {
+                if let Some(conv) = self.conversation_mut(conv_key) {
+                    conv.clear();
+                }
+                Ok(())
+            }
+            ParsedCommandAction::ShowIgnoreList => {
+                let text = if self.ignore_list.is_empty() {
+                    "Your ignore list is empty.".to_string()
+                } else {
+                    format!("Ignored characters: {}", self.ignore_list.join(", "))
+                };
+                if let Some(conv) = self.conversation_mut(conv_key) {
+                    conv.info_text = Some(text);
+                }
+                Ok(())
+            }
+            ParsedCommandAction::ShowChannelCode => {
+                if let Some(cid) = channel_id {
+                    let title = self
+                        .conversation(conv_key)
+                        .map(|c| c.name.clone())
+                        .unwrap_or_else(|| cid.clone());
+                    let code = format!("[session={title}]{cid}[/session]");
+                    self.pending_clipboard = Some(code.clone());
+                    if let Some(conv) = self.conversation_mut(conv_key) {
+                        conv.info_text = Some(format!("Copied channel code: {code}"));
+                    }
+                }
+                Ok(())
+            }
+            ParsedCommandAction::Info(msg) => {
+                if let Some(conv) = self.conversation_mut(conv_key) {
+                    conv.info_text = Some(msg);
+                }
+                Ok(())
+            }
+            ParsedCommandAction::Error(err) => {
+                if let Some(conv) = self.conversation_mut(conv_key) {
+                    conv.error_text = Some(err.clone());
+                }
+                Err(err)
+            }
+        }
     }
 
     fn submit_input(&mut self, conv_key: &str, general: &GeneralSettings) {
@@ -198,6 +401,10 @@ impl ChatSession {
                 .map(|last| last.elapsed() < Duration::from_millis(POST_THROTTLE_MS))
                 .unwrap_or(false);
         if should_queue {
+            let membership_id = self
+                .conversation(conv_key)
+                .map(|c| c.membership_id)
+                .unwrap_or(0);
             self.pending_sends.push_back(PendingSend {
                 conv_key: conv_key.to_string(),
                 kind,
@@ -206,6 +413,8 @@ impl ChatSession {
                 raw_text,
                 formatted,
                 is_ad: is_sending_ads,
+                socket: self.socket,
+                membership_id,
             });
             if let Some(conv) = self.conversation_mut(conv_key) {
                 conv.entered_text_mut().clear();
@@ -313,6 +522,18 @@ impl ChatSession {
             ConversationKind::Channel => {
                 let Some(cid) = channel_id else { return false };
                 if is_ad {
+                    if let Err(err) = self.channel_allows_ads_now(conv_key) {
+                        if let Some(conv) = self.conversation_mut(conv_key) {
+                            conv.error_text = Some(err);
+                        }
+                        return false;
+                    }
+                    if let Err(err) = self.validate_ad_body(raw_text) {
+                        if let Some(conv) = self.conversation_mut(conv_key) {
+                            conv.error_text = Some(err);
+                        }
+                        return false;
+                    }
                     // Enforce manual ad cooldown & block while auto-ads active
                     let (active, rem) = self
                         .conversation(conv_key)
@@ -374,6 +595,15 @@ impl ChatSession {
                         general,
                     );
                 } else {
+                    if let Some(conv) = self.conversation(conv_key) {
+                        if conv.authoritative_mode == Some(ChannelMode::Ads) {
+                            if let Some(conv) = self.conversation_mut(conv_key) {
+                                conv.error_text =
+                                    Some("This channel only allows RP ads.".into());
+                            }
+                            return false;
+                        }
+                    }
                     if !self.send_from_composer(
                         conv_key,
                         ClientCommand::Msg {
@@ -430,6 +660,22 @@ impl ChatSession {
             return false;
         }
         let pending = self.pending_sends.pop_front().unwrap();
+        let stale = pending.is_ad
+            && (pending.socket != self.socket
+                || self.conversation(&pending.conv_key).is_none_or(|c| {
+                    c.membership_id != pending.membership_id || c.confirmed_socket != self.socket
+                }));
+        if stale {
+            if let Some(conv) = self.conversation_mut(&pending.conv_key) {
+                conv.error_text = Some(
+                    "Queued message was cancelled because the room membership or connection changed."
+                        .into(),
+                );
+            }
+            self.recover_pending(pending);
+            self.flush_drafts();
+            return true;
+        }
         // The input may already hold the next draft. Only the original submit clears it.
         if !self.send_formatted_message(
             &pending.conv_key,

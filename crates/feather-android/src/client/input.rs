@@ -71,12 +71,16 @@ impl Client {
             return;
         };
         match &field.prompt {
-            Prompt::Message { .. } | Prompt::StatusMessage(_) => {
+            Prompt::Message { .. }
+            | Prompt::StatusMessage(_)
+            | Prompt::AdBody(_)
+            | Prompt::AdTags(_)
+            | Prompt::CampaignName(_) => {
                 if let Some(text) = result.strip_prefix(['S', 'D']) {
                     live.finish(field.prompt.clone(), &format!("D{text}"));
                 }
             }
-            Prompt::Search(..) | Prompt::People(_) | Prompt::Filter(_) => {
+            Prompt::Search(..) | Prompt::People(_) | Prompt::Filter(_) | Prompt::AdSearch(_) => {
                 live.finish(field.prompt.clone(), result)
             }
             _ => {}
@@ -84,9 +88,9 @@ impl Client {
     }
 
     pub fn image(&mut self, field: &Field, bytes: Vec<u8>, ctx: &Context) {
-        if let Prompt::Message { key, .. } = &field.prompt {
+        if let Prompt::Message { key, is_ad, .. } = &field.prompt {
             if let Some(live) = self.input_session(field) {
-                live.review_image(ctx, key, bytes);
+                live.review_image(ctx, key, *is_ad, bytes);
             }
         }
     }

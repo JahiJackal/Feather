@@ -13,6 +13,11 @@ impl Live {
             return true;
         } else if self.screen == Screen::Profile && self.profile.dismiss_overlay() {
             return true;
+        } else if self.screen == Screen::Ads && self.ads.back() {
+            return true;
+        } else if self.screen == Screen::Feed && self.channel_cmd_open {
+            self.channel_cmd_open = false;
+            return true;
         } else if self.screen == Screen::Feed && self.tools.back(ctx) {
             return true;
         } else if self.screen == Screen::Search && self.search.back() {

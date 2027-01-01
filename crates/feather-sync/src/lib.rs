@@ -374,6 +374,7 @@ fn finish(shared: &Shared, ctx: &egui::Context, id: Uuid, result: io::Result<Sum
             checked,
             pins_updated,
             draft_conflicts,
+            campaigns_unsupported,
         }) => {
             let mode = if full { "Full check" } else { "Incremental" };
             let pins_note = if pins_updated { " · data updated" } else { "" };
@@ -383,8 +384,13 @@ fn finish(shared: &Shared, ctx: &egui::Context, id: Uuid, result: io::Result<Sum
                 let noun = if draft_conflicts == 1 { "draft" } else { "drafts" };
                 format!(" · {draft_conflicts} conflicting {noun} kept separately. Clear one copy to use the other.")
             };
+            let campaign_note = if campaigns_unsupported {
+                " · Peer does not support syncing ad campaigns; local presets were kept."
+            } else {
+                ""
+            };
             format!(
-                "Synced {} · {mode} · {checked} checked · {sent} sent, {received} received{pins_note}{conflict_note}",
+                "Synced {} · {mode} · {checked} checked · {sent} sent, {received} received{pins_note}{conflict_note}{campaign_note}",
                 chrono::Local::now().format("%H:%M")
             )
         }

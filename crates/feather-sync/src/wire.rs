@@ -21,6 +21,7 @@ pub(super) struct Summary {
     pub checked: usize,
     pub pins_updated: bool,
     pub draft_conflicts: usize,
+    pub campaigns_unsupported: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -181,7 +182,7 @@ impl Channel {
         settings: &SettingsStore,
         plan: &mut Plan,
         publish: impl FnOnce(SyncUpdate),
-    ) -> io::Result<(bool, usize)> {
+    ) -> io::Result<(bool, usize, bool)> {
         let enabled = settings.try_load_general()?.save_drafts;
         self.put(&enabled)?;
         let peer_enabled: bool = self.get()?;
@@ -227,7 +228,7 @@ impl Channel {
             });
         }
         plan.pins = Some(merged.baseline);
-        Ok((changed, merged.conflicts))
+        Ok((changed, merged.conflicts, merged.campaigns_unsupported))
     }
 
     // Send only an appended suffix if the receiver's history is a prefix.
@@ -398,7 +399,7 @@ impl Channel {
             ));
         }
         report(Update::Pins)?;
-        let (pins_updated, draft_conflicts) =
+        let (pins_updated, draft_conflicts, campaigns_unsupported) =
             self.sync_pins(client, settings, &mut plan, publish)?;
         report(Update::Confirm)?;
         // Do not advance the baseline if the peer failed to apply its changes.
@@ -413,6 +414,7 @@ impl Channel {
             checked,
             pins_updated,
             draft_conflicts,
+            campaigns_unsupported,
         })
     }
 }
