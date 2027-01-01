@@ -22,6 +22,8 @@ The optional `eicon_usage` list in `character_settings.json` stores name and cou
 
 The optional `eicon_categories` array in `general_settings.json` defaults to empty. Each [picker category](../features/eicons.md#pin-to-categories) stores a name, an ordered `eicons` list and an ordered `mosaics` list of saved BBCode strings. Category mosaic membership and order are independent of `eicon_mosaics`.
 
+The shared `default_member_sort` in `general_settings.json` accepts `Normal` (default), `Status` or `Gender`. The optional `channel_member_sorts` map in `character_settings.json` uses channel conversation keys and the same values. Missing entries follow the shared default.
+
 The optional `top_tab_display` field in `general_settings.json` accepts `PictureAndName` (default), `PictureOnly` or `TextOnly`. Older files without the field keep the picture-and-name tabs.
 
 [Uploader settings](../features/settings.md#uploader) live in `general_settings.json` under `image_uploader`. The [settings model](../../crates/fchat-storage/src/settings/uploader.rs) stores the image host in `active_provider`. A missing or null `video_provider` follows that host. `video_support` holds per-host overrides, and `prefer_webp`, `webp_quality`, `webp_only_if_smaller` and `webp_disabled_hosts` control still-image WebP conversion. Litterbox and Zipline use hours, ImgBB and TmpFiles use seconds, and Nextcloud uses days. API keys, passwords and custom uploader configurations are included in native general-settings backups. The [upload history](../features/chat.md#upload-an-image-or-video) stays in memory. Treat those files as sensitive.

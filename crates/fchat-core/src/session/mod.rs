@@ -6,6 +6,7 @@ mod history;
 mod incoming;
 mod logging;
 mod outgoing;
+mod visualiser;
 mod sync;
 mod tick;
 mod ws;
@@ -122,6 +123,8 @@ pub struct ChatSession {
 
     pub(super) next_msg_id: u64,
     pub(super) last_post_at: Option<Instant>,
+    visualiser_cooldowns: HashMap<String, Instant>,
+    closed_visualisers: HashMap<String, crate::shared_visualiser::ClosedComparison>,
     pub(super) pending_sends: VecDeque<PendingSend>,
     pub(super) join_queue: VecDeque<String>,
     pub(super) pending_join: Option<String>,
@@ -190,6 +193,8 @@ impl ChatSession {
             pre_idle_status: None,
             next_msg_id: 1,
             last_post_at: None,
+            visualiser_cooldowns: HashMap::new(),
+            closed_visualisers: HashMap::new(),
             pending_sends: VecDeque::new(),
             join_queue: VecDeque::new(),
             pending_join: None,
@@ -271,6 +276,7 @@ impl ChatSession {
     }
 
     pub fn disconnect(&mut self) {
+        self.pause_visualisers();
         while let Some(pending) = self.pending_sends.pop_back() {
             self.recover_pending(pending);
         }

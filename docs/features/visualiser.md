@@ -1,13 +1,21 @@
 # Visualiser comparisons, zoom and sharing
 
-[Developer index](../INDEX.md) · [BBCode fallback rule](../compatibility/horizon.md#bbcode-fallback-rule) · [Profile inputs](profiles.md) · [Media](media.md)
+[Developer index](../INDEX.md) · [BBCode fallback rule](../compatibility/horizon.md#bbcode-fallback-rule) · [Profile inputs](profiles.md) · [Media](media.md) · [Shared Visualization in DMs](shared-visualiser.md)
 
 ## Follow a comparison
 
 1. [VisualizeState](../../crates/feather-ui/src/visualiser/state.rs) holds the current comparison. [Stage modes](../../crates/feather-ui/src/visualiser/stage.rs) select length, weight or volume. A character's [view](../../crates/feather-ui/src/visualiser/view_kind.rs) determines the depicted subject and orientation. A stage layout determines how figures are arranged.
-2. [Measurements](../../crates/feather-ui/src/visualiser/measurements.rs) convert displayed units to centimeters. The protocol's `fpm/length.rs` defines the range from 0.01 mm to 150,000 km. [View calculations](../../crates/feather-ui/src/visualiser/views.rs) handle resized dimensions and weight. Figure scale changes measurements. Camera zoom changes the viewport.
+2. [Measurements](../../crates/feather-ui/src/visualiser/measurements.rs) convert displayed units to centimeters. The [length parser](../../crates/fchat-protocol/src/fpm/length.rs) defines the range from 0.01 mm to 93 billion light-years. [View calculations](../../crates/feather-ui/src/visualiser/views.rs) handle resized dimensions and weight. Figure scale changes measurements. Camera zoom changes the viewport.
 3. [Comparison](../../crates/feather-ui/src/visualiser/comparison.rs) resolves figures for the dialog and inline previews. Inspect the resolved size, URL and model tones before editing the renderer. Dialog resolution can use local settings and saved characters. Inline resolution uses the shared data and default settings.
 4. When adding [reference objects](../../crates/feather-ui/src/visualiser/references.rs), preserve existing IDs. Snapshots store those IDs, so changing one can reinterpret old messages. [Smart defaults](../../crates/feather-ui/src/visualiser/defaults.rs) select a single built-in reference object per length or weight bracket (and for phallic/foot views). Hovering any removable figure on the dialog stage shows a highlight and one-click remove badge via [hover.rs](../../crates/feather-ui/src/visualiser/hover.rs).
+
+## Astronomical sizes
+
+Open **Macro** for the Sun, planetary orbits, the Oort Cloud, nebulae, the Milky Way, galaxy groups and the observable universe. The [measurement notes](../../crates/feather-ui/assets/silhouettes/MEASUREMENTS.md#beyond-jupiter) explain which span each silhouette represents.
+
+Select **AU** for astronomical units or **ly** for light-years. **kly**, **Mly** and **Gly** represent thousands, millions and billions of light-years. The same units work in chat measurements, visualiser links, profile size presets and shared comparisons. A ruler uses one unit across its astronomical ticks. Figures smaller than two pixels still occupy two pixels so they remain selectable.
+
+To check the upper limit, open a comparison from `93 Gly`. The observable universe should appear at the same height. Share the comparison and reopen it to check the height and reference. Older Feather versions may clamp large values or omit unfamiliar references.
 
 ## Scale across views
 

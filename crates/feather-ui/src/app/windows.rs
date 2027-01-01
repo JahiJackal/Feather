@@ -75,6 +75,7 @@ impl FeatherApp {
                     &mut tab.ui,
                     self.rt.handle(),
                     &mut self.modals,
+                    self.mappings.as_ref(),
                     &self.profiles,
                     &self.memos,
                     &mut self.feed_cache,

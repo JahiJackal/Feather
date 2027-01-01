@@ -75,6 +75,9 @@ fn visualiser_links_keep_micro_and_macro_sizes() {
         377600.0,
         14_298_400_000.0,
         15_000_000_000.0,
+        2. * fchat_protocol::AU_CM,
+        100_000. * fchat_protocol::LIGHT_YEAR_CM,
+        fchat_protocol::MAX_LENGTH_CM,
     ] {
         let tag = crate::visualize_presets::format_visualiser_bbcode("https://example.org/img", cm)
             .unwrap();
@@ -85,11 +88,13 @@ fn visualiser_links_keep_micro_and_macro_sizes() {
             .strip_suffix("[/url]")
             .unwrap();
         let (_, parsed, tooltip) = parse_visualiser_link_label(label).unwrap();
-        assert!((parsed - cm).abs() < 1e-8, "{tag}");
+        assert!((parsed / cm - 1.).abs() < 1e-12, "{tag}");
         assert!(!tooltip.starts_with("0\""));
     }
-    let sizes = find_measurements(".01 mm, 2 kilometres, 150001km");
-    assert_eq!(sizes.len(), 2);
+    let sizes = find_measurements(".01 mm, 2 kilometres, 150001km, 93 Gly, 94 Gly");
+    assert_eq!(sizes.len(), 4);
     assert_eq!(sizes[0].length_cm, Some(0.001));
     assert_eq!(sizes[1].length_cm, Some(200_000.0));
+    assert_eq!(sizes[2].length_cm, Some(15_000_100_000.));
+    assert_eq!(sizes[3].length_cm, Some(fchat_protocol::MAX_LENGTH_CM));
 }

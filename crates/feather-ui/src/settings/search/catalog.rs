@@ -195,6 +195,13 @@ const SETTINGS: &[SettingEntry] = &[
         keywords: &["gender", "symbol", "symbols", "marker", "markers", "names"],
     },
     SettingEntry {
+        id: "default_member_sort",
+        tab: SettingsTab::Appearance,
+        title: "Default channel member sort",
+        description: "Sort channel member lists by Normal, Status or Gender unless a channel has a saved sort.",
+        keywords: &["sorting", "members", "list", "order", "status", "gender"],
+    },
+    SettingEntry {
         id: "compact_friends_list",
         tab: SettingsTab::Appearance,
         title: "Compact friends & member list",

@@ -129,6 +129,10 @@ mod tests {
             (800.0, "two_story_house"),
             (10_000.0, "statue_of_liberty"),
             (1_000_000.0, "everest"),
+            (15_000_000_000., "jupiter"),
+            (139_140_000_000., "sun"),
+            (100_000. * fchat_protocol::LIGHT_YEAR_CM, "milky_way"),
+            (fchat_protocol::MAX_LENGTH_CM, "observable_universe"),
         ];
         for (cm, expected) in cases {
             let mut vis = VisualizeState::default();

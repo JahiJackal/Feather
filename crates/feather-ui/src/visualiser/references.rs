@@ -177,6 +177,51 @@ mod tests {
     use super::*;
 
     #[test]
+    fn cosmic_references_extend_jupiter_to_the_length_limit() {
+        let large: Vec<_> = REF_OBJECTS
+            .iter()
+            .filter(|r| (35..=46).contains(&r.id))
+            .collect();
+        assert_eq!(large[0].kind, "jupiter");
+        assert!(large
+            .windows(2)
+            .all(|pair| pair[0].height_cm < pair[1].height_cm));
+        let last = large.last().unwrap();
+        assert_eq!(last.kind, "observable_universe");
+        assert_eq!(last.height_cm, fchat_protocol::MAX_LENGTH_CM);
+    }
+
+    #[test]
+    fn universe_comparison_renders_at_the_same_height_as_its_reference() {
+        use crate::visualiser::{comparison::Comparison, VisualizeState};
+        let mut vis = VisualizeState::default();
+        let cm = fchat_protocol::parse_fpm_length_cm("93 Gly").unwrap();
+        vis.open_for("93 Gly".into(), cm, None, None, None, None);
+        vis.ui_options.show_cards = false;
+        let scene = Comparison::for_inline(&vis);
+        let ctx = egui::Context::default();
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let mut images = crate::media::ImageCache::new(
+            reqwest::Client::new(),
+            runtime.handle().clone(),
+            dir.path().into(),
+        );
+        let _ = ctx.run(Default::default(), |ctx| {
+            let stage = scene.prepare(ctx, &mut images, None, None);
+            let bounds = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800., 500.));
+            let rects = stage.paint(&ctx.debug_painter(), bounds, None, None);
+            assert_eq!(rects.len(), 2);
+            assert!(rects
+                .iter()
+                .all(|r| bounds.contains_rect(*r) && r.height() > 250.));
+            assert!((rects[0].height() - rects[1].height()).abs() < 0.01);
+        });
+    }
+
+    #[test]
     fn micro_and_macro_references_have_visible_artwork_at_the_declared_size() {
         for spec in REF_OBJECTS
             .iter()

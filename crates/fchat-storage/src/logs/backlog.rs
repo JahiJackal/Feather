@@ -71,3 +71,15 @@ impl LogStore {
         Ok(BacklogPage { records, before })
     }
 }
+
+impl LogRecord {
+    pub fn hide_visualiser_metadata(&mut self) {
+        if self.msg_type == super::LogMessageType::Action {
+            if let Some((visible, _)) =
+                fchat_protocol::shared_visualiser::Packet::extract_action(&self.text)
+            {
+                self.text.truncate(visible.len());
+            }
+        }
+    }
+}

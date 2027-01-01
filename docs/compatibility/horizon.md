@@ -12,6 +12,7 @@ Prefer the existing `[i=…]…[/i]` convention. Put versioned extension data in
 | --- | --- | --- |
 | [Profile metadata](../features/profile-metadata.md) | `[i=fpm1://namecolor=cyan][/i]` | No visible text or extra space |
 | [Visualiser comparison](../features/visualiser.md) | `[i=fvis1://<payload>]Comparison: A (1 m)[/i]` | *Comparison: A (1 m)* |
+| [Shared DM action](../features/shared-visualiser.md) | `/me quadrupled in size.[i=fcv1://<payload>][/i]` | An ordinary action with no extra text |
 | [Shaky text](../features/bbcode.md#shaky-text) | `[i=shaky]Hello 世界[/i]` | *Hello 世界* |
 
 The visualiser placeholder represents encoded data. Use italic tag parameters for special formatting. Avoid standalone custom tags, visible payloads and instructions to install Feather. If a destination strips or exposes the parameter, send the readable fallback alone or omit metadata there.

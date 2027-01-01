@@ -2,7 +2,7 @@ use crate::fonts::font_label_for_path;
 use crate::modals::{ModalAction, ModalStates};
 use crate::theme::ThemePalette;
 use egui::{RichText, ScrollArea, Vec2};
-use fchat_storage::{ColorblindMode, EmojiStyle, GeneralSettings, TopTabDisplay, UiDensity};
+use fchat_storage::{ColorblindMode, EmojiStyle, GeneralSettings, MemberSortMode, TopTabDisplay, UiDensity};
 
 pub(super) fn render(
     ui: &mut egui::Ui,
@@ -188,6 +188,21 @@ pub(super) fn render(
     ui.checkbox(
         &mut general.show_gender_markers,
         "Show gender symbols next to names",
+    );
+    ui.horizontal(|ui| {
+        ui.label("Default channel member sort");
+        egui::ComboBox::from_id_salt("default_member_sort")
+            .selected_text(general.default_member_sort.label())
+            .show_ui(ui, |ui| {
+                for mode in MemberSortMode::ALL {
+                    ui.selectable_value(&mut general.default_member_sort, mode, mode.label());
+                }
+            });
+    });
+    ui.label(
+        RichText::new("Applies to channels without a saved sort. Reset in Sort & Filter to use this default again.")
+            .small()
+            .color(palette.text_muted),
     );
     if compact {
         let mut included = true;

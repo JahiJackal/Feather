@@ -42,6 +42,7 @@ For a bug, check nearby tests for the expected behavior before following calls i
 | Edit profile metadata, gallery fields or generated tags | [Profile metadata](features/profile-metadata.md) |
 | Diagnose missing images, video quality or FFmpeg | [Media](features/media.md) |
 | Change measurements, zoom, model views or shared comparisons | [Visualiser](features/visualiser.md) |
+| Trace automatic size updates in a DM | [Shared Visualization](features/shared-visualiser.md) |
 | Add a preference or trace a missing edit | [Settings](features/settings.md) |
 | Change palette fields or theme JSON | [Themes](features/themes.md) |
 | Migrate Horizon data, restore a ZIP or schedule backups | [Manage Data](features/backups.md) |

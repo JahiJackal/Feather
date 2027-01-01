@@ -16,7 +16,10 @@ pub fn format_visualiser_bbcode(url: &str, height_cm: f64) -> Option<String> {
     if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
         return None;
     }
-    let clean_size = if height_cm < 10.0 || height_cm >= 100_000.0 {
+    let clean_size = if let Some((scale, unit)) = fchat_protocol::astronomical_unit(height_cm) {
+        // The visible link is also the payload. Keep more precision than a ruler label.
+        format!("{}{unit}", height_cm / scale)
+    } else if height_cm < 10.0 || height_cm >= 100_000.0 {
         crate::visualiser::stage::format_short_metric(height_cm).replace(' ', "")
     } else if height_cm >= 100.0 {
         let m = (height_cm / 100.0).floor() as u64;

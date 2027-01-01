@@ -95,13 +95,16 @@ pub struct StageLayout {
 pub use super::measurements::*;
 /// Pick a clean human-friendly ruler step in cm so the axis has ~5–9 tick lines.
 pub(super) fn nice_grid_step_cm(max_cm: f64) -> f64 {
-    let target = max_cm.max(MIN_CM) / 6.5;
+    // Round in the displayed unit so cosmic ticks land on whole AU or light-years.
+    let scale = fchat_protocol::astronomical_unit(max_cm).map_or(1., |(scale, _)| scale);
+    let target = max_cm.max(MIN_CM) / scale / 6.5;
     let decade = 10_f64.powf(target.log10().floor());
     [1.0, 2.0, 2.5, 5.0, 10.0]
         .into_iter()
         .map(|n| n * decade)
         .find(|&step| step >= target)
         .unwrap_or(target)
+        * scale
 }
 
 /// Paint the white comparison canvas, Metric/Imperial ruler, dashed target height guide,
@@ -149,15 +152,22 @@ pub fn paint_comparison_stage(
     } else {
         20.0_f32
     };
-    let pad_top = 56.0_f32;
+    // A compact comparison without floating labels can give the figures
+    // the space normally reserved for the header and ground labels.
+    let trim = if ui_opts.show_cards {
+        0.
+    } else {
+        (138. - stage_rect.height()).clamp(0., 68.)
+    };
+    let pad_top = 56. - trim * 0.75;
     let pad_right = 20.0_f32;
-    let pad_bottom = 22.0_f32;
+    let pad_bottom = 22. - trim * 0.25;
 
     let plot_left = stage_rect.min.x + ruler_w;
     let plot_right = stage_rect.max.x - pad_right;
     let plot_top = stage_rect.min.y + pad_top;
     let ground_y = stage_rect.max.y - pad_bottom;
-    let plot_h = (ground_y - plot_top).max(60.0);
+    let plot_h = (ground_y - plot_top).max(if ui_opts.show_cards { 60. } else { 1. });
     let plot_w = (plot_right - plot_left).max(80.0);
 
     let specs: Vec<(f64, f32, bool)> = items
@@ -296,17 +306,7 @@ pub fn paint_comparison_stage(
                     );
                 }
                 if ui_opts.show_ruler {
-                    let tick_lbl = if is_ground {
-                        "0".to_string()
-                    } else {
-                        let metric = format_short_metric(cur_cm);
-                        let imperial = format_short_imperial(cur_cm);
-                        if metric.len() + imperial.len() > 14 {
-                            format!("{metric}\n{imperial}")
-                        } else {
-                            format!("{metric} / {imperial}")
-                        }
-                    };
+                    let tick_lbl = ruler_label(cur_cm, scale_max_cm, false);
                     let g = painter.layout_no_wrap(
                         tick_lbl,
                         egui::FontId::proportional(10.5),

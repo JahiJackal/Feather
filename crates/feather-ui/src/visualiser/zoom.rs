@@ -171,6 +171,29 @@ pub(super) fn render_zoom_controls(
     vis: &mut VisualizeState,
     palette: &ThemePalette,
 ) -> Rect {
+    let anchor = default_zoom_anchor(stage_rect, vis);
+    render_zoom_bar(
+        ui,
+        stage_rect,
+        fab_rect,
+        anchor,
+        &mut vis.stage_zoom,
+        &mut vis.stage_pan,
+        palette,
+    )
+}
+
+/// Shared by the modal and DM stages. Reserve the trailing button separately
+/// so each stage can place its own action next to the slider.
+pub(crate) fn render_zoom_bar(
+    ui: &mut egui::Ui,
+    stage_rect: Rect,
+    fab_rect: Rect,
+    anchor: Pos2,
+    zoom: &mut f32,
+    pan: &mut Vec2,
+    palette: &ThemePalette,
+) -> Rect {
     let right_edge = fab_rect.min.x - ZOOM_FAB_GAP;
     let container_rect = Rect::from_min_max(
         Pos2::new(
@@ -185,8 +208,7 @@ pub(super) fn render_zoom_controls(
         palette.panel_bg.b(),
         228,
     );
-    let anchor = default_zoom_anchor(stage_rect, vis);
-    let old_zoom = vis.stage_zoom;
+    let old_zoom = *zoom;
     let mut next_zoom = old_zoom;
 
     let frame_resp = ui.allocate_new_ui(
@@ -208,13 +230,13 @@ pub(super) fn render_zoom_controls(
                 .show(ui, |ui| {
                     ui.spacing_mut().item_spacing.x = 5.0;
                     let step_btn = |ui: &mut egui::Ui, lbl: &str, enabled: bool| -> bool {
-                        let btn = egui::Button::new(
-                            RichText::new(lbl).small().strong().color(if enabled {
+                        let btn = egui::Button::new(RichText::new(lbl).small().strong().color(
+                            if enabled {
                                 palette.text_primary
                             } else {
                                 palette.text_muted
-                            }),
-                        )
+                            },
+                        ))
                         .fill(Color32::TRANSPARENT)
                         .stroke(Stroke::NONE)
                         .min_size(Vec2::splat(20.0));
@@ -271,10 +293,10 @@ pub(super) fn render_zoom_controls(
     );
 
     if (next_zoom - old_zoom).abs() > 1e-4 {
-        vis.stage_pan = zoom_around_anchor(stage_rect, old_zoom, next_zoom, vis.stage_pan, anchor);
-        vis.stage_zoom = next_zoom.clamp(STAGE_ZOOM_MIN, STAGE_ZOOM_MAX);
-        if vis.stage_zoom <= 1.0001 {
-            vis.stage_pan = Vec2::ZERO;
+        *pan = zoom_around_anchor(stage_rect, old_zoom, next_zoom, *pan, anchor);
+        *zoom = next_zoom.clamp(STAGE_ZOOM_MIN, STAGE_ZOOM_MAX);
+        if *zoom <= 1.0001 {
+            *pan = Vec2::ZERO;
         }
     }
 
@@ -298,7 +320,10 @@ mod tests {
         // Returning to 1.0x resets pan cleanly to zero
         let reset = zoom_around_anchor(stage, 2.0, 1.0, pan, anchor);
         assert_eq!(reset, Vec2::ZERO);
-        assert_eq!(virtual_stage_rect(stage, 1.0, Vec2::new(500.0, -500.0)), stage);
+        assert_eq!(
+            virtual_stage_rect(stage, 1.0, Vec2::new(500.0, -500.0)),
+            stage
+        );
 
         // Normalized pan keeps the same relative framing across different viewport sizes
         let panned = pan_stage_by_delta(stage, 2.0, Vec2::ZERO, Vec2::new(200.0, -150.0));

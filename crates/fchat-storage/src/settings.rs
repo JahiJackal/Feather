@@ -2,6 +2,8 @@ pub(crate) mod persistence;
 mod uploader;
 pub use uploader::{ImageUploaderSettings, ShareXUploaderConfig};
 mod mappings;
+mod member_sort;
+pub use member_sort::MemberSortMode;
 mod matching;
 pub use matching::{MatchCategory, MatchingSettings};
 mod eicons;
@@ -459,6 +461,7 @@ pub struct GeneralSettings {
     pub use_status_symbols: bool,
     /// Mark PM sidebar cards whose latest chat line came from the partner.
     pub mark_awaiting_reply: bool,
+    pub default_member_sort: MemberSortMode,
     pub compact_friends_list: bool,
     pub compact_friends_as_names: bool,
     pub compact_chat_line_breaks: bool,
@@ -551,6 +554,7 @@ impl Default for GeneralSettings {
             show_gender_markers: false,
             use_status_symbols: false,
             mark_awaiting_reply: false,
+            default_member_sort: MemberSortMode::Normal,
             compact_friends_list: false,
             compact_friends_as_names: false,
             compact_chat_line_breaks: false,
@@ -850,6 +854,9 @@ pub struct CharacterSettings {
     pub channel_groups: Vec<ChannelGroup>,
     /// User-defined folders for private message conversations (`channels` stores partner names).
     pub pm_groups: Vec<ChannelGroup>,
+    /// Explicit member list sorts keyed by channel conversation key.
+    #[serde(skip_serializing_if = "HashMap::is_empty")]
+    pub channel_member_sorts: HashMap<String, MemberSortMode>,
     pub channel_modes: HashMap<String, ChannelMode>,
     /// Unsent Horizon drafts, consumed once when the corresponding chat opens.
     #[serde(skip_serializing_if = "HashMap::is_empty")]

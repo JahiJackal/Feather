@@ -61,6 +61,10 @@ impl ProfileCache {
         Some(&entry.profile)
     }
 
+    pub fn revision(&self, key: &str) -> Option<u64> {
+        self.entries.get(key).map(|entry| entry.revision)
+    }
+
     pub fn get_mut(&mut self, key: &str) -> Option<&mut CharacterProfile> {
         let entry = self.entries.get_mut(key)?;
         entry.used.set(Instant::now());

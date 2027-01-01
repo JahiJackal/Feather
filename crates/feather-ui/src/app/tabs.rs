@@ -1,4 +1,4 @@
-use crate::app::{FeatherApp, MemberSortMode, MAX_TABS};
+use crate::app::{FeatherApp, MAX_TABS};
 use crate::bbcode::editor::Toolbar;
 use crate::char_select::CharacterSelectState;
 use crate::login_view::LoginForm;
@@ -72,7 +72,6 @@ pub(super) struct ChatUi {
     pub(super) right_tab: usize, // 0=Friends, 1=Members/AllFriends
     pub(super) last_right_sidebar_conv: Option<String>,
     pub(super) member_filter: String,
-    pub(super) member_sort: MemberSortMode,
     pub(super) member_filter_statuses: HashSet<Status>,
     pub(super) member_filter_genders: HashSet<Gender>,
     pub(super) show_member_filter_panel: bool,
@@ -96,7 +95,6 @@ impl Default for ChatUi {
             right_tab: 0,
             last_right_sidebar_conv: None,
             member_filter: String::new(),
-            member_sort: MemberSortMode::Normal,
             member_filter_statuses: HashSet::new(),
             member_filter_genders: HashSet::new(),
             show_member_filter_panel: false,

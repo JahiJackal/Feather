@@ -81,7 +81,7 @@ struct UnitRegexes {
     in_words: Regex,
     /// Compound meters + cm: 1m50cm, 1m 50cm, 1m50, 2 meters 10 cm
     m_cm: Regex,
-    /// Standalone mm, cm, m and km, including spelled-out units.
+    /// Standalone metric and astronomical lengths, including spelled-out units.
     metric: Regex,
     /// Pounds: 150 lbs, 150lb, 150 pounds, 1 pound
     lbs: Regex,
@@ -117,7 +117,7 @@ fn regexes() -> &'static UnitRegexes {
         )
         .unwrap(),
         metric: Regex::new(
-            r#"(?i)(?:^|[^\w.])((?:\d+\.)?\d+|\.\d+)\s*(?:[mck]?m|(?:milli|centi|kilo)?met(?:er|re)s?)\b"#,
+            r#"(?i)(?:^|[^\w.])((?:\d+\.)?\d+|\.\d+)\s*(?:[mck]?m|(?:milli|centi|kilo)?met(?:er|re)s?|au|astronomical units?|[kmg]?ly|light[- ]years?)\b"#,
         )
         .unwrap(),
         lbs: Regex::new(

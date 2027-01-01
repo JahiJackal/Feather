@@ -215,6 +215,31 @@ impl ChatView<'_> {
                             modals.memo_error = None;
                             modals.active = ActiveModal::UserMemo;
                         }
+                        let sharing = sess.active_conversation().sharing.is_some();
+                        if (sharing || self.profiles.has_feather_metadata(partner))
+                            && header_icon_button(
+                                ui,
+                                IconKind::Ruler,
+                                None,
+                                sharing,
+                                None,
+                                palette.text_muted,
+                                palette.text_primary,
+                                palette.sidebar_bg,
+                                palette.accent,
+                                "Shared Visualization",
+                            )
+                            .clicked()
+                        {
+                            if let Some(state) = sess.active_conversation_mut().sharing.as_mut() {
+                                state.collapsed = !state.collapsed;
+                            } else {
+                                super::sharing::toggle_setup(
+                                    ui,
+                                    modals.widget_id(("shared_visualiser", &sess.selected_key)),
+                                );
+                            }
+                        }
                         let ch_badge = (shared_count > 0).then(|| shared_count.to_string());
                         if header_icon_button(
                             ui,

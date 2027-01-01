@@ -45,7 +45,17 @@
     { "key": "moon", "vb_w": 200, "vb_h": 200 },
     { "key": "mars", "vb_w": 200, "vb_h": 200 },
     { "key": "earth", "vb_w": 200, "vb_h": 200 },
-    { "key": "jupiter", "vb_w": 200, "vb_h": 200 }
+    { "key": "jupiter", "vb_w": 200, "vb_h": 200 },
+    { "key": "sun", "vb_w": 200, "vb_h": 200 },
+    { "key": "earth_orbit", "vb_w": 200, "vb_h": 200 },
+    { "key": "neptune_orbit", "vb_w": 200, "vb_h": 200 },
+    { "key": "oort_cloud", "vb_w": 200, "vb_h": 200 },
+    { "key": "orion_nebula", "vb_w": 200, "vb_h": 200 },
+    { "key": "tarantula_nebula", "vb_w": 200, "vb_h": 200 },
+    { "key": "milky_way", "vb_w": 200, "vb_h": 200 },
+    { "key": "local_group", "vb_w": 200, "vb_h": 200 },
+    { "key": "laniakea", "vb_w": 200, "vb_h": 200 },
+    { "key": "observable_universe", "vb_w": 200, "vb_h": 200 }
   ],
   "references": [
     {
@@ -336,6 +346,95 @@
       "key": "jupiter",
       "name": "Jupiter (diameter)",
       "height_cm": 14298400000.0,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 36,
+      "key": "sun",
+      "name": "Sun (diameter)",
+      "height_cm": 139140000000.0,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 37,
+      "key": "earth_orbit",
+      "name": "Earth orbit (diameter)",
+      "height_cm": 29919574140000.0,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 38,
+      "key": "neptune_orbit",
+      "name": "Neptune orbit (diameter)",
+      "height_cm": 897587224200000.0,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 39,
+      "key": "oort_inner",
+      "svg": "oort_cloud",
+      "name": "Oort Cloud (inner span)",
+      "height_cm": 5.983914828e+16,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 40,
+      "key": "oort_cloud",
+      "name": "Oort Cloud (outer span)",
+      "height_cm": 2.991957414e+18,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 41,
+      "key": "orion_nebula",
+      "name": "Orion Nebula",
+      "height_cm": 2.270575313419392e+19,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 42,
+      "key": "tarantula_nebula",
+      "name": "Tarantula Nebula",
+      "height_cm": 9.4607304725808e+20,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 43,
+      "key": "milky_way",
+      "name": "Milky Way (disk diameter)",
+      "height_cm": 9.4607304725808e+22,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 44,
+      "key": "local_group",
+      "name": "Local Group",
+      "height_cm": 9.4607304725808e+24,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 45,
+      "key": "laniakea",
+      "name": "Laniakea Supercluster",
+      "height_cm": 4.7303652362904e+26,
+      "weight_kg": 0.0,
+      "category": "macro"
+    },
+    {
+      "id": 46,
+      "key": "observable_universe",
+      "name": "Observable universe (diameter)",
+      "height_cm": 8.798479339500143e+28,
       "weight_kg": 0.0,
       "category": "macro"
     }

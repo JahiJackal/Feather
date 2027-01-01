@@ -19,6 +19,7 @@ mod member_controls;
 mod members;
 mod private;
 mod sidebar;
+mod sharing;
 mod upload_menu;
 mod uploads;
 #[allow(clippy::too_many_arguments)]
@@ -31,6 +32,7 @@ pub(super) fn render_chat_view(
     chat_ui: &mut ChatUi,
     rt_handle: &tokio::runtime::Handle,
     modals: &mut ModalStates,
+    mappings: Option<&fchat_protocol::MappingList>,
     profiles: &ProfileCache,
     memos: &HashMap<String, (u64, String)>,
     feed_cache: &mut crate::chat::feed::FeedCache,
@@ -45,6 +47,7 @@ pub(super) fn render_chat_view(
         chat_ui,
         rt_handle,
         modals,
+        mappings,
         profiles,
         memos,
         feed_cache,
@@ -65,6 +68,7 @@ struct ChatView<'a> {
     chat_ui: &'a mut ChatUi,
     rt_handle: &'a tokio::runtime::Handle,
     modals: &'a mut ModalStates,
+    mappings: Option<&'a fchat_protocol::MappingList>,
     profiles: &'a ProfileCache,
     memos: &'a HashMap<String, (u64, String)>,
     feed_cache: &'a mut crate::chat::feed::FeedCache,

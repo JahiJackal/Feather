@@ -1,5 +1,6 @@
 pub mod api;
 pub mod commands;
+pub mod shared_visualiser;
 pub mod fpm;
 pub mod site_session;
 pub mod types;

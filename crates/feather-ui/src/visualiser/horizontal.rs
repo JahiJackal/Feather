@@ -9,9 +9,7 @@ use super::cards::{
 };
 use super::outline::OutlineProfile;
 use super::packing::{compute_horizontal_packed_layout_with_clearance, CONTOUR_CLEARANCE_PX};
-use super::stage::{
-    format_short_imperial, format_short_metric, nice_grid_step_cm, StageItem, StageLayoutMode,
-};
+use super::stage::{nice_grid_step_cm, ruler_label, StageItem, StageLayoutMode};
 use super::ui_options::{StageColors, StageUiOptions};
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 
@@ -217,15 +215,7 @@ pub(super) fn paint_horizontal_stage(
                 );
             }
             if ui_opts.show_ruler {
-                let tick_lbl = if is_origin {
-                    "0".to_string()
-                } else {
-                    format!(
-                        "{}\n{}",
-                        format_short_metric(cur_cm),
-                        format_short_imperial(cur_cm)
-                    )
-                };
+                let tick_lbl = ruler_label(cur_cm, scale_max_cm, true);
                 let g = painter.layout(
                     tick_lbl,
                     egui::FontId::proportional(10.0),

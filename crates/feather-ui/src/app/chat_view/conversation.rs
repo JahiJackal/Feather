@@ -24,6 +24,7 @@ impl ChatView<'_> {
                         self.general,
                     );
                     self.header(ui);
+                    self.shared_visualiser(ui);
                     self.message_list(ui);
                 })
             });
@@ -155,7 +156,16 @@ impl ChatView<'_> {
             } else {
                 0.0
             };
-        let feed_height = (ui.available_height() - bottom_reserved).max(120.0);
+        // Allow a short feed on compact windows while keeping the composer reachable.
+        let stage_open = sess
+            .active_conversation()
+            .sharing
+            .as_ref()
+            .is_some_and(|s| {
+                s.phase() == fchat_core::shared_visualiser::Phase::Active && !s.collapsed
+            });
+        let feed_height =
+            (ui.available_height() - bottom_reserved).max(if stage_open { 32. } else { 120. });
 
         let modal_open = modals.active != ActiveModal::None || modals.media_lightbox_url.is_some();
         use crate::chat::feed::HistoryAction;

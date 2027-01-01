@@ -171,9 +171,21 @@ impl ChatSession {
             return;
         }
         let conv_key = self.ensure_private_conversation(&character);
-        let (msg_type, display_text) = classify_outgoing_text(&message, false);
+        let mut accepted = false;
+        let visible = if let Some((visible, packet)) =
+            fchat_protocol::shared_visualiser::Packet::extract(&message)
+        {
+            if let Some(conv) = self.conversation_mut(&conv_key) {
+                accepted = crate::shared_visualiser::Sharing::receive(&mut conv.sharing, packet);
+            }
+            visible
+        } else {
+            &message
+        };
+        let (msg_type, display_text) = classify_outgoing_text(visible, false);
         let id = self.alloc_msg_id();
-        let msg = ChatMessage::new(id, msg_type, character.clone(), display_text.clone(), false);
+        let mut msg =
+            ChatMessage::new(id, msg_type, character.clone(), display_text.clone(), false);
         let (muted, notify_disabled) = self
             .char_settings
             .conversation_settings
@@ -188,6 +200,9 @@ impl ChatSession {
             if !muted && unfocused {
                 conv.mark_unread(!notify_disabled);
             }
+        }
+        if accepted {
+            msg.text.push_str(&message[visible.len()..]);
         }
         self.maybe_log(
             &conv_key,

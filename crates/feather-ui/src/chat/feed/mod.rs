@@ -15,6 +15,42 @@ use fchat_core::{ChatMessage, ChatSession, ConversationKind};
 use fchat_storage::{GeneralSettings, LogMessageType};
 use std::collections::HashSet;
 
+pub(crate) fn media_allowed(
+    sess: &ChatSession,
+    general: &GeneralSettings,
+    chars: &std::collections::HashMap<String, fchat_protocol::Character>,
+) -> bool {
+    let conv = sess.active_conversation();
+    let is_dm = conv.kind == ConversationKind::Private;
+    let is_console = conv.kind == ConversationKind::Console;
+    let (partner_is_friend, partner_is_bookmarked) = if is_dm {
+        conv.partner
+            .as_deref()
+            .map(|p| {
+                let ch = chars.get(&p.to_lowercase());
+                let is_friend =
+                    sess.is_character_friend(p) || ch.map(|c| c.is_friend).unwrap_or(false);
+                let is_bookmarked = ch.map(|c| c.is_bookmarked).unwrap_or(false);
+                (is_friend, is_bookmarked)
+            })
+            .unwrap_or((false, false))
+    } else {
+        (false, false)
+    };
+    let default_embeds = general.media_embed_policy.allows_by_default(
+        is_dm,
+        is_console,
+        partner_is_friend,
+        partner_is_bookmarked,
+    );
+    sess.char_settings
+        .conversation_settings
+        .get(&conv.key)
+        .map(|s| s.media_embeds)
+        .unwrap_or(fchat_storage::TriState::Default)
+        .resolve(default_embeds)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn show(
     ui: &mut egui::Ui,
@@ -36,39 +72,12 @@ pub fn show(
     let conv_key = &conv.key;
     let conv_name = &conv.name;
     let conv_kind = conv.kind;
-    let is_dm = conv_kind == ConversationKind::Private;
     let is_console = conv_kind == ConversationKind::Console;
     let messages = conv.visible_messages();
     let last_read_id = conv.last_read_id;
     cache.prepare(conv, general, query);
     let chars = sess.characters_read();
-    let (partner_is_friend, partner_is_bookmarked) = if is_dm {
-        conv.partner
-            .as_deref()
-            .map(|p| {
-                let ch = chars.get(&p.to_lowercase());
-                let is_friend =
-                    sess.is_character_friend(p) || ch.map(|c| c.is_friend).unwrap_or(false);
-                let is_bookmarked = ch.map(|c| c.is_bookmarked).unwrap_or(false);
-                (is_friend, is_bookmarked)
-            })
-            .unwrap_or((false, false))
-    } else {
-        (false, false)
-    };
-    let default_embeds = general.media_embed_policy.allows_by_default(
-        is_dm,
-        is_console,
-        partner_is_friend,
-        partner_is_bookmarked,
-    );
-    let allow_dm_embeds = sess
-        .char_settings
-        .conversation_settings
-        .get(&conv.key)
-        .map(|s| s.media_embeds)
-        .unwrap_or(fchat_storage::TriState::Default)
-        .resolve(default_embeds);
+    let allow_dm_embeds = media_allowed(sess, general, &chars);
 
     crate::chat::scroll_anchor::track_conversation_switch(
         ctx,

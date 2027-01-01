@@ -125,7 +125,7 @@ pub(super) fn render_add_input_section(
             .width(52.0)
             .show_ui(ui, |ui| {
                 for &u in LengthUnit::ALL {
-                    ui.selectable_value(&mut draft.unit, u, u.label());
+                    ui.selectable_value(&mut draft.unit, u, u.menu_label());
                 }
             });
     });
@@ -217,7 +217,8 @@ pub(super) fn render_add_input_section(
                 draft.error = None;
             }
             _ => {
-                draft.error = Some("Enter a length from 0.01 mm to 150,000 km.".into());
+                draft.error =
+                    Some("Enter a length from 0.01 mm to 93 Gly (93 billion light-years).".into());
             }
         }
     }

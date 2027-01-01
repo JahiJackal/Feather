@@ -5,6 +5,7 @@ mod eicons;
 mod horizon;
 mod history;
 mod sync;
+mod visualiser;
 
 use super::conversations::{merge_saved_order, move_item_relative};
 use super::{ChatSession, ConnectionStatus, WsControl, WsEvent, POST_THROTTLE_MS};

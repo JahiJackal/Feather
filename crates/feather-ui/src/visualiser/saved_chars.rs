@@ -18,8 +18,38 @@ use fchat_storage::{GeneralSettings, SavedVisualiserCharacter};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// Default average foot length in cm when a character does not specify one.
-pub const DEFAULT_FOOT_CM: f64 = 28.2;
+/// Anthropometric foot-length-to-height ratio for male body shapes (~15.4% of stature).
+pub const MALE_FOOT_HEIGHT_RATIO: f64 = 0.154;
+/// Anthropometric foot-length-to-height ratio for female body shapes (~14.8% of stature).
+pub const FEMALE_FOOT_HEIGHT_RATIO: f64 = 0.148;
+/// Fallback average male foot length in cm when neither foot length nor height is known.
+pub const DEFAULT_FOOT_CM: f64 = 27.0;
+/// Fallback average female foot length in cm when neither foot length nor height is known.
+pub const DEFAULT_FEMALE_FOOT_CM: f64 = 24.4;
+
+/// Estimate a character's 1x foot length in cm from their height and body shape
+/// (male vs. female anthropometric foot-to-stature proportions).
+/// Falls back to a body-shape average when height is unavailable.
+pub fn estimate_foot_length_cm(ch: &SavedVisualiserCharacter) -> f64 {
+    let female = body_shape_from_str(&ch.body_shape) == TargetShape::Female;
+    match ch.height_cm.filter(|h| h.is_finite() && *h > 0.0) {
+        Some(height_cm) => {
+            let ratio = if female {
+                FEMALE_FOOT_HEIGHT_RATIO
+            } else {
+                MALE_FOOT_HEIGHT_RATIO
+            };
+            (height_cm * ratio).clamp(super::measurements::MIN_CM, super::measurements::MAX_CM)
+        }
+        None => {
+            if female {
+                DEFAULT_FEMALE_FOOT_CM
+            } else {
+                DEFAULT_FOOT_CM
+            }
+        }
+    }
+}
 
 /// Resolved per-view parameters for rendering a `SavedVisualiserCharacter` on the stage.
 #[derive(Debug, Clone)]
@@ -194,7 +224,7 @@ pub fn resolve_character_view(
             let l = ch
                 .foot_length_cm
                 .filter(|v| v.is_finite() && *v > 0.0)
-                .unwrap_or(DEFAULT_FOOT_CM)
+                .unwrap_or_else(|| estimate_foot_length_cm(ch))
                 .clamp(super::measurements::MIN_CM, super::measurements::MAX_CM);
             ResolvedCharacterView {
                 height_cm: l,
@@ -501,5 +531,38 @@ mod tests {
         assert_eq!(foot_down.height_cm, 26.5);
         assert!(!foot_down.horizontal_source);
         assert_eq!(foot_down.foot_pose, FootPose::SideDown);
+    }
+
+    #[test]
+    fn estimated_foot_length_scales_with_height_and_body_shape() {
+        let male = SavedVisualiserCharacter {
+            body_shape: "male".into(),
+            height_cm: Some(180.0),
+            ..Default::default()
+        };
+        let female = SavedVisualiserCharacter {
+            body_shape: "female".into(),
+            height_cm: Some(180.0),
+            ..Default::default()
+        };
+        let (_, m_foot) = resolve_character_view(&male, CharacterViewKind::Foot).unwrap();
+        let (_, f_foot) = resolve_character_view(&female, CharacterViewKind::Foot).unwrap();
+        assert!((m_foot.height_cm - 180.0 * MALE_FOOT_HEIGHT_RATIO).abs() < 1e-6);
+        assert!((f_foot.height_cm - 180.0 * FEMALE_FOOT_HEIGHT_RATIO).abs() < 1e-6);
+        assert!(m_foot.height_cm > f_foot.height_cm);
+
+        let no_height_male = SavedVisualiserCharacter {
+            body_shape: "male".into(),
+            ..Default::default()
+        };
+        let no_height_female = SavedVisualiserCharacter {
+            body_shape: "female".into(),
+            ..Default::default()
+        };
+        assert_eq!(estimate_foot_length_cm(&no_height_male), DEFAULT_FOOT_CM);
+        assert_eq!(
+            estimate_foot_length_cm(&no_height_female),
+            DEFAULT_FEMALE_FOOT_CM
+        );
     }
 }

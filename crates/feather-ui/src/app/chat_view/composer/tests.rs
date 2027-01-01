@@ -139,11 +139,13 @@ impl ComposerHarness {
                         chat_ui: &mut self.chat_ui,
                         rt_handle: &rt_handle,
                         modals: &mut self.modals,
+                        mappings: None,
                         profiles: &self.profiles,
                         memos: &self.memos,
                         feed_cache: &mut self.feed_cache,
                         actions: Vec::new(),
                     };
+                    view.shared_visualiser(ui);
                     view.composer(ui, 74.0, 16.0, modal_open);
                 });
             },
@@ -343,4 +345,128 @@ fn switching_input_views_keeps_the_draft_for_keyboard_and_mouse_submission() {
             assert!(h.ctx.memory(|m| m.has_focus(h.text_edit_id())));
         }
     }
+}
+
+#[test]
+fn shared_visualiser_setup_requires_confirmation_and_preserves_the_draft() {
+    let mut h = ComposerHarness::new(true);
+    h.set_draft_and_focus("still typing", 12);
+    let id = h.modals.widget_id(("shared_visualiser", &h.conv_key));
+    h.ctx.data_mut(|d| d.insert_temp(id, true));
+    h.profiles.insert(fchat_protocol::CharacterProfile {
+        name: "Bob".into(),
+        description: "[i=fpm1://feathersizes=Tall:2m][/i]".into(),
+        ..Default::default()
+    });
+    let out = h.frame(vec![], false);
+    assert!(h.sess.active_conversation().sharing.is_none());
+    assert!(out.shapes.iter().any(|shape|matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text().contains("automatically send private messages"))));
+    h.click(find_text_center(&out, "Enable & invite").unwrap());
+    let dm = h.sess.active_conversation();
+    assert_eq!(dm.sharing.as_ref().unwrap().heights(), [170., 200.]);
+    assert_eq!(dm.entered_chat, "still typing");
+}
+
+#[test]
+fn picture_in_picture_moves_resizes_and_only_follows_its_dm() {
+    use egui::vec2;
+    use fchat_protocol::shared_visualiser::Packet;
+    use fchat_storage::{LogMessageType, LogRecord, LogStore};
+
+    let mut h = ComposerHarness::new(true);
+    let logs = LogStore::new(h._dir.path());
+    for (sender, packet) in [
+        ("Alice", Packet::Invite(7, [170., 180.], true)),
+        ("Bob", Packet::Accept(7)),
+    ] {
+        logs.append(
+            "Alice",
+            "bob",
+            "Bob",
+            &LogRecord {
+                time: chrono::Utc::now(),
+                msg_type: LogMessageType::Action,
+                sender: sender.into(),
+                text: packet.encode("compared.")[4..].to_owned(),
+            },
+        )
+        .unwrap();
+    }
+    h.sess = test_session(h._dir.path());
+    h.sess.ensure_private_conversation("Bob");
+    h.sess.select_conversation("bob");
+    let id = h
+        .modals
+        .widget_id(("shared_visualiser", &h.conv_key))
+        .with("pip");
+    let rect = |h: &ComposerHarness| h.ctx.memory(|m| m.area_rect(id).unwrap());
+    let drag = |h: &mut ComposerHarness, start, delta: egui::Vec2| {
+        let button = |pos, pressed| Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        h.frame(vec![Event::PointerMoved(start)], false);
+        h.frame(vec![button(start, true)], false);
+        h.frame(vec![Event::PointerMoved(start + delta)], false);
+        h.frame(vec![], false);
+        h.frame(vec![button(start + delta, false)], false);
+        h.frame(vec![], false);
+    };
+    let title = "Visualiser · Bob";
+    let out = h.frame(vec![], false);
+    h.click(find_text_center(&out, "Picture in Picture").unwrap());
+    h.frame(vec![], false);
+    let out = h.frame(vec![], false);
+    assert!(find_text_center(&out, title).is_some());
+    assert!(find_text_center(&out, "Picture in Picture").is_none());
+    let first = rect(&h);
+    drag(&mut h, first.center_top() + vec2(0., 13.), vec2(90., 60.));
+    let moved = rect(&h);
+    assert!(
+        moved.left() > first.left() + 60. && moved.top() > first.top() + 40.,
+        "{first:?} -> {moved:?}"
+    );
+    drag(&mut h, moved.right_bottom() - vec2(2., 2.), vec2(245., 85.));
+    let resized = rect(&h);
+    assert!(
+        resized.width() > moved.width() + 190. && resized.height() > moved.height() + 60.,
+        "{moved:?} -> {resized:?}"
+    );
+    h.sess.ensure_private_conversation("Carol");
+    h.sess.select_conversation("carol");
+    let out = h.frame(vec![], false);
+    assert!(find_text_center(&out, title).is_none());
+    assert!(find_text_center(&out, "Grow").is_none());
+    h.sess.select_conversation("bob");
+    h.frame(vec![], false);
+    let out = h.frame(vec![], false);
+    assert_eq!(rect(&h), resized);
+    h.click(find_text_center(&out, "Dock").unwrap());
+    let out = h.frame(vec![], false);
+    assert!(find_text_center(&out, title).is_none());
+    assert!(find_text_center(&out, "Picture in Picture").is_some());
+    h.click(find_text_center(&out, "Picture in Picture").unwrap());
+    h.frame(vec![], false);
+    h.frame(vec![], false);
+    let window = rect(&h);
+    drag(
+        &mut h,
+        window.right_bottom() - vec2(2., 2.),
+        vec2(-420., -265.),
+    );
+    let small = rect(&h);
+    assert!(small.width() < window.width() - 300. && small.height() < window.height() - 200.);
+    h.click(small.right_top() + vec2(-16., 16.));
+    let out = h.frame(vec![], false);
+    assert!(find_text_center(&out, "Picture in Picture").is_some());
+    assert!(h
+        .sess
+        .active_conversation()
+        .sharing
+        .as_ref()
+        .unwrap()
+        .due()
+        .is_none());
 }

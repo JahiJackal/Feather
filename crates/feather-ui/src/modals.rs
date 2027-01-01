@@ -422,9 +422,11 @@ fn release_unused_media(ctx: &egui::Context, modals: &mut ModalStates) {
     // so remote FPM images consume 0 RAM/VRAM while chatting.
     if modals.active != ActiveModal::VisualizeMeasurement {
         crate::visualiser::saved_chars::clear_saved_char_cache(ctx);
-        crate::visualiser::outline::clear_outline_cache(ctx);
         modals.visualize.release_loaded_media();
-        crate::svg_silhouettes::clear_silhouette_cache(ctx);
+        if !crate::visualiser::comparison::dm::visible(ctx) {
+            crate::visualiser::outline::clear_outline_cache(ctx);
+            crate::svg_silhouettes::clear_silhouette_cache(ctx);
+        }
     }
     if modals.active != ActiveModal::EiconMaker {
         modals.eicon_maker.release_preview_media();

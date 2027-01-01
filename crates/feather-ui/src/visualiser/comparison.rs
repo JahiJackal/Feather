@@ -1,8 +1,9 @@
 //! Resolve only the visible comparison. No settings or network handles travel in a snapshot.
+pub(crate) mod dm;
 use super::{
     artwork::Artwork,
     model::{FootPose, Model},
-    references::{ref_object_svg, target_shape_svg, TargetShape, REF_OBJECTS},
+    references::{ref_object_svg, target_shape_svg, RefObjectSpec, TargetShape, REF_OBJECTS},
     saved_chars::{get_or_load_saved_char_image, resolve_character_view, saved_character_volume},
     stage::{
         format_short_imperial, format_short_metric, format_short_weight, paint_comparison_stage,
@@ -38,10 +39,29 @@ pub(crate) struct Comparison {
     pub(super) figures: Vec<Figure>,
     pub(super) volumes: Vec<VolumeStageEntry>,
     pub(super) mode: VisualizeMode,
+    profile_images: bool,
     layout: StageLayoutMode,
     options: StageUiOptions,
     pub(super) zoom: f32,
     pub(super) pan: egui::Vec2,
+}
+
+impl Figure {
+    fn reference(spec: &RefObjectSpec) -> Self {
+        Self {
+            id: ItemRef::Builtin(spec.kind),
+            model_tones: None,
+            title: spec.name.into(),
+            cm: spec.height_cm,
+            width: None,
+            kg: spec.weight_kg,
+            shape: TargetShape::Cylinder,
+            side: false,
+            foot_pose: FootPose::Sole,
+            url: None,
+            character: false,
+        }
+    }
 }
 
 impl Comparison {
@@ -75,6 +95,7 @@ impl Comparison {
             figures: vec![],
             volumes: vec![],
             mode: vis.mode,
+            profile_images: false,
             layout: if vis.supports_horizontal_layouts() {
                 vis.penis_layout
             } else {
@@ -191,19 +212,7 @@ impl Comparison {
             .iter()
             .filter(|s| vis.selected_refs.contains(&s.kind))
         {
-            c.figures.push(Figure {
-                id: ItemRef::Builtin(spec.kind),
-                model_tones: None,
-                title: spec.name.into(),
-                cm: spec.height_cm,
-                width: None,
-                kg: spec.weight_kg,
-                shape: TargetShape::Cylinder,
-                side: false,
-                foot_pose: FootPose::Sole,
-                url: None,
-                character: false,
-            });
+            c.figures.push(Figure::reference(spec));
         }
         // The same resolved appearance drives both painting and sharing.
         for f in &mut c.figures {
@@ -241,6 +250,7 @@ impl Comparison {
         let mut ids = Vec::with_capacity(self.figures.len());
         for f in &self.figures {
             let remote = f.url.as_deref().and_then(|url| match modal {
+                None if self.profile_images => dm::profile_artwork(ctx, url),
                 None => match images.get_or_load_media(ctx, url) {
                     MediaStatus::Ready { texture, size, .. } => Some((
                         Artwork::Texture(texture, None),
@@ -263,23 +273,26 @@ impl Comparison {
                 } else {
                     f.foot_pose
                 };
-            let model = f.model_tones.and_then(|tones| match f.shape {
-                TargetShape::Phallic => Some(Model::projected(
-                    ctx,
-                    f.cm,
-                    f.width,
-                    f.side,
-                    tones,
-                    modal.is_none(),
-                )),
-                TargetShape::Foot => Some(Model::projected_foot(
-                    ctx,
-                    effective_foot_pose,
-                    tones,
-                    modal.is_none(),
-                )),
-                _ => None,
-            });
+            let model = f
+                .model_tones
+                .filter(|_| remote.is_none())
+                .and_then(|tones| match f.shape {
+                    TargetShape::Phallic => Some(Model::projected(
+                        ctx,
+                        f.cm,
+                        f.width,
+                        f.side,
+                        tones,
+                        modal.is_none(),
+                    )),
+                    TargetShape::Foot => Some(Model::projected_foot(
+                        ctx,
+                        effective_foot_pose,
+                        tones,
+                        modal.is_none(),
+                    )),
+                    _ => None,
+                });
             let stage_height_cm = match &model {
                 Some(m) => f.cm * m.height_scale() as f64,
                 None => f.cm,

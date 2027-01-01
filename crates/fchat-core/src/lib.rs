@@ -4,6 +4,7 @@ pub mod conversation;
 pub mod matching;
 pub mod session;
 pub mod shared_state;
+pub mod shared_visualiser;
 
 pub use ads::*;
 pub use commands::*;

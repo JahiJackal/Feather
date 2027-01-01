@@ -204,7 +204,7 @@ pub(super) fn edit_measurements_grid(
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let hover_hint = format!(
-                    "{} ({})\nRange 0.01 mm – 150,000 km",
+                    "{} ({})\nRange 0.01 mm – 93 Gly (93 billion light-years)",
                     format_short_imperial(*length),
                     format_short_metric(*length)
                 );
@@ -228,7 +228,7 @@ pub(super) fn edit_measurements_grid(
                     .selected_text(unit.label())
                     .show_ui(ui, |ui| {
                         for &u in LengthUnit::ALL {
-                            ui.selectable_value(unit, u, u.label());
+                            ui.selectable_value(unit, u, u.menu_label());
                         }
                     });
             });
@@ -346,7 +346,7 @@ mod tests {
     use crate::visualiser::{
         comparison::Comparison,
         references::TargetShape,
-        saved_chars::{CharacterViewKind, DEFAULT_FOOT_CM},
+        saved_chars::{estimate_foot_length_cm, CharacterViewKind},
         VisualizeState,
     };
     use fchat_storage::{GeneralSettings, SavedVisualiserCharacter};
@@ -446,6 +446,7 @@ mod tests {
             .iter()
             .find(|f| f.title == "Clara")
             .expect("Clara should be in comparison");
-        assert!((clara.cm - DEFAULT_FOOT_CM * 2.0).abs() < 1e-6);
+        let expected_clara_foot = estimate_foot_length_cm(&general.saved_visualiser_characters[0]);
+        assert!((clara.cm - expected_clara_foot * 2.0).abs() < 1e-6);
     }
 }

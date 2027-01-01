@@ -249,6 +249,13 @@ impl ChatSession {
         }
         if let Some(pos) = self.private_convs.iter().position(|c| c.key == key) {
             let conv = self.private_convs.remove(pos);
+            let now = chrono::Utc::now().timestamp();
+            self.closed_visualisers
+                .retain(|_, entry| entry.expires >= now);
+            self.closed_visualisers.insert(
+                key.to_owned(),
+                crate::shared_visualiser::ClosedComparison::new(conv.sharing, now),
+            );
             if let Some(partner) = conv.partner {
                 if conv.own_typing_status != TypingStatus::Clear {
                     self.send_protocol(ClientCommand::Tpn {

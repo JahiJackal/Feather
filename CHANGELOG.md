@@ -6,6 +6,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.16.0] - 2027-01-01
+
+### Shared Visualization in direct messages
+
+Compare sizes live inside a DM without leaving chat. Click the ruler in the DM header when your partner has Feather profile metadata (or an active comparison) to review starting heights and permissions, then send an invitation. Both participants must accept before automatic updates begin.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.16.0/assets/changelog/v0.16.0/shared-visualiser.png" width="760" alt="Direct message with Robin showing the live Shared Visualization stage with two characters, a shared car reference object, toolbar and height control cards above the chat actions">
+
+- **Live controls & five-second batching** — Multiply, divide, add distance, apply compounding percentages, reset or type an exact height (including astronomical units up to `93 Gly`). Edits within five seconds combine into one readable `/me` action (with **Undo** before it sends), while hidden metadata stays invisible in other F-Chat clients, chat history and logs.
+- **Independent views & profile artwork** — Switch either figure between **Character**, **Foot** and **Penis** locally without sending a message, and optionally show profile images for the current comparison.
+- **Shared reference objects** — Click **+** in the toolbar to place or replace any built-in reference object beside both characters; the selection batches with height edits.
+- **Flexible layout & 12-hour recovery** — Drag the bottom grip to resize the docked stage, detach it into **Picture in Picture**, hide it with the eye button, or zoom and pan locally. Reopening a DM within 12 hours of the latest acceptance or change restores the comparison from memory or logged DM history.
+
+### Cosmic-scale Size Visualiser
+
+The Size Visualiser, chat measurement links, profile size presets and Shared Visualization now reach from **0.01 mm** all the way to **93 billion light-years (`93 Gly`)** — the diameter of the observable universe.
+
+<img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.16.0/assets/changelog/v0.16.0/cosmic-scale.png" width="760" alt="Size Visualiser comparing a 93 Gly target against the observable universe, Laniakea Supercluster and Milky Way with a consistent Gly ruler">
+
+- **11 new cosmic references under Macro** — Extends past Jupiter with the **Sun**, **Earth orbit**, **Neptune orbit**, **Oort Cloud** (inner and outer spans), **Orion Nebula**, **Tarantula Nebula**, **Milky Way**, **Local Group**, **Laniakea Supercluster** and **Observable universe**, each with new silhouette artwork and smart-default selection.
+- **Astronomical units & readable scales** — Enter and display lengths in **AU**, **ly**, **kly**, **Mly** and **Gly** across the Visualiser, chat measurements, visualiser links, profile size presets and shared comparisons. Cosmic rulers keep a single consistent unit across ticks, and extreme volumes use compact scientific notation.
+
+### Added
+
+- **Channel member list sorting** — Choose a global **Default channel member sort** (**Normal**, **Status** or **Gender**) under **Settings → Appearance**. Picking a sort in a channel’s **Sort & Filter** overlay saves a per-channel override across restarts, and **Reset** clears filters and returns that channel to your default.
+
+  <img src="https://raw.githubusercontent.com/JahiJackal/Feather/v0.16.0/assets/changelog/v0.16.0/member-sort.png" width="260" alt="Channel Members panel with the Sort and Filter overlay open showing SORT BY (DEFAULT) set to Status alongside Normal and Gender">
+
 ## [0.15.1] - 2026-12-31
 
 This update is being sent out earlier than usual mostly to support F-Chat's new limit allowing five simultaneous character connections.

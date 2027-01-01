@@ -35,13 +35,6 @@ const EICON_REFRESH_INTERVAL: Duration = Duration::from_secs(60 * 60);
 const EICON_RETRY_INTERVAL_EMPTY: Duration = Duration::from_secs(60);
 const EICON_RETRY_INTERVAL_CACHED: Duration = Duration::from_secs(5 * 60);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum MemberSortMode {
-    Normal,
-    Status,
-    Gender,
-}
-
 pub struct FeatherApp {
     rt: tokio::runtime::Runtime,
     api: ApiClient,

@@ -1,11 +1,11 @@
 //! Modern floating search pill, circular sort/filter button, and Visualiser-inspired
 //! translucent glass sort & filter overlay for the channel member list.
 
-use crate::app::MemberSortMode;
 use crate::icons::{paint_icon, IconKind};
 use crate::theme::ThemePalette;
 use egui::{Color32, Id, Order, Pos2, Rect, RichText, Sense, Stroke, Ui, Vec2};
 use fchat_protocol::{Gender, Status};
+use fchat_storage::MemberSortMode;
 use std::collections::HashSet;
 
 const CONTROL_HEIGHT: f32 = 30.0;
@@ -20,13 +20,13 @@ pub(super) struct TopControlsOutput {
 pub(super) fn render_top_controls(
     ui: &mut Ui,
     member_filter: &mut String,
-    member_sort: MemberSortMode,
+    has_sort_override: bool,
     member_filter_statuses: &HashSet<Status>,
     member_filter_genders: &HashSet<Gender>,
     show_overlay: &mut bool,
     palette: &ThemePalette,
 ) -> TopControlsOutput {
-    let active_filters = member_sort != MemberSortMode::Normal
+    let active_filters = has_sort_override
         || !member_filter_statuses.is_empty()
         || !member_filter_genders.is_empty();
 
@@ -207,7 +207,8 @@ pub(super) fn render_sort_overlay(
     ctx: &egui::Context,
     tab_id: usize,
     anchor: TopControlsOutput,
-    member_sort: &mut MemberSortMode,
+    sort_override: &mut Option<MemberSortMode>,
+    default_sort: MemberSortMode,
     member_filter_statuses: &mut HashSet<Status>,
     member_filter_genders: &mut HashSet<Gender>,
     show_overlay: &mut bool,
@@ -258,7 +259,7 @@ pub(super) fn render_sort_overlay(
                 .show(ui, |ui| {
                     ui.set_width(overlay_w - 20.0);
 
-                    let active_filters = *member_sort != MemberSortMode::Normal
+                    let active_filters = sort_override.is_some()
                         || !member_filter_statuses.is_empty()
                         || !member_filter_genders.is_empty();
 
@@ -285,7 +286,7 @@ pub(super) fn render_sort_overlay(
                                         )
                                         .clicked()
                                     {
-                                        *member_sort = MemberSortMode::Normal;
+                                        *sort_override = None;
                                         member_filter_statuses.clear();
                                         member_filter_genders.clear();
                                     }
@@ -296,7 +297,12 @@ pub(super) fn render_sort_overlay(
                     ui.add_space(6.0);
 
                     // Segmented Sort pill bar
-                    ui.label(RichText::new("SORT BY").small().color(palette.text_muted));
+                    let heading = if sort_override.is_some() {
+                        "SORT BY"
+                    } else {
+                        "SORT BY (DEFAULT)"
+                    };
+                    ui.label(RichText::new(heading).small().color(palette.text_muted));
                     ui.add_space(3.0);
                     egui::Frame::new()
                         .fill(Color32::from_rgba_unmultiplied(
@@ -312,12 +318,8 @@ pub(super) fn render_sort_overlay(
                             ui.horizontal(|ui| {
                                 ui.spacing_mut().item_spacing.x = 2.0;
                                 let seg_w = ((ui.available_width() - 4.0) / 3.0).max(48.0);
-                                for (mode, lbl) in [
-                                    (MemberSortMode::Normal, "Normal"),
-                                    (MemberSortMode::Status, "Status"),
-                                    (MemberSortMode::Gender, "Gender"),
-                                ] {
-                                    let selected = *member_sort == mode;
+                                for mode in MemberSortMode::ALL {
+                                    let selected = sort_override.unwrap_or(default_sort) == mode;
                                     let (rect, resp) = ui.allocate_exact_size(
                                         Vec2::new(seg_w, 22.0),
                                         Sense::click(),
@@ -339,13 +341,13 @@ pub(super) fn render_sort_overlay(
                                         palette.text_muted
                                     };
                                     let g = ui.painter().layout_no_wrap(
-                                        lbl.into(),
+                                        mode.label().into(),
                                         egui::FontId::proportional(11.5),
                                         col,
                                     );
                                     ui.painter().galley(rect.center() - g.size() * 0.5, g, col);
                                     if resp.clicked() {
-                                        *member_sort = mode;
+                                        *sort_override = Some(mode);
                                     }
                                 }
                             });
@@ -432,59 +434,4 @@ fn filter_chip(ui: &mut Ui, label: &str, selected: bool, palette: &ThemePalette)
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn members_top_controls_never_expand_right_side_panel_over_frames() {
-        let ctx = egui::Context::default();
-        let palette = ThemePalette::for_theme(fchat_storage::ThemeKind::Dark);
-        let statuses = HashSet::new();
-        let genders = HashSet::new();
-        let mut show_overlay = false;
-
-        for mut filter in [String::new(), "alice".to_string()] {
-            let panel_id = Id::new(("test_right_sidebar", filter.len()));
-            let mut widths = Vec::new();
-            for _ in 0..15 {
-                let mut input = egui::RawInput::default();
-                input.screen_rect = Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0)));
-                let _ = ctx.run(input, |ctx| {
-                    let resp = egui::SidePanel::right(panel_id)
-                        .resizable(true)
-                        .default_width(210.0)
-                        .width_range(190.0..=380.0)
-                        .frame(
-                            egui::Frame::new()
-                                .fill(palette.sidebar_bg)
-                                .inner_margin(egui::Margin::same(8))
-                                .stroke(Stroke::new(1.0_f32, palette.border)),
-                        )
-                        .show(ctx, |ui| {
-                            render_top_controls(
-                                ui,
-                                &mut filter,
-                                MemberSortMode::Normal,
-                                &statuses,
-                                &genders,
-                                &mut show_overlay,
-                                &palette,
-                            );
-                        });
-                    widths.push(resp.response.rect.width());
-                });
-            }
-            let settled = widths[1];
-            for (frame, &w) in widths.iter().enumerate().skip(1) {
-                assert!(
-                    (w - settled).abs() < 0.5,
-                    "right sidebar width crept on frame {frame} (filter={filter:?}): {widths:?}"
-                );
-            }
-            assert!(
-                settled < 220.0,
-                "right sidebar unexpectedly widened beyond default (filter={filter:?}): {settled}"
-            );
-        }
-    }
-}
+mod tests;

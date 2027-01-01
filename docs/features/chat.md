@@ -1,6 +1,6 @@
 # Chat input, messages and scrolling
 
-[Developer index](../INDEX.md) · [Character isolation](../architecture/state-management.md) · [Notification flow](notifications.md)
+[Developer index](../INDEX.md) · [Character isolation](../architecture/state-management.md) · [Notification flow](notifications.md) · [Shared Visualization in DMs](shared-visualiser.md)
 
 ## Missing channels at sign-in
 

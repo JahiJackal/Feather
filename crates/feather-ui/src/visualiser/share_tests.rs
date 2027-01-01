@@ -327,9 +327,11 @@ fn legacy_model_snapshots_get_default_colors() {
 fn foot_views_and_side_toggle_roundtrip_cleanly() {
     let general = GeneralSettings::default();
     let mut vis = VisualizeState::default();
-    vis.set_target_view(CharacterViewKind::Foot, saved("Target"));
+    let target = saved("Target");
+    let expected_foot = super::super::saved_chars::estimate_foot_length_cm(&target);
+    vis.set_target_view(CharacterViewKind::Foot, target);
     assert_eq!(vis.target_shape, TargetShape::Foot);
-    assert_eq!(vis.target_cm, super::super::saved_chars::DEFAULT_FOOT_CM);
+    assert_eq!(vis.target_cm, expected_foot);
     assert!(!vis.target_view.is_horizontal_source());
 
     vis.set_penis_side_view(true);
@@ -338,10 +340,7 @@ fn foot_views_and_side_toggle_roundtrip_cleanly() {
     let restored = roundtrip(&vis, &general);
     assert_eq!(restored.target_shape, TargetShape::Foot);
     assert_eq!(restored.target_view, CharacterViewKind::FootSide);
-    assert_eq!(
-        restored.target_cm,
-        super::super::saved_chars::DEFAULT_FOOT_CM
-    );
+    assert_eq!(restored.target_cm, expected_foot);
 
     // SideDown (flat on the ground) roundtrips cleanly for both target and inputs
     vis.set_target_view(CharacterViewKind::FootSideDown, saved("Target"));
@@ -377,11 +376,17 @@ fn micro_and_macro_sizes_and_reference_ids_survive_sharing() {
     use crate::visualiser::measurements::{MAX_CM, MIN_CM};
     let mut vis = VisualizeState::default();
     vis.open_for("large".into(), MAX_CM, None, None, None, None);
-    assert_eq!(vis.selected_refs, HashSet::from(["jupiter"]));
+    assert_eq!(vis.selected_refs, HashSet::from(["observable_universe"]));
     vis.open_for("tiny".into(), MIN_CM, Some(MIN_CM / 4.), None, None, None);
     assert_eq!(vis.selected_refs, HashSet::from(["dust"]));
-    vis.selected_refs
-        .extend(["hair", "jupiter", "burj_khalifa"]);
+    vis.selected_refs.extend([
+        "hair",
+        "jupiter",
+        "burj_khalifa",
+        "sun",
+        "milky_way",
+        "observable_universe",
+    ]);
     let mut input =
         CustomStageInput::from_character(saved("Large"), CharacterViewKind::Person).unwrap();
     input.apply_scale(MAX_CM / input.height_cm);

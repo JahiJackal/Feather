@@ -75,6 +75,7 @@ pub struct Conversation {
     pub channel_id: Option<String>,
     /// For PMs: partner character name.
     pub partner: Option<String>,
+    pub sharing: Option<Box<crate::shared_visualiser::Sharing>>,
     /// Ring buffers: channels keep separate chat/ads/both queues like Horizon.
     pub chat_messages: VecDeque<ChatMessage>,
     pub ad_messages: VecDeque<ChatMessage>,
@@ -142,6 +143,7 @@ impl Conversation {
             kind,
             channel_id,
             partner,
+            sharing: None,
             chat_messages: VecDeque::with_capacity(128),
             ad_messages: VecDeque::with_capacity(64),
             both_messages: VecDeque::with_capacity(128),

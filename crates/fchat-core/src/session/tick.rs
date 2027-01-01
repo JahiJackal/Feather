@@ -54,6 +54,7 @@ impl ChatSession {
 
         // Drain queued (throttled) message sends when the post throttle allows.
         changed |= self.process_pending_sends(general);
+        changed |= self.send_visualiser(general, Instant::now());
 
         // 3. PM typing 5-second pause timer
         let mut pause_sends = Vec::new();

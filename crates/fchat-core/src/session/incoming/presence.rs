@@ -91,6 +91,9 @@ impl ChatSession {
         let pm_key = character.to_lowercase();
         if let Some(pm) = self.private_convs.iter_mut().find(|c| c.key == pm_key) {
             pm.typing_status = TypingStatus::Clear;
+            if let Some(state) = pm.sharing.as_mut() {
+                state.paused = Some("Partner went offline");
+            }
         }
         let msg_text = format!("[user]{character}[/user] has signed out.");
         if is_interesting && general.show_signin_notifications {

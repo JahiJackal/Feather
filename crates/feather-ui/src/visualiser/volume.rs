@@ -281,7 +281,9 @@ pub fn format_short_volume_metric(amount: VolumeAmount) -> String {
         VolumeAmount::Zero => "0 ml".into(),
         VolumeAmount::Infinite => "∞".into(),
         VolumeAmount::Liters(l) => {
-            if l >= 1e12 {
+            if l >= 1e21 {
+                format!("{:.2e} km³", l / 1e12)
+            } else if l >= 1e12 {
                 format!("{:.2} km³", l / 1e12)
             } else if l >= 1e9 {
                 format!("{:.2}B L", l / 1e9)
@@ -304,7 +306,9 @@ pub fn format_short_volume_imperial(amount: VolumeAmount) -> String {
         VolumeAmount::Infinite => "Infinite".into(),
         VolumeAmount::Liters(l) => {
             let gal = l / US_GALLON_LITERS;
-            if gal >= 1e9 {
+            if gal >= 1e18 {
+                format!("{gal:.2e} gal")
+            } else if gal >= 1e9 {
                 format!("{:.2}B gal", gal / 1e9)
             } else if gal >= 1e6 {
                 format!("{:.2}M gal", gal / 1e6)
@@ -337,7 +341,9 @@ pub fn format_container_summary(amount: VolumeAmount) -> String {
 }
 
 pub(super) fn format_count(c: f64) -> String {
-    if c >= 1_000_000.0 {
+    if c >= 1e15 {
+        format!("{c:.2e}")
+    } else if c >= 1_000_000.0 {
         format!("{:.2}M", c / 1_000_000.0)
     } else if c >= 10_000.0 {
         format!("{:.1}k", c / 1_000.0)
@@ -404,6 +410,14 @@ mod tests {
 
         // Ocean: > 1% of average ocean
         assert_eq!(select_volume_unit(AVG_OCEAN_LITERS).0, VolumeUnit::Ocean);
+    }
+
+    #[test]
+    fn cosmic_volume_labels_fit_on_cards() {
+        let amount = VolumeAmount::from_liters((fchat_protocol::MAX_LENGTH_CM / 170.).powi(3));
+        assert!(format_short_volume_metric(amount).len() < 20);
+        assert!(format_short_volume_imperial(amount).len() < 20);
+        assert!(format_container_summary(amount).len() < 30);
     }
 
     #[test]

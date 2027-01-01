@@ -1,7 +1,6 @@
 use super::member_controls;
 use super::ChatView;
 use crate::app::tabs::ChatUi;
-use crate::app::MemberSortMode;
 use crate::modals::ModalAction;
 use crate::user_list::{
     render_all_friends_tab, render_featured_friend_card, render_online_friends_tab,
@@ -9,6 +8,7 @@ use crate::user_list::{
 };
 use egui::{Color32, RichText, ScrollArea, Sense, Stroke, Vec2};
 use fchat_core::ConversationKind;
+use fchat_storage::MemberSortMode;
 
 impl ChatView<'_> {
     pub(super) fn members(&mut self) {
@@ -23,7 +23,6 @@ impl ChatView<'_> {
             right_tab,
             last_right_sidebar_conv,
             member_filter,
-            member_sort,
             member_filter_statuses,
             member_filter_genders,
             show_member_filter_panel,
@@ -31,6 +30,8 @@ impl ChatView<'_> {
         } = &mut *self.chat_ui;
         // ─── RIGHT SIDEBAR (Friends / Members / Inline Profile) ─────────
         let active_key = sess.selected_key.as_str();
+        let saved_sort = sess.char_settings.channel_member_sorts.get(active_key).copied();
+        let mut sort_override = saved_sort;
         let active_kind = sess.active_conversation().kind;
         let active_chan_id = sess.active_conversation().channel_id.clone();
 
@@ -183,7 +184,7 @@ impl ChatView<'_> {
                                 });
 
                                 // Apply alternate sort modes
-                                match *member_sort {
+                                match saved_sort.unwrap_or(general.default_member_sort) {
                                     MemberSortMode::Normal => {}
                                     MemberSortMode::Status => {
                                         names.sort_by(|a, b| {
@@ -220,7 +221,7 @@ impl ChatView<'_> {
                                 let top_controls = member_controls::render_top_controls(
                                     ui,
                                     member_filter,
-                                    *member_sort,
+                                    saved_sort.is_some(),
                                     member_filter_statuses,
                                     member_filter_genders,
                                     show_member_filter_panel,
@@ -363,7 +364,8 @@ impl ChatView<'_> {
                                     ctx,
                                     tab_id,
                                     top_controls,
-                                    member_sort,
+                                    &mut sort_override,
+                                    general.default_member_sort,
                                     member_filter_statuses,
                                     member_filter_genders,
                                     show_member_filter_panel,
@@ -377,5 +379,15 @@ impl ChatView<'_> {
                     }
                 })
             });
+
+        if sort_override != saved_sort {
+            let sorts = &mut sess.char_settings.channel_member_sorts;
+            if let Some(mode) = sort_override {
+                sorts.insert(active_key.to_owned(), mode);
+            } else {
+                sorts.remove(active_key);
+            }
+            sess.save_char_settings();
+        }
     }
 }

@@ -20,6 +20,7 @@ impl ChatSession {
         match evt {
             WsEvent::StatusChanged(new_status) => {
                 if self.status == ConnectionStatus::Connected && new_status != self.status {
+                    self.pause_visualisers();
                     self.pending_join = None;
                     self.flush_drafts();
                 }

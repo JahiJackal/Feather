@@ -19,6 +19,7 @@ One [startup task](../../crates/feather-ui/src/app/events/mappings.rs) loads the
 
 - A profile entry caches normalized choices and can hold a matching report. Reuse depends on the viewer revision and matching settings. Replacing the target replaces its entry. Mapping refresh clears cached matches.
 - The DM toolbar checks for [Feather-specific metadata](../features/profile-metadata.md#draft-and-protocol-rules) once per profile entry on first use. Refreshing or evicting the profile discards the result.
+- [Shared Visualization](../features/shared-visualiser.md) refreshes each figure when the profile revision changes. The [DM stage](../../crates/feather-ui/src/visualiser/comparison/dm.rs) uses a frame cache for visible profile artwork. Hiding the stage releases its image slots on the next unused frame. Silhouettes and outlines remain available while the stage is visible.
 - [Appearance storage](../../crates/feather-ui/src/media/appearance.rs) retains custom portrait URLs and name colors independently. Only a successful profile fetch updates them. A cache miss or failed fetch must preserve them.
 - Writers lock `appearance.lock`, merge changes into the latest JSON maps and atomically replace changed files. Running instances read the maps at startup. When diagnosing a missing portrait, check the stored URL separately from the decoded image.
 

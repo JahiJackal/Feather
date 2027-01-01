@@ -243,6 +243,9 @@ impl LogViewerState {
             self.records = log_store
                 .get_logs_for_day(&self.character, &self.conv_key, self.day)
                 .unwrap_or_default();
+            for record in &mut self.records {
+                record.hide_visualiser_metadata();
+            }
             self.reset_feed_view();
         }
 
